@@ -4,12 +4,13 @@
 // The loop itself (hearing, asking /api/moncafe/assistant, speaking) is in voiceLoop.ts; this is the screen.
 
 import Link from "next/link";
-import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
+import { useEffect, useMemo, useRef, useState, useSyncExternalStore, type FormEvent } from "react";
 import { VoiceLoop, type Phase } from "./voiceLoop";
 
 type Settings = { voice: string; rate: number; captions: boolean };
 
 const SETTINGS_KEY = "korefi.mobile.voice";
+const PASSCODE_KEY = "korefi.mobile.passcode";
 const DEFAULTS: Settings = { voice: "", rate: 1, captions: true };
 const SUGGESTIONS = ["How did we do yesterday?", "How much was charged back last week?", "Which outlet sold most last week?"];
 
@@ -33,6 +34,8 @@ export function VoiceAssistant() {
   const [heard, setHeard] = useState("");
   const [error, setError] = useState("");
   const [sheet, setSheet] = useState(false);
+  const [askPasscode, setAskPasscode] = useState(false);
+  const [passcode, setPasscode] = useState("");
   const [voices, setVoices] = useState<SpeechSynthesisVoice[]>([]);
 
   const raw = useSyncExternalStore(subscribeSettings, readSettings, () => "");
@@ -55,11 +58,13 @@ export function VoiceAssistant() {
       heard: setHeard,
       answer: setCaption,
       error: setError,
+      passcode: () => setAskPasscode(true),
       session: setInSession,
       level: (v) => {
         level.current = Math.min(1, Math.max(level.current, v));
       },
     });
+    l.passcode = localStorage.getItem(PASSCODE_KEY) ?? "";
     loop.current = l;
     return () => l.stop();
   }, []);
@@ -104,6 +109,18 @@ export function VoiceAssistant() {
     setMuted(!!loop.current?.muted);
   };
   const stopSession = () => loop.current?.stop();
+  const submitPasscode = (e: FormEvent) => {
+    e.preventDefault();
+    const code = passcode.trim();
+    if (!code || !loop.current) return;
+    localStorage.setItem(PASSCODE_KEY, code);
+    loop.current.passcode = code;
+    setAskPasscode(false);
+    setPasscode("");
+    setError("");
+    loop.current.tap(); // inside the tap, so the phone may speak
+    setMuted(!!loop.current.muted);
+  };
   const ask1 = (q: string) => {
     setError("");
     loop.current?.askText(q);
@@ -197,6 +214,34 @@ export function VoiceAssistant() {
           </Link>
         )}
       </footer>
+
+      {/* Passcode (deployed site only) */}
+      {askPasscode && (
+        <div className="fixed inset-0 z-20 flex items-end bg-black/60">
+          <form onSubmit={submitPasscode} className="kf-sheet w-full rounded-t-[28px] bg-[#161618] px-6 pt-3 text-white" style={{ paddingBottom: "max(env(safe-area-inset-bottom), 24px)" }}>
+            <div className="mx-auto mb-4 h-1 w-10 rounded-full bg-white/20" />
+            <h2 className="mb-1 text-[17px] font-medium">Enter passcode</h2>
+            <p className="mb-4 text-[13px] text-white/55">Ask the KoreFi team for the Mon&apos; Cafe voice passcode.</p>
+            <input
+              autoFocus
+              type="password"
+              autoComplete="current-password"
+              value={passcode}
+              onChange={(e) => setPasscode(e.target.value)}
+              className="mb-3 w-full rounded-xl bg-white/8 px-3 py-3 text-[16px] outline-none"
+              placeholder="Passcode"
+            />
+            <div className="grid grid-cols-2 gap-2">
+              <button type="button" onClick={() => setAskPasscode(false)} className="rounded-xl bg-white/8 py-3 text-[15px] text-white/80">
+                Cancel
+              </button>
+              <button type="submit" className="rounded-xl bg-[#f76808] py-3 text-[15px] font-medium text-white">
+                Continue
+              </button>
+            </div>
+          </form>
+        </div>
+      )}
 
       {/* Settings sheet */}
       {sheet && (

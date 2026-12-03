@@ -11,6 +11,8 @@ type Events = {
   heard: (text: string) => void;
   answer: (text: string) => void;
   error: (message: string) => void;
+  /** The server wants the passcode (off localhost). */
+  passcode: () => void;
   session: (on: boolean) => void;
   /** 0–1, for the orb. */
   level: (v: number) => void;
@@ -42,6 +44,8 @@ export class VoiceLoop {
   active = false;
   muted = false;
   prefs: VoicePrefs = { voice: "", rate: 1 };
+  /** Sent as x-korefi-passcode; the deployed site needs it (MOBILE_PASSCODE). */
+  passcode = "";
   private history: Turn[] = [];
   private rec: Recognition | null = null;
   private stopRecording: (() => void) | null = null;
@@ -234,14 +238,18 @@ export class VoiceLoop {
     try {
       let res: Response;
       if ("text" in input) {
-        res = await fetch("/api/moncafe/assistant", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ text: input.text, history: this.history }) });
+        res = await fetch("/api/moncafe/assistant", { method: "POST", headers: { "Content-Type": "application/json", "x-korefi-passcode": this.passcode }, body: JSON.stringify({ text: input.text, history: this.history }) });
       } else {
         const form = new FormData();
         form.append("audio", input.audio, "question");
         form.append("history", JSON.stringify(this.history));
-        res = await fetch("/api/moncafe/assistant", { method: "POST", body: form });
+        res = await fetch("/api/moncafe/assistant", { method: "POST", headers: { "x-korefi-passcode": this.passcode }, body: form });
       }
       const data = (await res.json().catch(() => null)) as { heard?: string; answer?: string; error?: string } | null;
+      if (res.status === 401 && (data as { passcode?: boolean } | null)?.passcode) {
+        this.stop();
+        return this.on.passcode();
+      }
       if (!res.ok || !data) throw new Error(data?.error ?? (res.status === 404 ? "The assistant needs the KoreFi server (npm run dev); it doesn't run on the static site." : `Error ${res.status}`));
       if (!this.active) return;
       if (!data.answer) {
