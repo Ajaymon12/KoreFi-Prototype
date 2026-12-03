@@ -27,9 +27,8 @@ const SOURCE: Record<AppKey, string> = { doordash: "doordash", uber: "ubereats",
 /** `toolbarTo`: put the filters in this element (the dashboard's tab row, as on Home) instead of their own row;
  *  null while it mounts. */
 export function MasaChargebacks({ edit = {}, onSeeOrders, download, toolbarTo }: { edit?: EditCard; onSeeOrders?: (outlet: string) => void; download?: React.ReactNode; toolbarTo?: HTMLElement | null }) {
-  const { account } = useAccount();
   return (
-    <OutletUniverse stores={account.stores}>
+    <OutletUniverse stores={FX.FX_STORES}>
       <Body edit={edit} onSeeOrders={onSeeOrders} download={download} toolbarTo={toolbarTo} />
     </OutletUniverse>
   );

@@ -2,6 +2,7 @@ import { OUTLETS, type Store } from "@/lib/finance/outlets";
 import { LAST } from "@/components/finance/PnlStory";
 import type { AppKey, CbStatus, Chargeback } from "@/lib/finance/chargebacks";
 import type { OutletDive } from "./outletDive";
+import { SAMPLE_CHARGES, SAMPLE_USUAL, SAMPLE_WEEKLY } from "./sampleWeek";
 
 // Masa Kitchen's pinned Chargebacks dashboard, word for word from the agent-journey prototype (artifact "KoreFi Agent
 // Journeys", journey 3): the same week (Nov 1–7), outlets, figures, findings and sentences, so what the founders signed
@@ -18,7 +19,7 @@ const store = (name: string) => OUTLETS.find((o) => o.name === name)!.store as S
 
 export const WEEK = "Nov 1–7";
 export const LIMIT = 1;
-export const USUAL = 325;
+export const USUAL = SAMPLE_USUAL;
 export const CBST = { won: 216, wait: 41, denied: 28, todo: 112 };
 export const DISPUTED = CBST.won + CBST.wait + CBST.denied;
 export const WON_SHARE = Math.round((CBST.won / DISPUTED) * 100);
@@ -35,6 +36,10 @@ export const FX_OUTLETS: FxOutlet[] = [
   o("Niles", "Niles", 7400, 0, 0, 1, 0),
   o("Hyde Park", "Hyde Park", 6900, 0, 0, 1, 0),
 ];
+/** The sample week's outlets: the outlet filter's choices on every Chargebacks dashboard. */
+export const FX_STORES: Store[] = FX_OUTLETS.map((x) => x.store);
+/** Every Chargebacks dashboard, on every account, shows this sample week (Figma "Korefi – Agents" › Pinned dashboard). */
+export const usesFixture = (d: { workflow?: string }) => d.workflow === "chargebacks";
 export const rate = (x: FxOutlet) => (x.charged / x.sales) * 100;
 export const rateLabel = (x: FxOutlet) => `${rate(x).toFixed(1)}%`;
 export const charged = FX_OUTLETS.reduce((n, x) => n + x.charged, 0);
@@ -50,26 +55,11 @@ export const BY_APP: { app: AppKey; orders: number; charged: number; won: number
   { app: "grubhub", orders: 3, charged: 37, won: 15 },
 ];
 /** Chargebacks per week, the 11 weeks before the sample week (around the usual $325), then the sample week. */
-export const WEEKLY = [335, 300, 340, 285, 320, 330, 305, 325, 345, 300, 365, 397];
+export const WEEKLY = SAMPLE_WEEKLY;
 export const WRONG: [string, number][] =[["Missing item", 15], ["Wrong item", 8], ["Food quality", 6], ["Never arrived", 4]];
 
-// Damen's 14 charges: day, app, item, reason, amount, status
-const DAMEN: [string, "dd" | "ue" | "gh", string, string, number, string][] = [
-  ["Sun, Nov 1", "dd", "Burrito bowl", "Missing item", 12.5, "Won"],
-  ["Mon, Nov 2", "ue", "Chips & Queso", "Missing item", 6.5, "Won"],
-  ["Tue, Nov 3", "dd", "Steak taco plate", "Wrong item", 14, "Won"],
-  ["Tue, Nov 3", "ue", "Horchata", "Missing item", 4.5, "Won"],
-  ["Wed, Nov 4", "dd", "Chips & Queso", "Missing item", 6.5, "Won"],
-  ["Wed, Nov 4", "dd", "Burrito bowl", "Missing item", 12.5, "Won"],
-  ["Wed, Nov 4", "ue", "Quesadilla", "Wrong item", 11, "Awaiting decision"],
-  ["Thu, Nov 5", "dd", "Family taco pack", "Missing item", 24, "Won"],
-  ["Thu, Nov 5", "dd", "Chips & Queso", "Missing item", 6.5, "Still to dispute"],
-  ["Thu, Nov 5", "gh", "Carnitas bowl", "Food quality", 13.5, "Denied"],
-  ["Fri, Nov 6", "dd", "Steak taco plate", "Wrong item", 14, "Still to dispute"],
-  ["Fri, Nov 6", "ue", "Burrito bowl", "Food quality", 12.5, "Still to dispute"],
-  ["Sat, Nov 7", "dd", "Horchata", "Missing item", 4.5, "Won"],
-  ["Sat, Nov 7", "dd", "Carnitas bowl", "Food quality", 7.5, "Still to dispute"],
-];
+// Damen's 14 charges: day, app, item, reason, amount, status (lib/mvp3/sampleWeek)
+const DAMEN = SAMPLE_CHARGES.filter((x) => x[0] === "Damen").map(([, ...rest]) => rest);
 const APP: Record<"dd" | "ue" | "gh", AppKey> = { dd: "doordash", ue: "uber", gh: "grubhub" };
 const STATUS: Record<string, CbStatus> = { Won: "won", "Awaiting decision": "disputing", "Still to dispute": "new", Denied: "lost" };
 
@@ -138,43 +128,20 @@ export const DENIED = {
 
 export type FxCharge = { outlet: string; day: string; app: AppKey; item: string; reason: string; amount: number; status: string };
 const c = (outlet: string, day: string, app: "dd" | "ue" | "gh", item: string, reason: string, amount: number, status: string): FxCharge => ({ outlet, day, app: APP[app], item, reason, amount, status });
-export const CHARGES: FxCharge[] = [
-  ...DAMEN.map(([day, app, item, reason, amount, status]) => c("Damen", day, app, item, reason, amount, status)),
-  c("Oak Park", "Mon, Nov 2", "dd", "Burrito bowl", "Missing item", 12.5, "Won"),
-  c("Oak Park", "Tue, Nov 3", "dd", "Chips & Queso", "Missing item", 6.5, "Won"),
-  c("Oak Park", "Wed, Nov 4", "dd", "Steak taco plate", "Wrong item", 14, "Won"),
-  c("Oak Park", "Thu, Nov 5", "ue", "Quesadilla", "Wrong item", 17, "Won"),
-  c("Oak Park", "Fri, Nov 6", "ue", "Horchata", "Missing item", 5, "Still to dispute"),
-  c("Oak Park", "Sat, Nov 7", "dd", "Family taco pack", "Never arrived", 15.5, "Still to dispute"),
-  c("Oak Park", "Sat, Nov 7", "ue", "Family taco pack", "Food quality", 21.5, "Awaiting decision"),
-  c("Montrose", "Sun, Nov 1", "ue", "Burrito bowl", "Missing item", 12.5, "Won"),
-  c("Montrose", "Tue, Nov 3", "dd", "Steak taco plate", "Wrong item", 14, "Won"),
-  c("Montrose", "Wed, Nov 4", "dd", "Chips & Queso", "Missing item", 7, "Won"),
-  c("Montrose", "Thu, Nov 5", "ue", "Horchata", "Missing item", 4.5, "Won"),
-  c("Montrose", "Fri, Nov 6", "dd", "Family taco pack", "Never arrived", 30, "Still to dispute"),
-  c("Halsted", "Mon, Nov 2", "dd", "Quesadilla", "Wrong item", 11, "Won"),
-  c("Halsted", "Wed, Nov 4", "ue", "Burrito bowl", "Food quality", 17, "Won"),
-  c("Halsted", "Thu, Nov 5", "dd", "Carnitas bowl", "Food quality", 14.5, "Denied"),
-  c("Halsted", "Sat, Nov 7", "dd", "Burrito bowl", "Never arrived", 12.5, "Still to dispute"),
-  c("Gurnee", "Tue, Nov 3", "gh", "Steak taco plate", "Wrong item", 15, "Won"),
-  c("Gurnee", "Fri, Nov 6", "dd", "Chips & Queso", "Missing item", 8.5, "Still to dispute"),
-  c("Gurnee", "Sat, Nov 7", "gh", "Burrito bowl", "Never arrived", 8.5, "Awaiting decision"),
-];
+export const CHARGES: FxCharge[] = SAMPLE_CHARGES.map(([outlet, day, app, item, reason, amount, status]) => c(outlet, day, app, item, reason, amount, status));
 export const TODO = CHARGES.filter((x) => x.status === "Still to dispute");
 /** The same 33 orders as table rows, for the dashboard's Transactions tab, so its "Not Disputed" filter shows the 9
- *  orders ($112) the chat names. Order IDs are made up per app, in the style of each app's portal. */
-const ID_CHARS = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
-const orderId = (app: AppKey, i: number) => {
-  let n = (i + 7) * 2654435761;
-  let s = "";
-  for (let k = 0; k < 4; k++) {
-    s += ID_CHARS[Math.abs(n) % ID_CHARS.length];
-    n = Math.floor(n / ID_CHARS.length) + k * 97;
-  }
-  return `${app === "doordash" ? "DD" : app === "uber" ? "UE" : "GH"}-${s}`;
-};
+ *  orders ($112) the chat names. Order IDs are made up, in the style of each app's portal, and copied from Figma
+ *  "Korefi – Agents" › Pinned dashboard › P5 Transactions tab, one per CHARGES row in the same order. */
+const ORDER_IDS = [
+  "DD-ZRX3", "UE-J7VJ", "DD-3LUZ", "UE-L2SG", "DD-5FRX", "DD-NVPE", "UE-7ANV", "DD-QQLC", "DD-95JT", "GH-SKHA", "DD-BZFR", "UE-UEE8", "DD-DUCP", "DD-W9A6",
+  "DD-FP9L", "DD-Y473", "DD-HJ6J", "UE-2X4Z", "UE-KD3G", "DD-4SZX", "UE-M8XE",
+  "UE-6MWV", "DD-P3UC", "DD-8GTT", "UE-RWRA", "DD-ACQR",
+  "DD-TRN8", "UE-C7LP", "DD-VLK6", "DD-E2HM",
+  "GH-XFG4", "DD-GVEK", "GH-ZAD2",
+];
 export const CHARGE_ROWS: Chargeback[] = CHARGES.map((x, i) => ({
-  id: orderId(x.app, i),
+  id: ORDER_IDS[i],
   store: FX_OUTLETS.find((f) => f.name === x.outlet)!.store,
   app: x.app,
   week: LAST,

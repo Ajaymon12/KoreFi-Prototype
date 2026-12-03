@@ -15,6 +15,14 @@ import { AgentAvatar } from "./AgentAvatar";
 import { focusRing, iconButton } from "@/components/mvp3/styles";
 import { Button } from "@/components/ui/Button";
 import { DropdownMenu } from "@astryxdesign/core/DropdownMenu";
+import { MONCAFE_SKILL_FLOWS } from "@/components/moncafe/AgentFlow";
+import { mc, useMc } from "@/lib/moncafe/client";
+import { toSteps, triggerLabel, type FlowView } from "@/lib/moncafe/pieces";
+
+/** Mon' Cafe's agents are real flows (components/moncafe): its cards follow the flows in Supabase. */
+const isFlowCard = (accountId: string, id: string) => accountId === "moncafe" && (MONCAFE_SKILL_FLOWS.has(id) || id.startsWith("flow:"));
+const flowKind = (f: FlowView): Kind => (f.state?.published ? (f.enabled ? "live" : "idle") : "draft");
+const flowMeta = (f: FlowView) => `Telegram · ${triggerLabel(f.state?.published ?? f.definition)}`;
 
 // MVP 3 / Agents, laid out as a grid of compact cards: each agent's face and name on top, two lines of what it
 // does, and its status with the last run (or team) underneath. The whole card opens the agent.
@@ -103,8 +111,10 @@ function CardMenu({ c, onRun, onDuplicate }: { c: Card; onRun?: () => void; onDu
 export function AgentCard({ c, real, plain = false }: { c: Card; real: boolean; plain?: boolean }) {
   const router = useRouter();
   const { getWorkflow, runAgent, duplicateAgent } = useAgents();
-  const limited = !!useAccount().account.limited;
-  const w = getWorkflow(c.id);
+  const { account } = useAccount();
+  const limited = !!account.limited;
+  const flowCard = isFlowCard(account.id, c.id);
+  const w = flowCard ? null : getWorkflow(c.id);
   const b = BADGE[c.kind];
   return (
     <li
@@ -181,6 +191,7 @@ export function useAgentCards(): Card[] {
   const { account } = useAccount();
   const { getWorkflow, created } = useAgents();
   const isNew = account.stage === "new";
+  const flows = useMc(() => (account.id === "moncafe" ? mc.flows() : Promise.resolve([] as FlowView[])), account.id).data;
   return useMemo<Card[]>(() => {
     const skills = FOLDERS.flatMap((f) =>
       f.skills.map((s): Card => {
@@ -191,9 +202,17 @@ export function useAgentCards(): Card[] {
         const last = kind === "live" && !account.agentsOff ? runHistory(s.id, s.thread)[0] : undefined;
         const next = w?.triggers.find(isSchedule);
         const meta = last ? `Last run ${fmtDay(last.at)}${next ? ` · ${next}` : ""}` : f.label;
+        if (isFlowCard(account.id, s.id)) {
+          // Live from the start: opening it creates the flow published and on (api/moncafe/agents).
+          const flow = flows?.find((x) => x.state?.skillId === s.id);
+          return { id: s.id, title: s.name, blurb: s.blurb.replace(/email/gi, "Telegram"), kind: flow ? flowKind(flow) : "live", agent: f.agent, team: f.label, hue: f.hue, meta: flow ? flowMeta(flow) : "Telegram · Every Thursday, 8:00 AM" };
+        }
         return { id: s.id, title: w?.title ?? s.name, blurb: w?.overview ?? s.blurb, kind, agent: f.agent, team: f.label, hue: f.hue, meta };
       }),
     );
+    // Mon' Cafe: the flows it made from templates are agents too.
+    const own: Card[] = (flows ?? []).filter((x) => !x.state?.skillId).map((x) => ({ id: `flow:${x.id}`, title: x.name, blurb: `${toSteps(x.definition).length - 1} steps · ${toSteps(x.definition).slice(1).map((st) => st.displayName).join(" → ")}`, kind: flowKind(x) === "live" ? "live" : "draft", meta: flowMeta(x) }));
+    skills.push(...own);
     const drafts: Card[] = [
       ...created.map((w): Card => ({ id: w.id, title: w.title, blurb: w.overview, kind: "draft", agent: w.agent, hue: w.hue, meta: "Edited just now" })),
       // Masa Kitchen (the leadership demo account) has no sample drafts; agents the owner writes still show.
@@ -203,7 +222,7 @@ export function useAgentCards(): Card[] {
       }),
     ];
     return [...skills.sort((a, b) => Number(b.kind === "live") - Number(a.kind === "live")), ...drafts];
-  }, [getWorkflow, created, isNew, account.agentsOff, account.id]);
+  }, [getWorkflow, created, isNew, account.agentsOff, account.id, flows]);
 }
 
 // ───────── Page ─────────
@@ -235,7 +254,7 @@ export function AgentsPage() {
         title="Agents"
         actions={
           !account.limited && (
-            <Button type="primary" size="small" className="[&_svg]:size-4" iconLeft={<Plus aria-hidden />} onClick={() => router.push(`/agent?id=${newAgent()}`)}>
+            <Button type="primary" size="small" className="[&_svg]:size-4" iconLeft={<Plus aria-hidden />} onClick={() => router.push(account.id === "moncafe" ? "/agent?id=new-flow" : `/agent?id=${newAgent()}`)}>
               New agent
             </Button>
           )

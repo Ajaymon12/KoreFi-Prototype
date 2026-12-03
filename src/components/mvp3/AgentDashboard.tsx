@@ -1,7 +1,7 @@
 "use client";
 import { Suspense, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { createPortal } from "react-dom";
-import { ArrowRight, CalendarClock, Check, ChevronDown, Download, FileSpreadsheet, FileText, FlaskConical, Mail, MessageSquarePlus, Pin, PinOff } from "lucide-react";
+import { ArrowRight, CalendarClock, Send, Sparkles, Check, ChevronDown, Download, FileSpreadsheet, FileText, FlaskConical, Mail, MessageSquarePlus, Pin, PinOff } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { user } from "@/lib/mockData";
 import { StatusBadge } from "@/components/dashboard/primitives";
@@ -234,6 +234,24 @@ function Pointable({ title, on, onPoint, children }: { title: string; on: boolea
 
 /** "Every Thursday, 8:00 AM · email + dashboard", or a prompt to set one. Opens a small editor. */
 export function ScheduleControl({ d }: { d: Dashboard }) {
+  if (d.live) return <FlowScheduleLink d={d} />;
+  return <MockScheduleControl d={d} />;
+}
+
+/** Mon' Cafe: a real flow keeps this dashboard, so its schedule is the flow's trigger. The button opens the flow. */
+function FlowScheduleLink({ d }: { d: Dashboard }) {
+  const router = useRouter();
+  const a = d.automation;
+  return (
+    <button type="button" onClick={() => router.push(d.live!.href)} title={`${a?.schedule ?? "On a schedule"} · Telegram + this dashboard. Edit the flow`} className={cn(barBtn, "gap-1.5 px-2")}>
+      <CalendarClock className="size-4 text-(--color-primary)" aria-hidden />
+      <span className="tabular-nums">{a ? shortSchedule(a.schedule) : "Schedule"}</span>
+      <Send className="size-3.5 text-[#26A5E4]" aria-label="Sends to Telegram" />
+    </button>
+  );
+}
+
+function MockScheduleControl({ d }: { d: Dashboard }) {
   const { setAutomation } = useAgents();
   const [openEd, setOpenEd] = useState(false);
   const a = d.automation;
@@ -351,7 +369,7 @@ export function PinButton({ d }: { d: Dashboard }) {
 }
 
 /** Masa Kitchen's pinned Chargebacks dashboard shows the prototype's sample week (lib/mvp3/masaFixture). */
-const fx = (d: Dashboard) => d.pinnedBy === "team" && d.workflow === "chargebacks" && FX.masaFixture();
+const fx = (d: Dashboard) => FX.usesFixture(d);
 
 // ───────── Sample data ─────────
 
@@ -513,6 +531,7 @@ export function AgentDashboard({ d, actions, padRight = false, onPoint, headerTo
             </div>
           ) : (
           <div id={`${d.id}-overview`} role={hasOrders ? "tabpanel" : undefined} className="space-y-4">
+          {d.live?.note && <LatestFromAgent d={d} />}
           {/* Masa's dashboard has a period chip in its filter bar, so it drops this line. */}
           {!fx(d) && (
             <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-body-sm text-(--color-text-secondary)">
@@ -676,5 +695,27 @@ export function AutomationCard({ a, title, runs = "Chargeback recovery", kind = 
         </div>
       ))}
     </dl>
+  );
+}
+
+/** Mon' Cafe: the summary the Chargeback recovery flow wrote on its last run (the same text it sent to Telegram). */
+function LatestFromAgent({ d }: { d: Dashboard }) {
+  const router = useRouter();
+  const at = new Date(d.live!.at);
+  return (
+    <section aria-label="Latest from the agent" className="rounded-large border border-(--color-border-default) bg-(--color-neutral-lightest) p-4">
+      <div className="flex flex-wrap items-center gap-2 text-body-sm text-(--color-text-secondary)">
+        <AgentAvatar agent={d.agent} size={20} />
+        <span className="font-medium text-(--color-text-primary)">Latest from Chargeback recovery</span>
+        <span>· {at.toLocaleString("en-US", { weekday: "short", month: "short", day: "numeric", hour: "numeric", minute: "2-digit" })}</span>
+        <span className="inline-flex items-center gap-1">
+          · <Send className="size-3 text-[#26A5E4]" aria-hidden /> also sent to Telegram
+        </span>
+        <button type="button" onClick={() => router.push(d.live!.href)} className="ml-auto inline-flex items-center gap-1 text-(--color-text-clickable) hover:underline">
+          <Sparkles className="size-3.5" aria-hidden /> Edit the agent
+        </button>
+      </div>
+      <p className="mt-2 text-body-md leading-relaxed whitespace-pre-line text-(--color-text-primary)">{d.live!.note}</p>
+    </section>
   );
 }

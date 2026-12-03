@@ -6,11 +6,15 @@ import { useAccount } from "./AccountSwitcher";
 import { FOLDERS, REPORTS, agentOf, answer, teamPinnedThreads, outletSheet, chargebackUpdate, payoutCheck, seedThreads, historyThreads, weeklyPnl, setAccountStores, type AgentReply, type Message, type ReportId, type Thread } from "@/lib/mvp3/agents";
 import { blankWorkflow, isSchedule, workflowOf, type Workflow } from "@/lib/mvp3/workflows";
 import type { Store } from "@/lib/finance/outlets";
+import * as FX from "@/lib/mvp3/masaFixture";
 import { setMasaFixture } from "@/lib/mvp3/masaFixture";
 import { OUT_OF_SCOPE, checklistIn, docsAfterUpload, docsAsk, docsReply, masaReply, missingFor, outOfScope } from "@/lib/mvp3/flows";
 import { findOutletLoose, findOutlets, outletsLabel } from "@/lib/mvp3/outletScope";
 import { LABOR_AGENT, filesIn, isLaborAsk, isLaborThread, laborAfterUpload, laborHowTo, laborAddSchedule, laborNeedsData, laborOutletWhy, laborScheduled, laborWhyNotSquare, looksLabor } from "@/lib/mvp3/labor";
-import { DEFAULT_CONFIG, customize, dashData, dashStores, shortStore, parseSchedule, scopeSentence, widgetTitle, type Automation, type CardRef, type Dashboard } from "@/lib/mvp3/dashboards";
+import { mc } from "@/lib/moncafe/client";
+import { setTimeShift } from "@/lib/mvp3/timeShift";
+import { triggerLabel } from "@/lib/moncafe/pieces";
+import { DEFAULT_CONFIG, customize, dashStores, shortStore, parseSchedule, scopeSentence, widgetTitle, type Automation, type CardRef, type Dashboard } from "@/lib/mvp3/dashboards";
 
 // MVP 3's state, kept in the layout so chats, edited agents and dashboards survive moving between pages.
 //  - Chats: `active` null = a new chat (the home screen).
@@ -111,6 +115,7 @@ const where = (a: Automation, title: string, report = false) => [a.email && `ema
 /** The chats an account opens on: what its agents posted, or none for a restaurant that just joined or has no agent on yet. */
 function seedFor(account: Account) {
   setAccountStores(account.stores);
+  setTimeShift(account.id === "moncafe");
   setMasaFixture(!!account.teamPinned);
   if (account.stage === "new" || account.agentsOff) return [];
   if (!account.home) return seedThreads();
@@ -197,6 +202,42 @@ export function AgentsProvider({ children }: { children: React.ReactNode }) {
   }
   const timers = useRef<number[]>([]);
   useEffect(() => () => timers.current.forEach(window.clearTimeout), []);
+
+  // Mon' Cafe: dashboards kept by its real flows (korefi → Update Dashboard) follow Supabase. Read on load and
+  // whenever the tab comes back into focus, so a Thursday run shows up without a refresh.
+  useEffect(() => {
+    if (account.id !== "moncafe") return;
+    let alive = true;
+    const pull = () =>
+      mc
+        .flows()
+        .then((flows) => {
+          if (!alive) return;
+          setDashboards((ds) =>
+            ds.map((d) => {
+              const f = flows.find((x) => x.enabled && x.state?.dashboard?.id === d.id);
+              const dash = f?.state?.dashboard;
+              if (!f || !dash) return d;
+              const at = new Date(dash.updatedAt);
+              return {
+                ...d,
+                pinned: dash.pinned,
+                updated: at.toLocaleString("en-US", { weekday: "short", hour: "numeric", minute: "2-digit" }),
+                config: { ...d.config, weeks: dash.weeks || d.config.weeks },
+                automation: { schedule: triggerLabel(f.state.published ?? f.definition), email: false, dashboard: true, telegram: true },
+                live: { note: dash.note, at: dash.updatedAt, href: f.state.skillId ? `/agent?id=${f.state.skillId}` : `/agent?id=flow:${f.id}` },
+              };
+            }),
+          );
+        })
+        .catch(() => {});
+    void pull();
+    window.addEventListener("focus", pull);
+    return () => {
+      alive = false;
+      window.removeEventListener("focus", pull);
+    };
+  }, [account.id, seededFor]);
 
   const setCanvas = useCallback((r: CanvasId | null, outlets?: Store[]) => {
     setCanvasState(r);
@@ -335,7 +376,7 @@ export function AgentsProvider({ children }: { children: React.ReactNode }) {
         const d: Dashboard = existing ?? { id: dashId, title: "Chargebacks", workflow: w.id, agent, config: DEFAULT_CONFIG, pinned: false, updated: now() };
         const schedule = w.triggers.find(isSchedule);
         const base = chargebackUpdate();
-        const topOutlet = dashData(d.config).outlets[0]?.key;
+        const topOutlet = [...FX.FX_OUTLETS].sort((a, b) => b.charged - a.charged)[0]?.store;
         reply = {
           ...base,
           work,
