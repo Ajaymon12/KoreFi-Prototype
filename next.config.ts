@@ -19,6 +19,9 @@ const nextConfig: NextConfig = {
         distDir: ".next-pages", // keeps the export build away from a running `next dev`
       }
     : {
+        // `route.api.ts` files are server routes (the Mon' Cafe engine, app/api/moncafe). Only this mode knows the
+        // extension, so the static GitHub Pages export never sees them.
+        pageExtensions: ["tsx", "ts", "jsx", "js", "api.ts"],
         async redirects() {
           return [
             // The email-code step was removed from signup; old links and open tabs go to the dashboard.

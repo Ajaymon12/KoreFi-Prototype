@@ -187,32 +187,37 @@ export function weeklyPnl(): AgentReply {
   };
 }
 
+// Chargeback answers count the Chargebacks dashboard's sample week (lib/mvp3/sampleWeek via masaFixture), the same
+// orders the dashboard and the Mon' Cafe Telegram report use, so all three give the same figures.
+
 export function chargebackUpdate(): AgentReply {
-  const { cbs, won, disputing, sumOf } = snapshot();
+  const won = FX.CHARGES.filter((c) => c.status === "Won");
+  const waiting = FX.CHARGES.filter((c) => c.status === "Awaiting decision");
+  const todo = FX.CHARGES.filter((c) => c.status === "Still to dispute");
   return {
     agent: "operations",
-    title: `${won.length} disputes won, ${usd(sumOf(won, "wonBack"))} back`,
+    title: `${won.length} disputes won, ${usd(FX.CBST.won)} back`,
     lines: [
-      `The apps charged back ${cbs.length} orders over the last 13 weeks. KoreFi disputed them and is still waiting on ${disputing.length}. There's nothing you need to do.`,
+      `The apps charged back ${FX.CHARGES.length} orders last week, ${usd(FX.charged)} in all. KoreFi won ${usd(FX.CBST.won)} back, is waiting on ${waiting.length} (${usd(FX.CBST.wait)}) and will file ${todo.length} more (${usd(FX.CBST.todo)}). There's nothing you need to do.`,
     ],
     stats: [
-      { label: "Charged back", value: usd(sumOf(cbs, "amount")), tone: "danger" },
-      { label: "Won back", value: usd(sumOf(won, "wonBack")), tone: "success" },
-      { label: "Being disputed", value: usd(sumOf(disputing, "amount")) },
+      { label: "Charged back", value: usd(FX.charged), tone: "danger" },
+      { label: "Won back", value: usd(FX.CBST.won), tone: "success" },
+      { label: "Being disputed", value: usd(FX.CBST.wait) },
     ],
     work: ["Read new DoorDash, Uber Eats and Grubhub adjustments", "Matched each chargeback to its order", "Checked dispute status with KoreFi"],
     report: "chargebacks",
-    followUps: ["Which outlets get the most chargebacks?", "Why do orders get charged back?"],
+    followUps: ["Which outlets get the most chargebacks?", "What is still to dispute?"],
   };
 }
 
 export function chargebackOutlets(): AgentReply {
-  const { topCb } = snapshot();
+  const ranked = FX.FX_OUTLETS.filter((x) => x.charged).sort((a, b) => b.charged - a.charged);
   return {
     agent: "operations",
-    title: `${shortStore(topCb[0][0])} has the most chargebacks`,
-    lines: ["These outlets had the most money charged back over the last 13 weeks. Missing items are the most common reason."],
-    rows: topCb.map(([s, r]) => ({ label: shortStore(s), sub: `${r.n} orders`, value: usd(-r.amount), tone: "danger" })),
+    title: `${ranked[0].name} has the most chargebacks`,
+    lines: ["These outlets had the most money charged back last week. Missing items are the most common reason."],
+    rows: ranked.map((x) => ({ label: x.name, sub: `${x.errors} orders`, value: usd(-x.charged), tone: "danger" })),
     work: ["Grouped chargebacks by outlet", "Ranked by amount"],
     report: "chargebacks",
     followUps: ["How did we do last week?"],
@@ -423,8 +428,8 @@ function route(q: string): AgentReply {
       work: ["Read each app's usual payout schedule"],
       followUps: ["Which DoorDash orders are missing?"],
     };
-  if (FX.masaFixture() && /(still|file|not filed)/.test(s) && /dispute/.test(s)) return { agent: "operations", title: FX.STILL_TO_DISPUTE.title, lines: [FX.STILL_TO_DISPUTE.text], source: FX.STILL_TO_DISPUTE.source, work: ["Read KoreFi's filing log"], followUps: ["Why is Damen high?"] };
-  if (FX.masaFixture() && /(denied|lost|declined)/.test(s)) return { agent: "operations", title: FX.DENIED.title, lines: [FX.DENIED.text], source: FX.DENIED.source, work: ["Read each app's dispute decisions"], followUps: ["What is still to dispute?"] };
+  if (/(still|file|not filed)/.test(s) && /dispute/.test(s)) return { agent: "operations", title: FX.STILL_TO_DISPUTE.title, lines: [FX.STILL_TO_DISPUTE.text], source: FX.STILL_TO_DISPUTE.source, work: ["Read KoreFi's filing log"], followUps: ["Why is Damen high?"] };
+  if (/(denied|declined)/.test(s) || (/\blost\b/.test(s) && /(dispute|charge ?back)/.test(s))) return { agent: "operations", title: FX.DENIED.title, lines: [FX.DENIED.text], source: FX.DENIED.source, work: ["Read each app's dispute decisions"], followUps: ["What is still to dispute?"] };
   if (/(charge ?back|dispute|refund)/.test(s)) return many && /(outlet|store|where|most)/.test(s) ? chargebackOutlets() : chargebackUpdate();
   if (/(checked so far|still coming|which apps|when is|when are|when does|due|arrive|status)/.test(s) && /(payout|app|paid|pay\b|report)/.test(s)) return payoutStatusReply();
   if (/(payout|deposit|bank|missing|match|reconcil)/.test(s)) return payoutCheck();
@@ -454,7 +459,7 @@ export function seedThreads(): Thread[] {
     { id: "weekly", title: `Weekly P&L · ${WEEK_LABEL}`, agent: "finance", at: "8:00 AM", unread: true, messages: [{ id: "w1", role: "agent", reply: pnl, at: "8:00 AM" }] },
     {
       id: "cb",
-      title: "Chargebacks · last 13 weeks",
+      title: "Chargebacks · last week",
       agent: "operations",
       at: "Yesterday",
       unread: true,

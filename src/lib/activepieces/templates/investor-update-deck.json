@@ -1,0 +1,475 @@
+{
+  "id": "2X9cnRbvzxOkxjrwqSNDN",
+  "created": "2026-03-11T10:30:09.621Z",
+  "updated": "2026-10-02T15:22:07.514Z",
+  "name": "Create Investor Update Deck",
+  "summary": "Automatically create, export, and send a polished monthly investor update using real-time data from your core business tools.",
+  "description": "This flow automatically generates a monthly investor update presentation by pulling key metrics from Stripe, Sheets, HubSpot, and Notion. It compiles MRR, churn, runway, pipeline, and product milestones into a structured investor-ready deck, exports it as a PDF, emails investors, and archives the report—saving founders hours of manual reporting every month.",
+  "type": "OFFICIAL",
+  "platformId": null,
+  "status": "PUBLISHED",
+  "flows": [
+    {
+      "notes": [],
+      "valid": true,
+      "trigger": {
+        "name": "trigger",
+        "type": "PIECE_TRIGGER",
+        "valid": true,
+        "settings": {
+          "input": {
+            "timezone": "Pacific/Midway",
+            "hour_of_the_day": 0,
+            "day_of_the_month": 1
+          },
+          "pieceName": "@activepieces/piece-schedule",
+          "triggerName": "every_month",
+          "pieceVersion": "~0.1.16",
+          "propertySettings": {
+            "timezone": {
+              "type": "MANUAL"
+            },
+            "hour_of_the_day": {
+              "type": "MANUAL"
+            },
+            "day_of_the_month": {
+              "type": "MANUAL"
+            }
+          }
+        },
+        "nextAction": {
+          "name": "step_1",
+          "skip": false,
+          "type": "PIECE",
+          "valid": true,
+          "settings": {
+            "input": {
+              "auth": "{{connections['uRYAfxlMfZDxgf732TouH']}}",
+              "limit": 100,
+              "status": "active",
+              "fetch_all": false,
+              "include_customer_details": true
+            },
+            "pieceName": "@activepieces/piece-stripe",
+            "actionName": "search_subscriptions",
+            "pieceVersion": "~0.6.4",
+            "propertySettings": {
+              "limit": {
+                "type": "MANUAL"
+              },
+              "status": {
+                "type": "MANUAL"
+              },
+              "fetch_all": {
+                "type": "MANUAL"
+              },
+              "price_ids": {
+                "type": "MANUAL"
+              },
+              "customer_id": {
+                "type": "MANUAL"
+              },
+              "created_after": {
+                "type": "MANUAL"
+              },
+              "created_before": {
+                "type": "MANUAL"
+              },
+              "include_customer_details": {
+                "type": "MANUAL"
+              }
+            },
+            "errorHandlingOptions": {
+              "retryOnFailure": {
+                "value": false
+              },
+              "continueOnFailure": {
+                "value": false
+              }
+            }
+          },
+          "nextAction": {
+            "name": "step_2",
+            "skip": false,
+            "type": "PIECE",
+            "valid": true,
+            "settings": {
+              "input": {
+                "auth": "{{connections['uRYAfxlMfZDxgf732TouH']}}",
+                "limit": 100,
+                "status": "canceled",
+                "fetch_all": false,
+                "include_customer_details": true
+              },
+              "pieceName": "@activepieces/piece-stripe",
+              "actionName": "search_subscriptions",
+              "pieceVersion": "~0.6.4",
+              "propertySettings": {
+                "limit": {
+                  "type": "MANUAL"
+                },
+                "status": {
+                  "type": "MANUAL"
+                },
+                "fetch_all": {
+                  "type": "MANUAL"
+                },
+                "price_ids": {
+                  "type": "MANUAL"
+                },
+                "customer_id": {
+                  "type": "MANUAL"
+                },
+                "created_after": {
+                  "type": "MANUAL"
+                },
+                "created_before": {
+                  "type": "MANUAL"
+                },
+                "include_customer_details": {
+                  "type": "MANUAL"
+                }
+              },
+              "errorHandlingOptions": {
+                "retryOnFailure": {
+                  "value": false
+                },
+                "continueOnFailure": {
+                  "value": false
+                }
+              }
+            },
+            "nextAction": {
+              "name": "step_3",
+              "skip": false,
+              "type": "PIECE",
+              "valid": true,
+              "settings": {
+                "input": {
+                  "auth": "{{connections['XeQfQnHZMvjU1R1Tz3JlT']}}",
+                  "sheetId": 0,
+                  "spreadsheetId": "1Mkmc7EWvCkedQBm82fr-oPpZQFvI-IcZkbqPDiwMZ20",
+                  "first_row_headers": false,
+                  "includeTeamDrives": false
+                },
+                "pieceName": "@activepieces/piece-google-sheets",
+                "actionName": "get-many-rows",
+                "pieceVersion": "~0.14.5",
+                "propertySettings": {
+                  "sheetId": {
+                    "type": "MANUAL"
+                  },
+                  "spreadsheetId": {
+                    "type": "MANUAL"
+                  },
+                  "first_row_headers": {
+                    "type": "MANUAL"
+                  },
+                  "includeTeamDrives": {
+                    "type": "MANUAL"
+                  }
+                },
+                "errorHandlingOptions": {
+                  "retryOnFailure": {
+                    "value": false
+                  },
+                  "continueOnFailure": {
+                    "value": false
+                  }
+                }
+              },
+              "nextAction": {
+                "name": "step_4",
+                "type": "PIECE",
+                "valid": true,
+                "settings": {
+                  "input": {
+                    "auth": "{{connections['phbwtcOTOTdMU0XyHPHsR']}}",
+                    "firstSearchPropertyName": "dealstage",
+                    "firstSearchPropertyValue": "closedwon",
+                    "secondSearchPropertyName": "dealstage",
+                    "secondSearchPropertyValue": "closedlost",
+                    "additionalPropertiesToRetrieve": null
+                  },
+                  "pieceName": "@activepieces/piece-hubspot",
+                  "actionName": "find-deal",
+                  "pieceVersion": "~0.8.3",
+                  "propertySettings": {
+                    "markdown": {
+                      "type": "MANUAL"
+                    },
+                    "firstSearchPropertyName": {
+                      "type": "MANUAL"
+                    },
+                    "firstSearchPropertyValue": {
+                      "type": "MANUAL"
+                    },
+                    "secondSearchPropertyName": {
+                      "type": "MANUAL"
+                    },
+                    "secondSearchPropertyValue": {
+                      "type": "MANUAL"
+                    },
+                    "additionalPropertiesToRetrieve": {
+                      "type": "MANUAL"
+                    }
+                  },
+                  "errorHandlingOptions": {
+                    "retryOnFailure": {
+                      "value": false
+                    },
+                    "continueOnFailure": {
+                      "value": false
+                    }
+                  }
+                },
+                "nextAction": {
+                  "name": "step_5",
+                  "skip": false,
+                  "type": "PIECE",
+                  "valid": true,
+                  "settings": {
+                    "input": {
+                      "auth": "{{connections['ORXu49CdLQuBvjQthmqlq']}}",
+                      "database_id": "2f4cc632-041a-8091-8c86-c1ce5833fd37"
+                    },
+                    "pieceName": "@activepieces/piece-notion",
+                    "actionName": "retrieve_database",
+                    "pieceVersion": "~0.5.3",
+                    "propertySettings": {
+                      "database_id": {
+                        "type": "MANUAL"
+                      }
+                    },
+                    "errorHandlingOptions": {
+                      "retryOnFailure": {
+                        "value": false
+                      },
+                      "continueOnFailure": {
+                        "value": false
+                      }
+                    }
+                  },
+                  "nextAction": {
+                    "name": "step_6",
+                    "type": "PIECE",
+                    "valid": true,
+                    "settings": {
+                      "input": {
+                        "url": {
+                          "url": "https://api.notion.com/v1/databases/{{step_5['database']['id']}}/query"
+                        },
+                        "auth": "{{connections['ORXu49CdLQuBvjQthmqlq']}}",
+                        "body": {},
+                        "method": "POST",
+                        "headers": {
+                          "Notion-Version": "2022-06-28"
+                        },
+                        "failsafe": false,
+                        "body_type": "none",
+                        "queryParams": {},
+                        "followRedirects": false,
+                        "response_is_binary": false
+                      },
+                      "pieceName": "@activepieces/piece-notion",
+                      "actionName": "custom_api_call",
+                      "pieceVersion": "~0.5.3",
+                      "propertySettings": {
+                        "url": {
+                          "type": "MANUAL",
+                          "schema": {
+                            "url": {
+                              "type": "SHORT_TEXT",
+                              "required": true,
+                              "description": "You can either use the full URL or the relative path to the base URL\ni.e https://api.notion.com/v1/resource or /resource",
+                              "displayName": "URL",
+                              "defaultValue": "https://api.notion.com/v1"
+                            }
+                          }
+                        },
+                        "body": {
+                          "type": "MANUAL",
+                          "schema": {}
+                        },
+                        "method": {
+                          "type": "MANUAL"
+                        },
+                        "headers": {
+                          "type": "MANUAL"
+                        },
+                        "timeout": {
+                          "type": "MANUAL"
+                        },
+                        "failsafe": {
+                          "type": "MANUAL"
+                        },
+                        "body_type": {
+                          "type": "MANUAL"
+                        },
+                        "queryParams": {
+                          "type": "MANUAL"
+                        },
+                        "followRedirects": {
+                          "type": "MANUAL"
+                        },
+                        "response_is_binary": {
+                          "type": "MANUAL"
+                        }
+                      },
+                      "errorHandlingOptions": {
+                        "retryOnFailure": {
+                          "value": false
+                        },
+                        "continueOnFailure": {
+                          "value": false
+                        }
+                      }
+                    },
+                    "nextAction": {
+                      "name": "step_7",
+                      "type": "PIECE",
+                      "valid": true,
+                      "settings": {
+                        "input": {
+                          "auth": "{{connections['dbmKHMdrKlp4IdEZmLQwh']}}",
+                          "tone": "default",
+                          "files": [],
+                          "content": "Stripe : active subs: {{step_1['subscriptions'][0]['plan']['amount']}} cent\n Stripe : Churn : {{step_2['count']}}\n\nMonthley update google sheets :\n{{step_3}}\n\nhubspot find deals : {{step_4}}\n\nNotion : {{step_6['body']}}",
+                          "language": "English",
+                          "n_slides": 8,
+                          "template": "general",
+                          "export_as": "pptx",
+                          "verbosity": "standard",
+                          "image_type": "stock",
+                          "web_search": false,
+                          "instructions": "You are preparing a monthly investor update for a venture-backed startup.\nWrite a professional investor update using the following data.\nBe concise, analytical, and forward-looking.\nInclude:\n- Executive summary (2–3 sentences)\n- Metrics breakdown\n- What improved\n- What needs attention\n- Strategic focus next month\nAvoid fluff. Write like a founder reporting to a board.",
+                          "slides_markdown": [],
+                          "trigger_webhook": false,
+                          "markdown_emphasis": true,
+                          "include_title_slide": true,
+                          "allow_access_to_user_info": true,
+                          "include_table_of_contents": false
+                        },
+                        "pieceName": "@activepieces/piece-presentation",
+                        "actionName": "generate_presentations",
+                        "pieceVersion": "~0.1.3",
+                        "propertySettings": {
+                          "tone": {
+                            "type": "MANUAL"
+                          },
+                          "files": {
+                            "type": "MANUAL"
+                          },
+                          "theme": {
+                            "type": "MANUAL"
+                          },
+                          "content": {
+                            "type": "MANUAL"
+                          },
+                          "language": {
+                            "type": "MANUAL"
+                          },
+                          "n_slides": {
+                            "type": "MANUAL"
+                          },
+                          "template": {
+                            "type": "MANUAL"
+                          },
+                          "export_as": {
+                            "type": "MANUAL"
+                          },
+                          "verbosity": {
+                            "type": "MANUAL"
+                          },
+                          "image_type": {
+                            "type": "MANUAL"
+                          },
+                          "web_search": {
+                            "type": "MANUAL"
+                          },
+                          "instructions": {
+                            "type": "MANUAL"
+                          },
+                          "slides_markdown": {
+                            "type": "MANUAL"
+                          },
+                          "trigger_webhook": {
+                            "type": "MANUAL"
+                          },
+                          "markdown_emphasis": {
+                            "type": "MANUAL"
+                          },
+                          "include_title_slide": {
+                            "type": "MANUAL"
+                          },
+                          "allow_access_to_user_info": {
+                            "type": "MANUAL"
+                          },
+                          "include_table_of_contents": {
+                            "type": "MANUAL"
+                          }
+                        },
+                        "errorHandlingOptions": {
+                          "retryOnFailure": {
+                            "value": false
+                          },
+                          "continueOnFailure": {
+                            "value": false
+                          }
+                        }
+                      },
+                      "displayName": "Generate Presentations (async)",
+                      "lastUpdatedDate": "2026-03-11T10:30:09.611Z"
+                    },
+                    "displayName": "Custom API Call",
+                    "lastUpdatedDate": "2026-03-11T10:30:09.611Z"
+                  },
+                  "displayName": "Retrieve Database Structure",
+                  "lastUpdatedDate": "2026-03-11T10:30:09.611Z"
+                },
+                "displayName": "Find Deal",
+                "lastUpdatedDate": "2026-03-11T10:30:09.611Z"
+              },
+              "displayName": "Get Monthly_Update",
+              "lastUpdatedDate": "2026-03-11T10:30:09.611Z"
+            },
+            "displayName": "Search Subscriptions Churn",
+            "lastUpdatedDate": "2026-03-11T10:30:09.611Z"
+          },
+          "displayName": "Subscriptions status = active",
+          "lastUpdatedDate": "2026-03-11T10:30:09.611Z"
+        },
+        "displayName": "Every Month",
+        "lastUpdatedDate": "2026-03-11T10:30:09.611Z"
+      },
+      "displayName": "Create Investor Update Deck",
+      "schemaVersion": "18"
+    }
+  ],
+  "tables": null,
+  "tags": [
+    {
+      "color": "#e4fded",
+      "title": "$4,500/year"
+    },
+    {
+      "color": "#dbeaff",
+      "title": "2 hours"
+    }
+  ],
+  "blogUrl": "https://scribehow.com/viewer/Create_Investor_Update_Deck__aSb5dsLgQ62pybz2UC97Ag",
+  "metadata": null,
+  "author": "Activepieces Team",
+  "categories": [
+    "Featured",
+    "Finance"
+  ],
+  "pieces": [
+    "@activepieces/piece-schedule",
+    "@activepieces/piece-stripe",
+    "@activepieces/piece-google-sheets",
+    "@activepieces/piece-hubspot",
+    "@activepieces/piece-notion",
+    "@activepieces/piece-presentation"
+  ]
+}

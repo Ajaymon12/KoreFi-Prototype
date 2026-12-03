@@ -46,6 +46,7 @@ export const ACCOUNTS: Account[] = [
   { id: "tacopros", name: BRAND, logo: BRAND_LOGO, stores: STORES, stage: "active", home: true, history: "34 outlets · 2 years of reports", has: DATA, hasLabel: "Toast sales and delivery-app reports, last 2 years" },
   { id: "saffron", name: "Copper Kettle Grill", logo: asset("/logos/copper-kettle-grill.svg"), stores: STORES.slice(0, 6), stage: "active", agentsOff: true, history: "6 outlets · 6 months of reports", has: DATA, hasLabel: "Toast sales, last 6 months" },
   { id: "masa", name: "Agave Kitchen", logo: asset("/logos/agave-kitchen.svg"), stores: STORES, stage: "active", home: true, limited: true, teamPinned: true, history: "34 outlets · 2 years of reports", has: DATA, hasLabel: "Toast sales and delivery-app reports, last 2 years" },
+  { id: "moncafe", name: "Mon' Cafe", logo: asset("/logos/mon-cafe.svg"), stores: STORES.slice(0, 4), stage: "active", home: true, history: "4 outlets · 1 year of reports", has: DATA, hasLabel: "Toast sales and delivery-app reports, last year" },
   { id: "littlepho", name: "Maple Street Diner", logo: asset("/logos/maple-street-diner.svg"), stores: STORES, stage: "new", history: "Joined today · no reports yet" },
 ];
 

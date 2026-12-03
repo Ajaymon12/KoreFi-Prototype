@@ -21,6 +21,13 @@ import { useAgents } from "./AgentsProvider";
 import { BrandMark } from "./BrandMark";
 import { AppCard, EmailCard, GUIDE, emailsFor, useOnboarding as useFirstVisit, type App } from "./Onboarding";
 import { dialogSurface, scrim } from "@/components/mvp3/styles";
+import { useAccount } from "./AccountSwitcher";
+import { TelegramDetail } from "@/components/moncafe/TelegramDetail";
+import { TelegramMark } from "@/components/moncafe/parts";
+import { mc, useMc } from "@/lib/moncafe/client";
+
+/** Mon' Cafe runs the real automation engine (lib/moncafe): its Telegram row is a live connection, not a demo. */
+const MONCAFE = "moncafe";
 
 // MVP 3 / Integrations, after ChatGPT's Apps directory and its "Connecting to Figma" flow (Mobbin):
 //  list   — title, search, category pills (Featured first: QuickBooks and the POS systems), two-column rows;
@@ -130,6 +137,7 @@ export function IntegrationsDirectory({ connections }: { connections: SourceConn
     [shown, live, ready, state.connected],
   );
   const selected = appId ? items.find((c) => c.id === appId) : undefined;
+  const live3 = useAccount().account.id === MONCAFE;
 
   // Authorize → a beat of "Loading" on the page → connected, with the toast up top.
   const finish = (c: Item) => {
@@ -161,10 +169,12 @@ export function IntegrationsDirectory({ connections }: { connections: SourceConn
     <>
     <PageHeader title="Integrations" />
     <div className="relative min-h-0 flex-1 overflow-y-auto">
-      {selected ? (
+      {live3 && appId === "telegram" ? (
+        <TelegramDetail onBack={() => router.push(path)} />
+      ) : selected ? (
         <Detail c={selected} busy={step !== null && step !== "add"} onBack={() => router.push(path)} onConnect={() => setStep(isApp(selected.id) ? "add" : "consent")} onDisconnect={() => setLeaving(selected.id)} />
       ) : (
-        <Directory items={items} onOpen={(id) => router.push(`${path}?app=${id}`)} />
+        <Directory items={items} onOpen={(id) => router.push(`${path}?app=${id}`)} extra={live3 ? <TelegramRow onOpen={() => router.push(`${path}?app=telegram`)} /> : null} />
       )}
 
       {selected && step === "add" && isApp(selected.id) && <AddUser c={selected} app={selected.id} restaurant={onboarding.profile.restaurant || "Prairie Taco Co."} onClose={() => setStep(null)} onAdded={() => addedUser(selected)} />}
@@ -180,7 +190,34 @@ export function IntegrationsDirectory({ connections }: { connections: SourceConn
 
 // ───────── List ─────────
 
-function Directory({ items, onOpen }: { items: Item[]; onOpen: (id: SourceId) => void }) {
+/** Mon' Cafe's live Telegram connection, listed above the directory. */
+function TelegramRow({ onOpen }: { onOpen: () => void }) {
+  const conns = useMc(() => mc.connections());
+  const bot = conns.data?.find((c) => c.piece === "telegram-bot");
+  return (
+    <section className="mt-6">
+      <h2 className="px-2 text-subtitle-xs tracking-wide text-(--color-text-tertiary) uppercase">Messaging · live</h2>
+      <button type="button" onClick={onOpen} className="group mt-1 flex w-full items-center gap-3.5 rounded-large px-2 py-3 text-left outline-none transition-colors hover:bg-(--color-neutral-lightest) focus-visible:outline-2 focus-visible:outline-(--color-focus-primary) sm:w-1/2">
+        <TelegramMark />
+        <span className="min-w-0 flex-1">
+          <span className="block truncate text-body-md font-medium text-(--color-text-primary)">Telegram</span>
+          <span className="block truncate text-body-sm text-(--color-text-secondary)">Automation results and questions, by message</span>
+        </span>
+        {bot ? (
+          <span className="inline-flex items-center gap-1.5 text-body-sm whitespace-nowrap text-(--color-text-success)">
+            <span className="size-1.5 rounded-circle bg-(--color-success-default)" />
+            Connected
+          </span>
+        ) : conns.error?.setup ? (
+          <span className="text-body-sm whitespace-nowrap text-(--color-text-secondary)">Set up</span>
+        ) : null}
+        <ChevronRight className="size-4 shrink-0 text-(--color-text-tertiary) transition-transform group-hover:translate-x-0.5" aria-hidden />
+      </button>
+    </section>
+  );
+}
+
+function Directory({ items, onOpen, extra }: { items: Item[]; onOpen: (id: SourceId) => void; extra?: React.ReactNode }) {
   const [tab, setTab] = useState<Tab>("featured");
   const [q, setQ] = useState("");
   const query = q.trim().toLowerCase();
@@ -197,6 +234,8 @@ function Directory({ items, onOpen }: { items: Item[]; onOpen: (id: SourceId) =>
           <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search integrations" aria-label="Search integrations" className="min-w-0 flex-1 bg-transparent text-field-md text-(--color-text-primary) outline-none placeholder:text-(--color-text-secondary)" />
         </label>
       </div>
+
+      {extra}
 
       <div className="mt-6">
         <CountTabs

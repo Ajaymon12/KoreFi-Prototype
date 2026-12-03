@@ -8,6 +8,7 @@ import { OutletCount, OutletFilters, OutletUniverse, useOutletFilter } from "@/c
 import { FilterChip } from "@/components/ui/FilterChip";
 import type { TableColumn } from "@/components/ui/ReportTable";
 import { LAST, WEEKS } from "@/components/finance/PnlStory";
+import { asOfIso, shiftRow, shiftedWeeks } from "@/lib/mvp3/timeShift";
 import { DateRangeFilter } from "@/components/finance/DateRangeFilter";
 import { APPS, appLabel, chargebacks, type AppKey, type Chargeback } from "@/lib/finance/chargebacks";
 import { applyUpdates, disputeKey, useDisputeUpdates } from "@/lib/admin/disputes";
@@ -30,8 +31,8 @@ import { shortStore } from "@/lib/finance/outlets";
 // IN THE APP ONLY: the order list is never put in the weekly email or its PDF/Excel attachments (lib/mvp3/emails,
 // ReportPreview). Those stay totals by outlet.
 
-/** The last day of the last closed week: what "still in the window" is measured against. */
-const AS_OF = new Date(WEEKS[LAST].start.getTime() + 6 * 86_400_000).toISOString().slice(0, 10);
+/** The last day of the last closed week: what "still in the window" is measured against (moved for Mon' Cafe, lib/mvp3/timeShift). */
+const asOf = () => asOfIso();
 const money = (n: number) => `$${n.toFixed(2)}`;
 const PORTAL: Record<AppKey, string> = {
   doordash: "https://merchant-portal.doordash.com",
@@ -49,7 +50,7 @@ const CATEGORY: Record<string, [string, string]> = {
 const category = (c: Chargeback) => CATEGORY[c.reason] ?? [c.reason, c.reason];
 
 /** Filed in time, or can still be filed. Grubhub has no fixed window. */
-const inWindow = (c: Chargeback) => c.status !== "new" || !c.windowCloses || c.windowCloses >= AS_OF;
+const inWindow = (c: Chargeback) => c.status !== "new" || !c.windowCloses || c.windowCloses >= asOf();
 function statusText(c: Chargeback) {
   if (c.status === "won") return c.wonBack < c.amount ? "Won (Partial)" : "Won";
   if (c.status === "lost") return "Declined";
@@ -113,7 +114,7 @@ export function ChargebackTransactions({ d, exportRef }: { d: Dashboard; exportR
   const file = `${account.name} ${d.title} transactions.xlsx`.replace(/\s+/g, "-").toLowerCase();
   // Masa's team-pinned dashboard opens on last week across the account, like its Overview. A dashboard the owner built
   // opens on its own weeks, outlets and apps, so the orders add up to its Overview.
-  if (d.pinnedBy === "team" && FX.masaFixture()) return <Orders d={d} stores={account.stores} initial={PERIODS[0].range} fixture exportRef={exportRef} file={file} />;
+  if (FX.usesFixture(d)) return <Orders d={d} stores={FX.FX_STORES} initial={PERIODS[0].range} fixture exportRef={exportRef} file={file} />;
   return <Orders d={d} stores={dashStores(d.config)} initial={[Math.max(0, LAST - d.config.weeks + 1), LAST]} apps={d.config.apps} exportRef={exportRef} file={file} />;
 }
 
@@ -136,7 +137,7 @@ function OrdersBody({ d, initial, apps, fixture, exportRef, file }: { d: Dashboa
     // Masa's sample week (Nov 1–7, the "Last week" preset) lists the fixture's 33 orders, the same ones the chat and
     // Overview count; other weeks fall back to the mock reports.
     const sample = fixture && range[0] === LAST && range[1] === LAST;
-    const all = sample ? FX.CHARGE_ROWS.filter((c) => scope.stores.includes(c.store)) : chargebacks(WEEKS, range[0], range[1], scope.stores);
+    const all = sample ? FX.CHARGE_ROWS.filter((c) => scope.stores.includes(c.store)) : chargebacks(WEEKS, range[0], range[1], scope.stores).map(shiftRow);
     return applyUpdates(apps.length ? all.filter((c) => apps.includes(c.app)) : all, updates);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [range, scope.stores, updates, appKey, fixture]);
@@ -177,7 +178,7 @@ function OrdersBody({ d, initial, apps, fixture, exportRef, file }: { d: Dashboa
         </label>
         <OutletFilters scope={scope} pills={["outlet"]} panel={false} />
         <FilterChip label="Status" options={[...new Set(rows.map(statusText))].sort()} value={status} onChange={setStatus} />
-        <DateRangeFilter weeks={WEEKS} presets={PERIODS} value={range} onChange={setRange} />
+        <DateRangeFilter weeks={shiftedWeeks()} presets={PERIODS} value={range} onChange={setRange} />
         <span className="ml-auto flex items-center gap-2 text-body-sm text-(--color-text-tertiary) tabular-nums">
           <OutletCount scope={scope} />
         </span>

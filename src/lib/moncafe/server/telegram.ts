@@ -1,0 +1,72 @@
+// Telegram Bot API, the calls the engine needs. https://core.telegram.org/bots/api
+// The token never leaves the server; errors are reworded so they never echo it.
+
+export type TgUser = { id: number; is_bot: boolean; first_name: string; username?: string };
+export type TgChat = { id: number; type: string; title?: string; first_name?: string; last_name?: string; username?: string };
+export type TgVoice = { file_id: string; file_unique_id: string; duration: number; mime_type?: string; file_size?: number };
+export type TgMessage = { message_id: number; date: number; chat: TgChat; from?: TgUser; text?: string; caption?: string; voice?: TgVoice; audio?: TgVoice & { title?: string } };
+export type TgUpdate = { update_id: number; message?: TgMessage; edited_message?: TgMessage; channel_post?: TgMessage };
+
+export class TelegramError extends Error {}
+
+async function call<T>(token: string, method: string, body?: Record<string, unknown>): Promise<T> {
+  let res: Response;
+  try {
+    res = await fetch(`https://api.telegram.org/bot${token}/${method}`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(body ?? {}),
+      cache: "no-store",
+    });
+  } catch {
+    throw new TelegramError("Couldn't reach Telegram. Check your internet connection.");
+  }
+  const data = (await res.json().catch(() => null)) as { ok: boolean; result?: T; description?: string } | null;
+  if (!data?.ok) {
+    if (res.status === 401 || res.status === 404) throw new TelegramError("Telegram didn't accept that bot token. Copy it again from @BotFather.");
+    if (res.status === 409) throw new TelegramError("This bot has a webhook set, so it can't be polled. Remove the webhook or use another bot.");
+    throw new TelegramError(`Telegram: ${data?.description ?? `error ${res.status}`}`);
+  }
+  return data.result as T;
+}
+
+/** A bot token looks like 123456789:AA…; checked before any network call. */
+export const looksLikeToken = (t: string) => /^\d{5,}:[A-Za-z0-9_-]{30,}$/.test(t.trim());
+
+export const getMe = (token: string) => call<TgUser>(token, "getMe");
+
+/** Escapes text going into an HTML message (outlet names like "79th & Cicero" would break Telegram's parser). */
+export const escapeHtml = (s: string) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+const stripTags = (s: string) => s.replace(/<\/?(b|strong|i|em|u|s|code|pre|a)(\s[^>]*)?>/gi, "").replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&amp;/g, "&");
+
+/**
+ * `html`: Telegram's HTML formatting (<b>, <i>, <u>, <code>, <a>). If Telegram can't parse it, the message goes
+ * out as plain text instead of failing the run.
+ */
+export async function sendMessage(token: string, chatId: string | number, text: string, html = false) {
+  if (!html) return call<TgMessage>(token, "sendMessage", { chat_id: chatId, text: text.slice(0, 4096) });
+  try {
+    return await call<TgMessage>(token, "sendMessage", { chat_id: chatId, text: text.slice(0, 4096), parse_mode: "HTML", link_preview_options: { is_disabled: true } });
+  } catch (e) {
+    if (e instanceof TelegramError && /parse entities|can't parse/i.test(e.message)) return call<TgMessage>(token, "sendMessage", { chat_id: chatId, text: stripTags(text).slice(0, 4096) });
+    throw e;
+  }
+}
+
+/** Long-poll for new messages. `offset` is the last seen update_id + 1, so each update is read once. */
+export const getUpdates = (token: string, offset?: number, timeout = 0) =>
+  call<TgUpdate[]>(token, "getUpdates", { offset, timeout, allowed_updates: ["message", "channel_post"] });
+
+/** Downloads a file the bot received (a voice note), up to Telegram's 20 MB bot limit. */
+export async function downloadFile(token: string, fileId: string): Promise<{ bytes: Buffer; path: string }> {
+  const f = await call<{ file_path?: string; file_size?: number }>(token, "getFile", { file_id: fileId });
+  if (!f.file_path) throw new TelegramError("Telegram didn't return that file (it may be over 20 MB).");
+  const res = await fetch(`https://api.telegram.org/file/bot${token}/${f.file_path}`, { cache: "no-store" });
+  if (!res.ok) throw new TelegramError(`Couldn't download the voice message (${res.status}).`);
+  return { bytes: Buffer.from(await res.arrayBuffer()), path: f.file_path };
+}
+
+/** Shows "typing…" in the chat while a flow works on a reply. */
+export const sendChatAction = (token: string, chatId: string | number, action: "typing" | "record_voice" = "typing") => call<boolean>(token, "sendChatAction", { chat_id: chatId, action }).catch(() => false);
+
+export const chatTitle = (c: TgChat) => c.title ?? ([c.first_name, c.last_name].filter(Boolean).join(" ") || (c.username ? `@${c.username}` : String(c.id)));

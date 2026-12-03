@@ -3,6 +3,7 @@ import { APPS, appLabel, chargebacks, type AppKey, type Chargeback } from "@/lib
 import { shortStore, type Store } from "@/lib/finance/outlets";
 import type { AgentId, ReportId } from "./agents";
 import { accountStores, findOutlets, outletsLabel } from "./outletScope";
+import { shiftRow, shiftedLabel } from "./timeShift";
 
 // MVP 3: the dashboard an agent builds when it runs (Chargeback recovery → "Chargebacks").
 // The owner shapes it in the chat ("only DoorDash", "add reasons", "last 4 weeks"), pins it to the
@@ -29,7 +30,7 @@ export type CardRef = { title: string } & ({ dash: string; widget: WidgetId; rep
 
 /** `stores`: the outlets the owner kept it to, empty = every outlet of the restaurant. */
 export type DashConfig = { weeks: number; apps: AppKey[]; widgets: WidgetId[]; topN: number; stores: Store[] };
-export type Automation = { schedule: string; email: boolean; dashboard: boolean };
+export type Automation = { schedule: string; email: boolean; dashboard: boolean; telegram?: boolean };
 export type Dashboard = {
   id: string;
   title: string;
@@ -48,6 +49,8 @@ export type Dashboard = {
   pinnedBy?: "team";
   /** Built on Taco Pros sample data for a restaurant with no reports yet. Labelled, and can't be pinned or scheduled. */
   sample?: boolean;
+  /** Kept by a real flow (Mon' Cafe, components/moncafe): its latest summary, shown on top, and where the flow is edited. */
+  live?: { note: string; at: string; href: string };
 };
 
 export const DEFAULT_CONFIG: DashConfig = { weeks: 13, apps: [], widgets: ["kpis", "trend", "apps", "outlets"], topN: 5, stores: [] };
@@ -66,7 +69,7 @@ export function dashStores(cfg: DashConfig): readonly Store[] {
 
 export function dashData(cfg: DashConfig) {
   const from = Math.max(0, LAST - cfg.weeks + 1);
-  const all = chargebacks(WEEKS, from, LAST, dashStores(cfg));
+  const all = chargebacks(WEEKS, from, LAST, dashStores(cfg)).map(shiftRow);
   const rows = cfg.apps.length ? all.filter((c) => cfg.apps.includes(c.app)) : all;
   const won = rows.filter((c) => c.status === "won");
   const decided = rows.filter((c) => !isOpen(c));
@@ -80,7 +83,7 @@ export function dashData(cfg: DashConfig) {
   const weeks = [];
   for (let i = from; i <= LAST; i++) {
     const xs = rows.filter((c) => c.week === i);
-    weeks.push({ label: WEEKS[i].label, charged: sum(xs), won: sum(xs.filter((c) => c.status === "won"), "wonBack") });
+    weeks.push({ label: shiftedLabel(i), charged: sum(xs), won: sum(xs.filter((c) => c.status === "won"), "wonBack") });
   }
 
   return {
