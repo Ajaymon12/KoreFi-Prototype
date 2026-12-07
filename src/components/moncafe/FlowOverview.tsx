@@ -1,0 +1,344 @@
+"use client";
+// A Mon' Cafe agent's Overview and Runs tabs (/agent?id=channel-pnl[&tab=runs], or flow:<uuid>), under the shared
+// ElevenLabs-style AgentHeader (Agents / name, status, actions, tabs).
+//  Overview — who it is and what it does, one setup line, a few totals, "How it works" as plain-English steps
+//             beside the latest runs.
+//  Runs     — every run; opening one tells its story step by step (Readable.tsx), and "Show on canvas" opens
+//             it on the Workflow tab.
+import { useMemo, useState } from "react";
+import Link from "next/link";
+import { ArrowRight, CalendarClock, Check, ChevronDown, CircleAlert, LayoutDashboard, Loader, MessageCircle, Minus, Pencil, Play, Plug, Send } from "lucide-react";
+import { cn } from "@/lib/utils";
+import { Badge } from "@astryxdesign/core/Badge";
+import { Button } from "@astryxdesign/core/Button";
+import { Switch } from "@astryxdesign/core/Switch";
+import { Toast } from "@/components/ui/Toast";
+import type { Workflow } from "@/lib/mvp3/workflows";
+import { AgentAvatar } from "@/components/mvp3/AgentAvatar";
+import { mc, useMc } from "@/lib/moncafe/client";
+import { TEMPLATES, opOf, pieceOf, toSteps, type FlowView, type RunView, type Step, type StepRun } from "@/lib/moncafe/pieces";
+import { levels } from "@/lib/moncafe/graph";
+import { SetupNotice, ago } from "./parts";
+import { AgentHeader } from "./AgentHeader";
+import { PieceLogo } from "./builder/ui";
+import { Readable, plainBlurb } from "./builder/Readable";
+
+const card = "rounded-large border border-(--color-border-default) bg-(--color-background-secondary) shadow-[0_1px_2px_rgb(0_0_0/0.04)]";
+const STARTED: Record<string, string> = { manual: "Run by you", schedule: "On schedule", telegram: "From a Telegram message", settings: "After a cost change" };
+const took = (r: RunView) => {
+  if (!r.finished_at) return "";
+  const s = (Date.parse(r.finished_at) - Date.parse(r.started_at)) / 1000;
+  return s < 60 ? `${s.toFixed(1)} s` : `${Math.round(s / 60)} min`;
+};
+const when = (iso: string) => new Date(iso).toLocaleString("en-US", { weekday: "short", month: "short", day: "numeric", hour: "numeric", minute: "2-digit" });
+
+export function FlowOverview({ flowId, agentId, w, tab = "overview" }: { flowId: string; agentId: string; w?: Workflow | null; tab?: "overview" | "runs" }) {
+  const flow = useMc(() => mc.flow(flowId), flowId);
+  if (flow.error) return <SetupNotice className="m-6" error={flow.error.message} />;
+  if (!flow.data)
+    return (
+      <div className="grid flex-1 place-items-center">
+        <Loader className="size-6 animate-spin text-(--color-text-tertiary)" />
+      </div>
+    );
+  return <Overview initial={flow.data} agentId={agentId} w={w} tab={tab} />;
+}
+
+function Overview({ initial, agentId, w, tab }: { initial: FlowView; agentId: string; w?: Workflow | null; tab: "overview" | "runs" }) {
+  const [flow, setFlow] = useState(initial);
+  const runs = useMc(() => mc.runs(flow.id), flow.id);
+  const [running, setRunning] = useState(false);
+  const [open, setOpen] = useState<string | null>(null);
+  const [toast, setToast] = useState<string | null>(null);
+  const [now] = useState(() => Date.now());
+  const steps = useMemo(() => toSteps(flow.state?.published ?? flow.definition), [flow]);
+  // Steps that run at the same time (graph.ts) read as one stage: "Then, at the same time: …".
+  const stages = useMemo(() => {
+    const cols: number[][] = [];
+    levels(steps).forEach((l, i) => (cols[l] ??= []).push(i));
+    return cols.filter(Boolean);
+  }, [steps]);
+  const template = TEMPLATES.find((t) => t.skillId === flow.state?.skillId) ?? TEMPLATES.find((t) => t.name === flow.name);
+  const about = w?.overview ?? (template ? plainBlurb(template.blurb) : "A Mon' Cafe agent.");
+  const published = !!flow.state?.published;
+  const list = runs.data ?? [];
+
+  // Setup, in one line: when it runs, what it reads, where it sends.
+  const pieces = new Set(steps.map((s) => s.piece));
+  const reads = [pieces.has("google-sheets") && "Google Sheets", steps.some((s) => s.piece === "korefi" && s.op !== "update_dashboard") && "KoreFi reports"].filter(Boolean) as string[];
+  const dash = flow.state?.dashboard;
+
+  const week = list.filter((r) => now - Date.parse(r.started_at) < 7 * 864e5);
+  const ok = list.filter((r) => r.status === "succeeded").length;
+  const totals = [
+    { label: "Runs this week", text: String(week.length) },
+    { label: "Worked", text: list.length ? `${Math.round((ok / list.length) * 100)}%` : "–", tone: list.length && ok === list.length ? "success" : undefined },
+    { label: "Last run", text: list[0] ? ago(list[0].started_at) : "Not yet" },
+  ];
+
+  const runNow = async () => {
+    setRunning(true);
+    try {
+      const r = await mc.runFlow(flow.id);
+      runs.setData((l) => [r, ...(l ?? [])]);
+      setOpen(r.id);
+      setToast(r.status === "succeeded" ? "Done. See how it went below" : "It didn't finish. See which step stopped below");
+    } catch (e) {
+      setToast(e instanceof Error ? e.message : String(e));
+    } finally {
+      setRunning(false);
+    }
+  };
+  const toggle = async () => {
+    try {
+      setFlow(await mc.saveFlow(flow.id, { enabled: !flow.enabled }));
+      setToast(flow.enabled ? "Paused. It won't run on its own" : "On. It runs on its own again");
+    } catch (e) {
+      setToast(e instanceof Error ? e.message : String(e));
+    }
+  };
+
+  return (
+    <div className="flex min-h-0 flex-1 flex-col">
+      <AgentHeader
+        agentId={agentId}
+        tab={tab}
+        runs={runs.data?.length}
+        title={w?.title ?? flow.name}
+        status={!published ? <Badge variant="neutral" label="Not set up yet" /> : flow.enabled ? <Badge variant="success" label="Running" /> : <Badge variant="neutral" label="Paused" />}
+        actions={
+          <>
+            {published && (
+              <span className="mr-1 flex items-center gap-2 text-body-sm text-(--color-text-secondary)">
+                <Switch size="sm" label="Runs on its own" isLabelHidden value={flow.enabled} onChange={toggle} />
+                Runs on its own
+              </span>
+            )}
+            <Button size="sm" href={`/agent?id=${agentId}&tab=workflow`} label="Edit workflow" icon={<Pencil className="size-4" aria-hidden />} />
+            <Button variant="primary" size="sm" label={running ? "Running…" : "Run now"} isDisabled={running} icon={running ? <Loader className="size-4 animate-spin" aria-hidden /> : <Play className="size-4" aria-hidden />} onClick={runNow} />
+          </>
+        }
+      />
+    <div id="agent-panel" role="tabpanel" className="min-h-0 flex-1 overflow-y-auto bg-(--color-background-primary)">
+      {tab === "runs" ? (
+        <div className="mx-auto w-full max-w-[880px] space-y-3 px-4 py-6 sm:px-6">
+          {runList(list.length)}
+        </div>
+      ) : (
+      <div className="mx-auto w-full max-w-[1100px] space-y-8 px-4 py-6 sm:px-6">
+        <header className="space-y-4">
+          <div className="flex flex-wrap items-start gap-x-4 gap-y-3">
+            {w?.agent ? <AgentAvatar agent={w.agent} size={44} /> : <PieceLogo piece={steps[1]?.piece ?? "korefi"} size={44} />}
+            <div className="min-w-0 flex-1 basis-64">
+              <h1 className="truncate text-subtitle-lg font-medium text-(--color-text-primary)">{w?.title ?? flow.name}</h1>
+              <p className="mt-1 max-w-[720px] text-body-md text-(--color-text-secondary)">{about}</p>
+            </div>
+          </div>
+
+          <ul className="flex flex-wrap items-center gap-x-5 gap-y-2 text-body-sm text-(--color-text-secondary)">
+            <li className="inline-flex items-center gap-1.5">
+              {steps[0]?.piece === "telegram-bot" ? <MessageCircle className="size-4 text-(--color-primary)" aria-hidden /> : <CalendarClock className="size-4 text-(--color-primary)" aria-hidden />}
+              {steps[0]?.displayName ?? "Runs when you ask"}
+            </li>
+            {reads.length > 0 && (
+              <li className="inline-flex items-center gap-1.5">
+                <Plug className="size-4 text-(--color-primary)" aria-hidden />
+                Reads {reads.join(" and ")}
+              </li>
+            )}
+            {pieces.has("telegram-bot") && (
+              <li className="inline-flex items-center gap-1.5">
+                <Send className="size-4 text-(--color-primary)" aria-hidden />
+                Messages you on Telegram
+              </li>
+            )}
+            {dash && (
+              <li>
+                <Link href={`/dashboard?id=${dash.id}`} className="inline-flex items-center gap-1.5 hover:text-(--color-text-primary)">
+                  <LayoutDashboard className="size-4 text-(--color-primary)" aria-hidden />
+                  Updates its dashboard
+                </Link>
+              </li>
+            )}
+          </ul>
+        </header>
+
+        <dl className="grid divide-y divide-(--color-border-default) overflow-hidden rounded-large border border-(--color-border-default) bg-(--color-background-secondary) sm:grid-cols-3 sm:divide-x sm:divide-y-0">
+          {totals.map((t) => (
+            <div key={t.label} className="px-4 py-3.5">
+              <dt className="text-body-sm text-(--color-text-secondary)">{t.label}</dt>
+              <dd className={cn("mt-0.5 text-subtitle-lg font-medium tabular-nums", t.tone === "success" ? "text-(--color-text-success)" : "text-(--color-text-primary)")}>{t.text}</dd>
+            </div>
+          ))}
+        </dl>
+
+        <div className="grid items-start gap-6 lg:grid-cols-[minmax(0,1fr)_minmax(0,1.6fr)]">
+          <section aria-labelledby="how-h" className={cn(card, "rounded-[16px] p-5")}>
+            <div className="flex items-center gap-2">
+              <h2 id="how-h" className="flex-1 text-subtitle-sm font-medium text-(--color-text-primary)">
+                How it works
+              </h2>
+              <Link href={`/agent?id=${agentId}&tab=workflow`} className="text-body-sm text-(--color-text-clickable) underline-offset-2 hover:underline">
+                Open the canvas
+              </Link>
+            </div>
+            <ol className="mt-4">
+              {stages.map((g, gi) => (
+                <HowStage key={g[0]} steps={g.map((i) => steps[i])} first={gi === 0} last={gi === stages.length - 1} />
+              ))}
+            </ol>
+          </section>
+
+          <section aria-labelledby="runs-h" className="space-y-3">
+            <div className="flex items-baseline gap-2">
+              <h2 id="runs-h" className="flex-1 text-subtitle-sm font-medium text-(--color-text-primary)">
+                Latest runs
+              </h2>
+              {list.length > 5 && (
+                <Link href={`/agent?id=${agentId}&tab=runs`} className="inline-flex items-center gap-1 text-body-sm text-(--color-text-clickable) underline-offset-2 hover:underline">
+                  All {list.length} runs <ArrowRight className="size-3.5" aria-hidden />
+                </Link>
+              )}
+            </div>
+            {runList(5)}
+          </section>
+        </div>
+      </div>
+      )}
+    </div>
+      <Toast message={toast} onDismiss={() => setToast(null)} />
+    </div>
+  );
+
+  function runList(n: number) {
+    return runs.error ? (
+      <SetupNotice error={runs.error.message} />
+    ) : !runs.data ? (
+      <div className={cn(card, "grid h-32 place-items-center")}>
+        <Loader className="size-5 animate-spin text-(--color-text-tertiary)" />
+      </div>
+    ) : !list.length ? (
+      <p className={cn(card, "px-4 py-8 text-center text-body-md text-(--color-text-secondary)")}>No runs yet. Press Run now to try it.</p>
+    ) : (
+      <ul className={cn(card, "divide-y divide-(--color-border-default) overflow-hidden")}>
+        {list.slice(0, n).map((r) => (
+          <RunRow key={r.id} run={r} steps={steps} canvasHref={`/agent?id=${agentId}&tab=workflow&run=${r.id}`} open={open === r.id} onToggle={() => setOpen((o) => (o === r.id ? null : r.id))} />
+        ))}
+      </ul>
+    );
+  }
+}
+
+/** One stage of "How it works": a step as a sentence on a thin line, or several that run at the same time. */
+function HowStage({ steps, first, last }: { steps: Step[]; first: boolean; last: boolean }) {
+  const lead = first ? "When" : steps.length > 1 ? "Then, at the same time" : "Then";
+  return (
+    <li className="relative flex gap-3 pb-5 last:pb-0">
+      {!last && <span aria-hidden className="absolute top-8 bottom-1 left-[13px] w-px bg-(--color-border-default)" />}
+      <PieceLogo piece={steps[0].piece} size={28} />
+      <div className="min-w-0 flex-1 pt-0.5">
+        {steps.length === 1 ? (
+          <>
+            <p className="text-body-md font-medium text-(--color-text-primary)">
+              <span className="mr-1.5 text-(--color-text-tertiary)">{lead}</span>
+              {steps[0].displayName}
+            </p>
+            <p className="mt-0.5 line-clamp-2 text-body-sm text-(--color-text-secondary)">{blurbOf(steps[0], first)}</p>
+          </>
+        ) : (
+          <>
+            <p className="text-body-md text-(--color-text-tertiary)">{lead}</p>
+            <ul className="mt-1.5 space-y-1.5">
+              {steps.map((s) => (
+                <li key={s.name} className="flex items-start gap-2">
+                  <PieceLogo piece={s.piece} size={20} />
+                  <span className="min-w-0">
+                    <span className="block text-body-md font-medium text-(--color-text-primary)">{s.displayName}</span>
+                    <span className="line-clamp-1 block text-body-sm text-(--color-text-secondary)">{blurbOf(s, false)}</span>
+                  </span>
+                </li>
+              ))}
+            </ul>
+          </>
+        )}
+      </div>
+    </li>
+  );
+}
+
+const blurbOf = (s: Step, trigger: boolean) => {
+  const op = opOf(s.piece, s.op, trigger);
+  return op ? plainBlurb(op.blurb) : pieceOf(s.piece)?.title;
+};
+
+const ICON = { succeeded: Check, failed: CircleAlert, skipped: Minus, running: Loader } as const;
+const TONE = { succeeded: "bg-(--color-success-lightest) text-(--color-text-success)", failed: "bg-(--color-danger-lightest) text-(--color-text-danger)", skipped: "bg-(--color-neutral-lightest) text-(--color-text-tertiary)", running: "bg-(--color-neutral-lightest) text-(--color-text-secondary)" } as const;
+
+function StatusDot({ status, size = 24 }: { status: keyof typeof ICON; size?: number }) {
+  const Icon = ICON[status];
+  return (
+    <span aria-hidden className={cn("grid shrink-0 place-items-center rounded-circle", TONE[status])} style={{ width: size, height: size }}>
+      <Icon className={cn("size-3.5", status === "running" && "animate-spin")} />
+    </span>
+  );
+}
+
+/** A run, closed: how it went, how it started, when. Open: each step in order, and what it came back with. */
+function RunRow({ run, steps, canvasHref, open, onToggle }: { run: RunView; steps: Step[]; canvasHref: string; open: boolean; onToggle: () => void }) {
+  const [step, setStep] = useState<string | null>(null);
+  const failed = run.steps.find((s) => s.status === "failed");
+  const headline = run.status === "running" ? "Running…" : run.status === "succeeded" ? "Worked" : `Stopped at “${failed?.title ?? "a step"}”`;
+  return (
+    <li>
+      <button type="button" onClick={onToggle} aria-expanded={open} className="flex w-full items-center gap-3 px-4 py-3 text-left hover:bg-(--color-neutral-lightest)">
+        <StatusDot status={run.status} />
+        <span className="min-w-0 flex-1">
+          <span className="block truncate text-body-md font-medium text-(--color-text-primary)">{headline}</span>
+          <span className="block truncate text-body-sm text-(--color-text-secondary)">
+            {STARTED[run.trigger] ?? run.trigger} · {when(run.started_at)}
+          </span>
+        </span>
+        <span className="shrink-0 text-body-sm tabular-nums text-(--color-text-secondary)">{took(run)}</span>
+        <ChevronDown className={cn("size-4 shrink-0 text-(--color-text-tertiary) transition-transform", open && "rotate-180")} aria-hidden />
+      </button>
+      {open && (
+        <div className="border-t border-(--color-border-default) bg-(--color-background-primary) px-4 py-3">
+          <div className="mb-2 flex justify-end">
+            <Link href={canvasHref} className="inline-flex items-center gap-1 text-body-sm text-(--color-text-clickable) underline-offset-2 hover:underline">
+              Show on canvas <ArrowRight className="size-3.5" aria-hidden />
+            </Link>
+          </div>
+          {run.error && <p className="mb-3 rounded-medium bg-(--color-danger-lightest) p-3 text-body-md text-(--color-text-danger)">{run.error}</p>}
+          <ol className="space-y-1">
+            {run.steps.map((s, i) => (
+              <RunStep key={s.name} result={s} index={i} steps={steps} open={step === s.name} onToggle={() => setStep((x) => (x === s.name ? null : s.name))} />
+            ))}
+          </ol>
+        </div>
+      )}
+    </li>
+  );
+}
+
+function RunStep({ result, index, steps, open, onToggle }: { result: StepRun; index: number; steps: Step[]; open: boolean; onToggle: () => void }) {
+  const def = steps.find((s) => s.name === result.name);
+  const hasOutput = result.output !== undefined || !!result.error;
+  return (
+    <li className={cn("rounded-medium", open && "bg-(--color-background-secondary) shadow-[0_1px_2px_rgb(0_0_0/0.04)]")}>
+      <button type="button" onClick={onToggle} disabled={!hasOutput} aria-expanded={open} className="flex w-full items-center gap-2.5 rounded-medium px-2 py-1.5 text-left enabled:hover:bg-(--color-background-secondary)">
+        <StatusDot status={result.status} size={20} />
+        {def && <PieceLogo piece={def.piece} size={20} />}
+        <span className="min-w-0 flex-1 truncate text-body-md text-(--color-text-primary)">
+          {index + 1}. {def?.displayName ?? result.title}
+        </span>
+        <span className="shrink-0 text-body-sm text-(--color-text-tertiary)">{result.status === "skipped" ? "Skipped" : result.ms < 1000 ? `${result.ms} ms` : `${(result.ms / 1000).toFixed(1)} s`}</span>
+      </button>
+      {open && (
+        <div className="px-3 pt-1 pb-3">
+          {result.error ? <p className="rounded-medium bg-(--color-danger-lightest) p-3 text-body-md text-(--color-text-danger)">{result.error}</p> : <Readable value={result.output} steps={steps} />}
+        </div>
+      )}
+    </li>
+  );
+}
+

@@ -31,3 +31,13 @@ export function ReportView({ report, outlets }: { report: ReportId; outlets?: re
     </OutletUniverse>
   );
 }
+
+/** The sidebar's P&L page, on the open restaurant's outlets. */
+export function PnlPage() {
+  const { account } = useAccount();
+  return (
+    <OutletUniverse key={account.id} stores={account.stores}>
+      <PnlSummary hideState weekly title="P&L" />
+    </OutletUniverse>
+  );
+}

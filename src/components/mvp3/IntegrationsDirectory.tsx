@@ -23,7 +23,8 @@ import { AppCard, EmailCard, GUIDE, emailsFor, useOnboarding as useFirstVisit, t
 import { dialogSurface, scrim } from "@/components/mvp3/styles";
 import { useAccount } from "./AccountSwitcher";
 import { TelegramDetail } from "@/components/moncafe/TelegramDetail";
-import { TelegramMark } from "@/components/moncafe/parts";
+import { GoogleSheetsDetail } from "@/components/moncafe/GoogleSheetsDetail";
+import { GoogleSheetsMark, TelegramMark } from "@/components/moncafe/parts";
 import { mc, useMc } from "@/lib/moncafe/client";
 
 /** Mon' Cafe runs the real automation engine (lib/moncafe): its Telegram row is a live connection, not a demo. */
@@ -171,10 +172,16 @@ export function IntegrationsDirectory({ connections }: { connections: SourceConn
     <div className="relative min-h-0 flex-1 overflow-y-auto">
       {live3 && appId === "telegram" ? (
         <TelegramDetail onBack={() => router.push(path)} />
+      ) : live3 && appId === "google-sheets" ? (
+        <GoogleSheetsDetail onBack={() => router.push(path)} />
       ) : selected ? (
         <Detail c={selected} busy={step !== null && step !== "add"} onBack={() => router.push(path)} onConnect={() => setStep(isApp(selected.id) ? "add" : "consent")} onDisconnect={() => setLeaving(selected.id)} />
       ) : (
-        <Directory items={items} onOpen={(id) => router.push(`${path}?app=${id}`)} extra={live3 ? <TelegramRow onOpen={() => router.push(`${path}?app=telegram`)} /> : null} />
+        <Directory
+          items={items}
+          onOpen={(id) => router.push(`${path}?app=${id}`)}
+          extra={live3 ? <LiveRows onOpen={(id) => router.push(`${path}?app=${id}`)} /> : null}
+        />
       )}
 
       {selected && step === "add" && isApp(selected.id) && <AddUser c={selected} app={selected.id} restaurant={onboarding.profile.restaurant || "Prairie Taco Co."} onClose={() => setStep(null)} onAdded={() => addedUser(selected)} />}
@@ -190,29 +197,40 @@ export function IntegrationsDirectory({ connections }: { connections: SourceConn
 
 // ───────── List ─────────
 
-/** Mon' Cafe's live Telegram connection, listed above the directory. */
-function TelegramRow({ onOpen }: { onOpen: () => void }) {
+/** Mon' Cafe's live connections (Telegram, Google Sheets), listed above the directory. */
+function LiveRows({ onOpen }: { onOpen: (id: "telegram" | "google-sheets") => void }) {
   const conns = useMc(() => mc.connections());
-  const bot = conns.data?.find((c) => c.piece === "telegram-bot");
+  const count = (piece: string) => conns.data?.filter((c) => c.piece === piece).length ?? 0;
+  const sheets = count("google-sheets");
+  const rows = [
+    { id: "telegram" as const, mark: <TelegramMark />, name: "Telegram", blurb: "Automation results and questions, by message", on: count("telegram-bot") > 0, label: "Connected" },
+    { id: "google-sheets" as const, mark: <GoogleSheetsMark />, name: "Google Sheets", blurb: "A sheet for each agent to read", on: sheets > 0, label: sheets === 1 ? "1 sheet" : `${sheets} sheets` },
+  ];
   return (
     <section className="mt-6">
-      <h2 className="px-2 text-subtitle-xs tracking-wide text-(--color-text-tertiary) uppercase">Messaging · live</h2>
-      <button type="button" onClick={onOpen} className="group mt-1 flex w-full items-center gap-3.5 rounded-large px-2 py-3 text-left outline-none transition-colors hover:bg-(--color-neutral-lightest) focus-visible:outline-2 focus-visible:outline-(--color-focus-primary) sm:w-1/2">
-        <TelegramMark />
-        <span className="min-w-0 flex-1">
-          <span className="block truncate text-body-md font-medium text-(--color-text-primary)">Telegram</span>
-          <span className="block truncate text-body-sm text-(--color-text-secondary)">Automation results and questions, by message</span>
-        </span>
-        {bot ? (
-          <span className="inline-flex items-center gap-1.5 text-body-sm whitespace-nowrap text-(--color-text-success)">
-            <span className="size-1.5 rounded-circle bg-(--color-success-default)" />
-            Connected
-          </span>
-        ) : conns.error?.setup ? (
-          <span className="text-body-sm whitespace-nowrap text-(--color-text-secondary)">Set up</span>
-        ) : null}
-        <ChevronRight className="size-4 shrink-0 text-(--color-text-tertiary) transition-transform group-hover:translate-x-0.5" aria-hidden />
-      </button>
+      <h2 className="px-2 text-subtitle-xs tracking-wide text-(--color-text-tertiary) uppercase">Live</h2>
+      <ul className="mt-1 grid gap-x-8 sm:grid-cols-2">
+        {rows.map((r) => (
+          <li key={r.id}>
+            <button type="button" onClick={() => onOpen(r.id)} className="group flex w-full items-center gap-3.5 rounded-large px-2 py-3 text-left outline-none transition-colors hover:bg-(--color-neutral-lightest) focus-visible:outline-2 focus-visible:outline-(--color-focus-primary)">
+              {r.mark}
+              <span className="min-w-0 flex-1">
+                <span className="block truncate text-body-md font-medium text-(--color-text-primary)">{r.name}</span>
+                <span className="block truncate text-body-sm text-(--color-text-secondary)">{r.blurb}</span>
+              </span>
+              {r.on ? (
+                <span className="inline-flex items-center gap-1.5 text-body-sm whitespace-nowrap text-(--color-text-success)">
+                  <span className="size-1.5 rounded-circle bg-(--color-success-default)" />
+                  {r.label}
+                </span>
+              ) : conns.error?.setup ? (
+                <span className="text-body-sm whitespace-nowrap text-(--color-text-secondary)">Set up</span>
+              ) : null}
+              <ChevronRight className="size-4 shrink-0 text-(--color-text-tertiary) transition-transform group-hover:translate-x-0.5" aria-hidden />
+            </button>
+          </li>
+        ))}
+      </ul>
     </section>
   );
 }

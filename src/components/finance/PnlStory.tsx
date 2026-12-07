@@ -2,6 +2,7 @@
 import { useState } from "react";
 import { Check, Download, FileCheck2, Pencil, X } from "lucide-react";
 import { AppName } from "@/components/ui/ReportTable";
+import { BarRow, CardTray, reportCard } from "./reportParts";
 import { cn } from "@/lib/utils";
 import { LATEST, STORES, WEEKS_IN_YEAR, closedWeeks, weekLabel, type Store } from "@/lib/finance/books";
 import { shortStore } from "@/lib/finance/outlets";
@@ -339,15 +340,10 @@ export function PnlCards({ pnl }: { pnl: Pnl }) {
   const cents = (n: number) => `${Math.round(n * 100)}¢`;
   const outlets = outletMargins.length;
 
-  const card = "flex min-w-0 flex-col gap-4 rounded-medium bg-(--color-background-secondary) p-5 @4xl/cards:flex-1 @4xl/cards:basis-0";
-  const title = "text-body-md font-medium text-(--color-text-primary)";
-  const sub = "text-body-sm text-(--color-text-secondary)";
-  const big = "text-[28px] leading-9 font-medium tabular-nums";
+  const { card, title, sub, big } = reportCard;
 
   return (
-    <section aria-label="Profit, what reached you and sales" className="@container/cards">
-      {/* Laid out by its own width, not the window's, so it holds up beside a docked drawer */}
-      <div className="flex flex-col gap-1.5 rounded-large bg-(--gray-300) p-1.5 @4xl/cards:flex-row">
+    <CardTray label="Profit, what reached you and sales">
       {/* Net profit */}
       <div className={card}>
         <div className="space-y-1">
@@ -419,8 +415,7 @@ export function PnlCards({ pnl }: { pnl: Pnl }) {
         </div>
         <SalesLine weeks={line} />
       </div>
-      </div>
-    </section>
+    </CardTray>
   );
 }
 
@@ -437,13 +432,7 @@ function WorstOutlets({ outlets, average }: { outlets: Pnl["outletMargins"]; ave
       <p className="text-body-sm text-(--color-text-secondary)">Lowest profit, share of sales</p>
       <ul role="list" aria-label="Outlets with the lowest profit as a share of sales" className="space-y-2">
         {worst.map((o) => (
-          <li key={o.store} className="grid grid-cols-[minmax(0,110px)_1fr_44px] items-center gap-x-3 text-body-sm">
-            <span className="truncate text-(--color-text-primary)">{short(o.store)}</span>
-            <span className="h-1.5 rounded-circle bg-(--gray-300)">
-              <span className={cn("block h-full rounded-circle", o.margin < average ? "bg-(--red-600)" : "bg-(--gray-600)")} style={{ width: `${Math.max(0, Math.min(1, o.margin / top)) * 100}%`, minWidth: o.margin > 0 ? 4 : 0 }} />
-            </span>
-            <span className="text-right text-(--color-text-primary) tabular-nums">{(Math.round(o.margin * 1000) / 10).toFixed(1)}%</span>
-          </li>
+          <BarRow key={o.store} name={short(o.store)} share={o.margin / top} value={`${(Math.round(o.margin * 1000) / 10).toFixed(1)}%`} bad={o.margin < average} />
         ))}
       </ul>
     </div>

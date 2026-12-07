@@ -1,8 +1,8 @@
 "use client";
-import { useRef, useState } from "react";
+import { useState } from "react";
 import Image from "next/image";
 import { asset } from "@/lib/asset";
-import { DollarSign, ListFilter, Percent, Search, SlidersHorizontal, Store as StoreIcon } from "lucide-react";
+import { DollarSign, ListFilter, Percent, SlidersHorizontal, Store as StoreIcon } from "lucide-react";
 import { PageHeader } from "@/components/shell/PageHeader";
 import { NoOutlets, OutletCount, OutletFilterSheet, OutletFilters, useOutletFilter } from "@/components/mvp2/OutletFilters";
 import { activeCount } from "@/lib/finance/outletFilter";
@@ -11,6 +11,7 @@ import { PRESETS, WEEKS, PnlCards, usePnl } from "./PnlStory";
 import { PnlTable, type PnlView } from "./PnlTable";
 import { PnlMobile } from "./PnlMobile";
 import { DateRangeFilter } from "./DateRangeFilter";
+import { SearchBox, useScrolled } from "./reportParts";
 import { cn } from "@/lib/utils";
 
 // MVP 2 / P&L Summary (Figma 1514:18163). The same figures as /mvp/profit's P&L tab (usePnl), laid out
@@ -34,14 +35,7 @@ export function PnlSummary({ title = "P&L Summary", hideState = false, weekly = 
   // Phones: the filters and the view options are two bottom sheets, opened from the round buttons at the bottom left.
   const [sheet, setSheet] = useState<"filter" | "view" | null>(null);
   const [broken, setBroken] = useState<Set<string>>(new Set());
-  // Which way the box has scrolled, for the table's shadows: sideways at all, or down past the table's top.
-  const [scrolled, setScrolled] = useState({ x: false, y: false });
-  const table = useRef<HTMLElement>(null);
-  const onScroll = (e: React.UIEvent<HTMLDivElement>) => {
-    const x = e.currentTarget.scrollLeft > 0;
-    const y = e.currentTarget.scrollTop > (table.current?.offsetTop ?? 0);
-    if (x !== scrolled.x || y !== scrolled.y) setScrolled({ x, y });
-  };
+  const { scrolled, table, onScroll } = useScrolled();
   const pnl = usePnl(outlets.subset ? outlets.stores : null, range);
   const { t, recon, edit } = pnl;
   const none = outlets.stores.length === 0;
@@ -58,10 +52,7 @@ export function PnlSummary({ title = "P&L Summary", hideState = false, weekly = 
         {/* Search (the table's lines) and the filters (everything below); pinned left, like everything above the table, so a wide table scrolls under them */}
         {/* z-[4]: sticky makes the bar its own layer, so without it the table's pinned header (z-[3]) covers its menus */}
         <div className="sticky left-0 z-[4] flex flex-wrap items-center gap-2 px-4 pt-3 max-md:hidden">
-          <label className="hidden h-8 w-[180px] max-w-full items-center gap-2 rounded-medium border border-(--color-border-default) bg-(--color-background-secondary) px-2.5 focus-within:border-(--color-focus-primary) md:flex">
-            <Search aria-hidden className="size-3.5 shrink-0 text-(--color-text-secondary)" />
-            <input type="search" value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Search..." aria-label="Search lines" className="min-w-0 flex-1 bg-transparent text-body-md text-(--color-text-primary) outline-none placeholder:text-(--color-text-secondary)" />
-          </label>
+          <SearchBox value={query} onChange={setQuery} label="Search lines" />
           <span aria-hidden className="mx-0.5 hidden h-6 w-px bg-(--color-border-default) md:block" />
           <OutletFilters scope={outlets} compact pills={hideState ? ["city", "outlet"] : undefined} />
           <DateRangeFilter weeks={WEEKS} presets={PRESETS} value={range} onChange={setRange} />

@@ -1,14 +1,14 @@
 // Mon' Cafe's report data for the KoreFi steps. Like the rest of the prototype it's generated, not read from Toast or
 // the delivery apps: the same day always gives the same numbers, so runs are repeatable. It lives in the present
 // (lib/moncafe/time): "last week" is last Monday–Sunday and "last month" the previous calendar month.
-// Outlets are the account's four (lib/mvp3/accounts → STORES.slice(0, 4)).
+// Outlets are the account's ten (lib/moncafe/outlets).
 
-import { OUTLETS } from "@/lib/finance/outlets";
+import { MONCAFE_STORES } from "../outlets";
 import { appLabel, STATUS_LABEL, type AppKey, type CbStatus } from "@/lib/finance/chargebacks";
 import { SAMPLE_CHARGES, SAMPLE_WEEKLY, sampleDayIndex, type SampleApp, type SampleStatus } from "@/lib/mvp3/sampleWeek";
 import { DAY, isoDay, lastMonth, lastWeekMonday, weekLabel } from "../time";
 
-export const MONCAFE_OUTLETS = OUTLETS.slice(0, 4).map((o) => o.name);
+export const MONCAFE_OUTLETS = MONCAFE_STORES.map((o) => o.name);
 const CHANNELS = [
   { name: "In store", fee: 0.025, share: 0.46 },
   { name: "Website", fee: 0.035, share: 0.09 },
@@ -18,7 +18,7 @@ const CHANNELS = [
 ] as const;
 
 /** Deterministic 0…1 from a string. */
-function noise(seed: string) {
+export function noise(seed: string) {
   let h = 2166136261;
   for (let i = 0; i < seed.length; i++) h = Math.imul(h ^ seed.charCodeAt(i), 16777619);
   return ((h >>> 0) % 10000) / 10000;
@@ -29,7 +29,8 @@ const round = (n: number) => Math.round(n * 100) / 100;
 export const usd = (n: number) => `$${Math.round(n).toLocaleString("en-US")}`;
 const fmtDay = (iso: string) => new Date(`${iso}T00:00:00Z`).toLocaleDateString("en-US", { weekday: "short", month: "short", day: "numeric", timeZone: "UTC" });
 
-function dayFor(date: string, outlet: string) {
+/** One outlet's day, per channel. scripts/moncafe-sheets.ts splits these into items and orders. */
+export function dayFor(date: string, outlet: string) {
   const dow = new Date(`${date}T12:00:00Z`).getUTCDay();
   const weekend = dow === 0 || dow === 6 ? 1.25 : 1;
   const base = 2600 + 900 * noise(outlet);

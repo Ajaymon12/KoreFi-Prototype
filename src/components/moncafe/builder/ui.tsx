@@ -1,13 +1,12 @@
 "use client";
-// Shared bits of the Activepieces-style builder (Mon' Cafe only). Activepieces' accent is a violet; the builder
-// keeps it so the flow editor reads like the tool it copies, while the rest of KoreFi stays orange.
+// Shared bits of the Mon' Cafe flow builder. It uses KoreFi's orange accent and tokens, like the rest of the app.
 import { CalendarClock, Globe, Sparkles, Zap } from "lucide-react";
 import { cn } from "@/lib/utils";
-import { TelegramMark } from "../parts";
+import { GoogleSheetsMark, TelegramMark } from "../parts";
 
 export const AP = {
-  primary: "#6E41E2",
-  primarySoft: "rgba(110,65,226,0.08)",
+  primary: "var(--color-text-clickable)",
+  primarySoft: "var(--color-brand-lightest)",
   amberBg: "#FEF3C7",
   amberBorder: "#FCD34D",
   amberText: "#92400E",
@@ -17,6 +16,7 @@ export const AP = {
 export function PieceLogo({ piece, size = 44 }: { piece: string; size?: number }) {
   const inner = Math.round(size * 0.5);
   if (piece === "telegram-bot") return <TelegramMark size={size} />;
+  if (piece === "google-sheets") return <GoogleSheetsMark size={size} />;
   return (
     <span aria-hidden className="grid shrink-0 place-items-center rounded-medium border border-(--color-border-default) bg-white" style={{ width: size, height: size }}>
       {piece === "korefi" ? (

@@ -4,8 +4,13 @@
 export type TgUser = { id: number; is_bot: boolean; first_name: string; username?: string };
 export type TgChat = { id: number; type: string; title?: string; first_name?: string; last_name?: string; username?: string };
 export type TgVoice = { file_id: string; file_unique_id: string; duration: number; mime_type?: string; file_size?: number };
-export type TgMessage = { message_id: number; date: number; chat: TgChat; from?: TgUser; text?: string; caption?: string; voice?: TgVoice; audio?: TgVoice & { title?: string } };
-export type TgUpdate = { update_id: number; message?: TgMessage; edited_message?: TgMessage; channel_post?: TgMessage };
+/** `transcript`: a voice note's words, added by the engine once (scheduler) so a flow doesn't transcribe it again. */
+export type TgMessage = { message_id: number; date: number; chat: TgChat; from?: TgUser; text?: string; caption?: string; voice?: TgVoice; audio?: TgVoice & { title?: string }; transcript?: string };
+/** A tap on a message's button. */
+export type TgTap = { id: string; from: TgUser; data?: string; message?: TgMessage };
+export type TgUpdate = { update_id: number; message?: TgMessage; edited_message?: TgMessage; channel_post?: TgMessage; callback_query?: TgTap };
+/** `data` comes back when it's tapped (64 bytes at most). */
+export type Button = { text: string; data: string };
 
 export class TelegramError extends Error {}
 
@@ -39,23 +44,33 @@ export const getMe = (token: string) => call<TgUser>(token, "getMe");
 export const escapeHtml = (s: string) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
 const stripTags = (s: string) => s.replace(/<\/?(b|strong|i|em|u|s|code|pre|a)(\s[^>]*)?>/gi, "").replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&amp;/g, "&");
 
+const keyboard = (buttons: Button[][]) => ({ inline_keyboard: buttons.map((row) => row.map((b) => ({ text: b.text, callback_data: b.data }))) });
+
 /**
  * `html`: Telegram's HTML formatting (<b>, <i>, <u>, <code>, <a>). If Telegram can't parse it, the message goes
  * out as plain text instead of failing the run.
  */
-export async function sendMessage(token: string, chatId: string | number, text: string, html = false) {
-  if (!html) return call<TgMessage>(token, "sendMessage", { chat_id: chatId, text: text.slice(0, 4096) });
+export async function sendMessage(token: string, chatId: string | number, text: string, html = false, buttons?: Button[][]) {
+  const reply_markup = buttons && keyboard(buttons);
+  if (!html) return call<TgMessage>(token, "sendMessage", { chat_id: chatId, text: text.slice(0, 4096), reply_markup });
   try {
-    return await call<TgMessage>(token, "sendMessage", { chat_id: chatId, text: text.slice(0, 4096), parse_mode: "HTML", link_preview_options: { is_disabled: true } });
+    return await call<TgMessage>(token, "sendMessage", { chat_id: chatId, text: text.slice(0, 4096), parse_mode: "HTML", link_preview_options: { is_disabled: true }, reply_markup });
   } catch (e) {
-    if (e instanceof TelegramError && /parse entities|can't parse/i.test(e.message)) return call<TgMessage>(token, "sendMessage", { chat_id: chatId, text: stripTags(text).slice(0, 4096) });
+    if (e instanceof TelegramError && /parse entities|can't parse/i.test(e.message)) return call<TgMessage>(token, "sendMessage", { chat_id: chatId, text: stripTags(text).slice(0, 4096), reply_markup });
     throw e;
   }
 }
 
+/** Replaces a message's text, and its buttons (none given: they go). */
+export const editMessage = (token: string, chatId: string | number, messageId: number, html: string, buttons: Button[][] = []) =>
+  call<TgMessage>(token, "editMessageText", { chat_id: chatId, message_id: messageId, text: html.slice(0, 4096), parse_mode: "HTML", reply_markup: keyboard(buttons) });
+
+/** Ends a tap's spinner with a short notice. Taps expire, so a late answer is ignored. */
+export const answerTap = (token: string, id: string, text: string) => call<boolean>(token, "answerCallbackQuery", { callback_query_id: id, text: text.slice(0, 200) }).catch(() => false);
+
 /** Long-poll for new messages. `offset` is the last seen update_id + 1, so each update is read once. */
 export const getUpdates = (token: string, offset?: number, timeout = 0) =>
-  call<TgUpdate[]>(token, "getUpdates", { offset, timeout, allowed_updates: ["message", "channel_post"] });
+  call<TgUpdate[]>(token, "getUpdates", { offset, timeout, allowed_updates: ["message", "channel_post", "callback_query"] });
 
 /** Downloads a file the bot received (a voice note), up to Telegram's 20 MB bot limit. */
 export async function downloadFile(token: string, fileId: string): Promise<{ bytes: Buffer; path: string }> {

@@ -1,198 +1,341 @@
 "use client";
-// The flow canvas, after Activepieces' builder: a dotted board with the steps top to bottom (the trigger first,
-// under its "Trigger" tab), a "+" on every connector to add a step there, "End" after the last, an "Incomplete"
-// badge on steps missing required settings, and zoom / pan with the floating toolbar at the bottom.
-// Viewing a run, each node shows how its step went.
-import { useEffect, useRef, useState } from "react";
-import { Check, ChevronDown, CircleAlert, Copy, Hand, Maximize, Minus, MousePointer2, Plus, RefreshCw, Trash2, X, Zap } from "lucide-react";
+// The agent's canvas, after ElevenLabs Flows (Mobbin), in KoreFi's components and tokens:
+//  - an infinite dotted board you can pan (drag the background, or Hand mode) and zoom (⌘/Ctrl + wheel, or the
+//    zoom menu top right);
+//  - each step is a node you can drag: its type above it ("Google Sheets · Read rows"), then a card that shows
+//    what the step last made (rows as a small table, the P&L's figures, the AI's text, the Telegram message as a
+//    chat bubble), with its own Run button; under the card, a bar with its key setting, Settings, Duplicate, Remove;
+//  - steps are laid out by what they need (lib/moncafe/graph.ts): steps that run at the same time (several sheet
+//    reads; dashboard + Telegram + …) share a column, and curved connectors fan out and back in, port to port, in the
+//    colour of the step's kind. A column of 3 or more shows its nodes compact (one line each) until one is selected;
+//  - curved connectors join each step to what it uses;
+//  - a floating toolbar at the bottom adds a step of a kind after the selected one (or at the end).
+// Node positions you drag are kept per agent in this browser (localStorage); what runs when is decided by the data
+// each step uses, so moving a node never changes what the agent does.
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { CalendarClock, Check, ChevronDown, CircleAlert, Copy, Globe, Hand, LayoutGrid, Loader, Maximize, MessageCircle, Minus, MousePointer2, Play, Plus, Settings2, Sheet, Sparkles, Trash2 } from "lucide-react";
 import { cn } from "@/lib/utils";
-import { missing, opOf, pieceOf, type Step, type StepRun } from "@/lib/moncafe/pieces";
-import { AP, PieceLogo } from "./ui";
+import { PIECES, missing, opOf, pieceOf, type Op, type Piece, type Step, type StepRun } from "@/lib/moncafe/pieces";
+import { dependsOn, drawnDeps, levels } from "@/lib/moncafe/graph";
+import { PieceLogo } from "./ui";
+import { humanize } from "./Readable";
 
-const NODE_W = 290;
+const W = 320;
+const GAP = 150;
+const VGAP = 36;
+/** Port height from the node's top: the label line (26 px) plus half the card's header (26 px). */
+const PORT_Y = 52;
+const LABEL_H = 26;
+
+/** Each kind of step has its own hue: on its ports, its connector and its label. */
+export const HUE: Record<string, string> = {
+  schedule: "#7C3AED",
+  "telegram-bot": "#229ED9",
+  "google-sheets": "#16A34A",
+  korefi: "var(--color-primary)",
+  ai: "#2563EB",
+  http: "#0F766E",
+};
+const KIND_ICON: Record<string, typeof Sheet> = { schedule: CalendarClock, "telegram-bot": MessageCircle, "google-sheets": Sheet, korefi: Sparkles, ai: Sparkles, http: Globe };
+
+type Pos = Record<string, { x: number; y: number }>;
+export type NodeState = { output?: unknown; error?: string; status?: StepRun["status"]; ms?: number };
 
 type Props = {
+  storageKey: string;
   steps: Step[];
   selected: number | null;
-  onSelect: (i: number) => void;
-  onAdd: (after: number, anchor: DOMRect) => void;
-  onReplace: (i: number, anchor: DOMRect) => void;
+  onSelect: (i: number | null) => void;
+  onOpenSettings: (i: number) => void;
+  onAddOp: (after: number, piece: Piece, op: Op) => void;
+  onPickAt: (after: number, anchor: DOMRect) => void;
   onDuplicate: (i: number) => void;
   onDelete: (i: number) => void;
-  /** Viewing a run: each step's result. */
-  run?: StepRun[] | null;
+  onRun: (i: number) => void;
+  runningStep: number | null;
+  nodes: Record<string, NodeState>;
   readOnly?: boolean;
   top?: React.ReactNode;
 };
 
-export function Canvas({ steps, selected, onSelect, onAdd, onReplace, onDuplicate, onDelete, run, readOnly, top }: Props) {
-  const [zoom, setZoom] = useState(1);
-  const [pan, setPan] = useState({ x: 0, y: 0 });
-  const [grab, setGrab] = useState(false);
-  const drag = useRef<{ x: number; y: number; px: number; py: number } | null>(null);
-  const board = useRef<HTMLDivElement>(null);
-  const incomplete = steps.filter((s, i) => missing(s, i === 0).length).length;
 
-  // Ctrl/⌘ + wheel zooms, plain wheel scrolls the board.
+export function Canvas({ storageKey, steps, selected, onSelect, onOpenSettings, onAddOp, onPickAt, onDuplicate, onDelete, onRun, runningStep, nodes, readOnly, top }: Props) {
+  const [zoom, setZoom] = useState(0.85);
+  const [pan, setPan] = useState({ x: 0, y: 0 });
+  const [hand, setHand] = useState(false);
+  const [zoomMenu, setZoomMenu] = useState(false);
+  const [pos, setPos] = useState<Pos>(() => {
+    try {
+      return JSON.parse(localStorage.getItem(storageKey) ?? "{}") as Pos;
+    } catch {
+      return {};
+    }
+  });
+  const board = useRef<HTMLDivElement>(null);
+  const drag = useRef<{ kind: "pan"; x: number; y: number; px: number; py: number } | { kind: "node"; key: string; x: number; y: number; nx: number; ny: number; moved: boolean } | null>(null);
+
+  // Keys by position in the list for the trigger and by name for actions, so renames from fromSteps don't move nodes.
+  const keyOf = (s: Step, i: number) => (i === 0 ? "trigger" : s.name);
+
+  // The graph: each step's column, which nodes are compact, and where each sits when you haven't moved it.
+  const [heights, setHeights] = useState<Record<string, number>>({});
+  const graph = useMemo(() => {
+    const deps = dependsOn(steps);
+    const lv = levels(steps, deps);
+    const cols: number[][] = [];
+    lv.forEach((l, i) => (cols[l] ??= []).push(i));
+    return { lv, drawn: drawnDeps(steps, deps, lv), cols: cols.filter(Boolean) };
+  }, [steps]);
+  const compact = useCallback((i: number) => i !== selected && (graph.cols.find((c) => c.includes(i))?.length ?? 0) >= 3, [graph, selected]);
+  const autoPos = useMemo(() => {
+    const h = (i: number) => heights[keyOf(steps[i], i)] ?? (compact(i) ? 118 : 420);
+    const colH = graph.cols.map((c) => c.reduce((n, i) => n + h(i), 0) + VGAP * (c.length - 1));
+    const mid = 90 + Math.max(...colH, 0) / 2;
+    const out: Record<string, { x: number; y: number }> = {};
+    graph.cols.forEach((c, ci) => {
+      let y = mid - colH[ci] / 2;
+      for (const i of c) {
+        out[keyOf(steps[i], i)] = { x: 80 + ci * (W + GAP), y: Math.round(y) };
+        y += h(i) + VGAP;
+      }
+    });
+    return out;
+  }, [graph, steps, heights, compact]);
+  const at = useCallback((s: Step, i: number) => pos[keyOf(s, i)] ?? autoPos[keyOf(s, i)] ?? { x: 80, y: 90 }, [pos, autoPos]);
+
+  // Measure each node so a column stacks without overlaps, whatever each card ends up showing.
+  const layer = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const el = layer.current;
+    if (!el) return;
+    const ro = new ResizeObserver(() => {
+      const next: Record<string, number> = {};
+      el.querySelectorAll<HTMLElement>("[data-node]").forEach((n) => (next[n.dataset.node!] = n.offsetHeight));
+      setHeights((h) => (Object.keys(next).every((k) => h[k] === next[k]) && Object.keys(h).length === Object.keys(next).length ? h : next));
+    });
+    el.querySelectorAll<HTMLElement>("[data-node]").forEach((n) => ro.observe(n));
+    return () => ro.disconnect();
+  }, [steps, selected]);
+
+  useEffect(() => {
+    localStorage.setItem(storageKey, JSON.stringify(pos));
+  }, [pos, storageKey]);
+
+  // ⌘/Ctrl + wheel zooms toward the pointer; plain wheel pans.
   useEffect(() => {
     const el = board.current;
     if (!el) return;
     const onWheel = (e: WheelEvent) => {
       e.preventDefault();
-      if (e.ctrlKey || e.metaKey) setZoom((z) => Math.min(1.6, Math.max(0.4, z - e.deltaY * 0.002)));
-      else setPan((p) => ({ x: p.x - e.deltaX, y: p.y - e.deltaY }));
+      if (e.ctrlKey || e.metaKey) {
+        const r = el.getBoundingClientRect();
+        const mx = e.clientX - r.left;
+        const my = e.clientY - r.top;
+        setZoom((z) => {
+          const nz = Math.min(1.5, Math.max(0.3, z * (1 - e.deltaY * 0.0025)));
+          setPan((p) => ({ x: mx - ((mx - p.x) * nz) / z, y: my - ((my - p.y) * nz) / z }));
+          return nz;
+        });
+      } else setPan((p) => ({ x: p.x - e.deltaX, y: p.y - e.deltaY }));
     };
     el.addEventListener("wheel", onWheel, { passive: false });
     return () => el.removeEventListener("wheel", onWheel);
   }, []);
 
+  const fit = useCallback(() => {
+    const el = board.current;
+    if (!el || !steps.length) return;
+    const ps = steps.map((s, i) => at(s, i));
+    const minX = Math.min(...ps.map((p) => p.x));
+    const maxX = Math.max(...ps.map((p) => p.x)) + W;
+    const minY = Math.min(...ps.map((p) => p.y));
+    const maxY = Math.max(...ps.map((p) => p.y)) + 420;
+    const r = el.getBoundingClientRect();
+    const z = Math.min(1, Math.max(0.3, Math.min((r.width - 80) / (maxX - minX), (r.height - 160) / (maxY - minY))));
+    setZoom(z);
+    setPan({ x: (r.width - (maxX - minX) * z) / 2 - minX * z, y: 70 - minY * z });
+  }, [steps, at]);
+  // Open at a readable size on the first steps (as ElevenLabs Flows does); pan or "Fit to screen" for the rest.
+  const placed = useRef(false);
+  useEffect(() => {
+    if (placed.current || !steps.length) return;
+    placed.current = true;
+    const ps = steps.map((s, i) => at(s, i));
+    setPan({ x: 48 - Math.min(...ps.map((p) => p.x)) * 0.85, y: 70 - Math.min(...ps.map((p) => p.y)) * 0.85 });
+  }, [steps, at]);
+
+  const onPointerDown = (e: React.PointerEvent) => {
+    const t = e.target as HTMLElement;
+    // Buttons, links and the floating toolbars keep their own clicks: capturing the pointer would swallow them.
+    if (t.closest("button, a, input, select, textarea, [data-nodrag], [role=menu]")) return;
+    const nodeEl = t.closest<HTMLElement>("[data-node]");
+    if (nodeEl && !hand) {
+      const key = nodeEl.dataset.node!;
+      const i = Number(nodeEl.dataset.index);
+      const p = at(steps[i], i);
+      drag.current = { kind: "node", key, x: e.clientX, y: e.clientY, nx: p.x, ny: p.y, moved: false };
+    } else {
+      if (!nodeEl) onSelect(null);
+      drag.current = { kind: "pan", x: e.clientX, y: e.clientY, px: pan.x, py: pan.y };
+    }
+    (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId);
+  };
+  const onPointerMove = (e: React.PointerEvent) => {
+    const d = drag.current;
+    if (!d) return;
+    if (d.kind === "pan") setPan({ x: d.px + e.clientX - d.x, y: d.py + e.clientY - d.y });
+    else {
+      const dx = (e.clientX - d.x) / zoom;
+      const dy = (e.clientY - d.y) / zoom;
+      if (!d.moved && Math.hypot(dx, dy) < 3) return;
+      d.moved = true;
+      setPos((p) => ({ ...p, [d.key]: { x: Math.round(d.nx + dx), y: Math.round(d.ny + dy) } }));
+    }
+  };
+  const onPointerUp = () => {
+    const d = drag.current;
+    drag.current = null;
+    if (d?.kind === "node" && !d.moved) {
+      const i = steps.findIndex((s, j) => keyOf(s, j) === d.key);
+      if (i >= 0) onSelect(i);
+    }
+  };
+
+  const idx = useMemo(() => new Map(steps.map((s, i) => [s.name, i])), [steps]);
+  const edges = useMemo(
+    () =>
+      steps.flatMap((s, i) =>
+        graph.drawn[i].map((d) => {
+          const j = idx.get(d) ?? 0;
+          const a = at(steps[j], j);
+          const b = at(s, i);
+          const x1 = a.x + W;
+          const y1 = a.y + PORT_Y;
+          const x2 = b.x;
+          const y2 = b.y + PORT_Y;
+          const c = Math.max(60, Math.abs(x2 - x1) / 2);
+          return { key: `${d}-${s.name}`, d: `M ${x1} ${y1} C ${x1 + c} ${y1}, ${x2 - c} ${y2}, ${x2} ${y2}`, hue: HUE[steps[j].piece] ?? "var(--color-border-darker)", mid: { x: (x1 + x2) / 2, y: (y1 + y2) / 2 }, after: j };
+        }),
+      ),
+    [steps, graph, idx, at],
+  );
+  const hasOut = useMemo(() => new Set(graph.drawn.flat()), [graph]);
+  // "Runs at the same time" over each column with more than one node (when its nodes haven't been moved apart).
+  const groups = graph.cols
+    .map((c) => ({ c, top: Math.min(...c.map((i) => at(steps[i], i).y)), x: at(steps[c[0]], c[0]).x }))
+    .filter((g) => g.c.length > 1);
+  const addAfter = selected ?? steps.length - 1;
+
   return (
     <div
       ref={board}
-      className={cn("relative h-full w-full overflow-hidden bg-[#FAFAFA] [background-image:radial-gradient(#D4D4D8_1px,transparent_1px)] [background-size:20px_20px]", grab ? "cursor-grab active:cursor-grabbing" : "")}
-      onPointerDown={(e) => {
-        if (e.target !== e.currentTarget && !grab) return;
-        drag.current = { x: e.clientX, y: e.clientY, px: pan.x, py: pan.y };
-        (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId);
-      }}
-      onPointerMove={(e) => drag.current && setPan({ x: drag.current.px + e.clientX - drag.current.x, y: drag.current.py + e.clientY - drag.current.y })}
-      onPointerUp={() => (drag.current = null)}
+      className={cn("relative h-full w-full touch-none overflow-hidden bg-(--color-background-primary) [background-image:radial-gradient(var(--color-border-darker)_1px,transparent_1px)] select-none", hand ? "cursor-grab active:cursor-grabbing" : "")}
+      style={{ backgroundSize: `${20 * zoom}px ${20 * zoom}px`, backgroundPosition: `${pan.x}px ${pan.y}px` }}
+      onPointerDown={onPointerDown}
+      onPointerMove={onPointerMove}
+      onPointerUp={onPointerUp}
     >
-      {top}
-      <div className="pointer-events-none absolute inset-x-0 top-0 flex justify-center pt-[110px]" style={{ transform: `translate(${pan.x}px, ${pan.y}px) scale(${zoom})`, transformOrigin: "50% 0" }}>
-        <ol className="pointer-events-auto flex flex-col items-center" style={{ width: NODE_W }}>
-          {incomplete > 0 && !run && (
-            <li className="mb-6 rounded-medium border px-2.5 py-1 text-body-md font-medium" style={{ background: AP.amberBg, borderColor: AP.amberBorder, color: AP.amberText }}>
-              Complete {incomplete} step{incomplete > 1 ? "s" : ""}
-            </li>
-          )}
-          {steps.map((s, i) => (
-            <li key={`${s.name}-${i}`} className="flex w-full flex-col items-center">
-              <StepNode step={s} index={i} selected={selected === i} result={run?.find((r) => r.name === s.name)} running={!!run} readOnly={readOnly} onSelect={() => onSelect(i)} onReplace={(r) => onReplace(i, r)} onDuplicate={() => onDuplicate(i)} onDelete={() => onDelete(i)} />
-              <Connector onAdd={readOnly ? undefined : (r) => onAdd(i, r)} badge={!run && steps[i + 1] && missing(steps[i + 1]).length ? "Incomplete" : null} />
-            </li>
+      <div ref={layer} className="absolute top-0 left-0 origin-top-left" style={{ transform: `translate(${pan.x}px, ${pan.y}px) scale(${zoom})` }}>
+        {groups.map((g) => (
+          <span key={`g-${g.c[0]}`} className="absolute inline-flex items-center gap-1.5 rounded-circle border border-(--color-border-default) bg-(--color-background-secondary) px-2.5 py-0.5 text-body-sm whitespace-nowrap text-(--color-text-secondary)" style={{ left: g.x, top: g.top - 40 }}>
+            <span aria-hidden className="size-1.5 rounded-circle bg-(--color-primary)" />
+            {g.c.every((i) => steps[i].piece === "google-sheets") ? `${g.c.length} sheets, read at the same time` : `${g.c.length} steps at the same time`}
+          </span>
+        ))}
+        <svg className="pointer-events-none absolute top-0 left-0 overflow-visible" width="1" height="1" aria-hidden>
+          {edges.map((e) => (
+            <path key={e.key} d={e.d} fill="none" stroke={e.hue} strokeOpacity={0.55} strokeWidth={2} />
           ))}
-          <li className="rounded-medium bg-(--color-neutral-light) px-2.5 py-1 text-body-md text-(--color-text-secondary)">End</li>
-        </ol>
+        </svg>
+        {!readOnly &&
+          edges.map((e) => (
+            <button
+              key={`add-${e.key}`}
+              type="button"
+              aria-label="Add a step here"
+              title="Add a step here"
+              onClick={(ev) => onPickAt(e.after, ev.currentTarget.getBoundingClientRect())}
+              className="absolute grid size-6 -translate-x-1/2 -translate-y-1/2 place-items-center rounded-circle border border-(--color-border-default) bg-(--color-background-secondary) text-(--color-text-secondary) opacity-0 shadow-sm transition-opacity hover:border-(--color-primary) hover:text-(--color-primary) focus-visible:opacity-100 [@media(hover:hover)]:hover:opacity-100"
+              style={{ left: e.mid.x, top: e.mid.y }}
+            >
+              <Plus className="size-3.5" />
+            </button>
+          ))}
+        {steps.map((s, i) => {
+          const p = at(s, i);
+          return (
+            <div key={`${keyOf(s, i)}`} data-node={keyOf(s, i)} data-index={i} className="absolute" style={{ left: p.x, top: p.y, width: W }}>
+              <Node step={s} index={i} last={!hasOut.has(s.name)} compact={compact(i)} selected={selected === i} state={nodes[s.name]} running={runningStep === i} readOnly={readOnly} onRun={() => onRun(i)} onSettings={() => onOpenSettings(i)} onDuplicate={() => onDuplicate(i)} onDelete={() => onDelete(i)} />
+            </div>
+          );
+        })}
       </div>
 
-      {/* floating toolbar */}
-      <div className="absolute bottom-4 left-1/2 flex -translate-x-1/2 items-center gap-1 rounded-large border border-(--color-border-default) bg-white p-1.5 shadow-[0_4px_16px_rgb(0_0_0/0.08)]">
-        <ToolButton label="Zoom in" onClick={() => setZoom((z) => Math.min(1.6, z + 0.1))}>
-          <Plus className="size-4" />
-        </ToolButton>
-        <ToolButton label="Zoom out" onClick={() => setZoom((z) => Math.max(0.4, z - 0.1))}>
-          <Minus className="size-4" />
-        </ToolButton>
-        <ToolButton label="Fit to view" onClick={() => (setZoom(1), setPan({ x: 0, y: 0 }))}>
-          <Maximize className="size-4" />
-        </ToolButton>
-        <span className="mx-1 h-5 w-px bg-(--color-border-default)" />
-        <ToolButton label="Grab mode" on={grab} onClick={() => setGrab(true)}>
-          <Hand className="size-4" />
-        </ToolButton>
-        <ToolButton label="Select mode" on={!grab} onClick={() => setGrab(false)}>
-          <MousePointer2 className="size-4" />
-        </ToolButton>
-        <span className="ml-1 w-10 text-center text-body-sm tabular-nums text-(--color-text-secondary)">{Math.round(zoom * 100)}%</span>
+      {top && <div className="pointer-events-none absolute inset-x-0 top-3 z-10 flex justify-center px-4 [&>*]:pointer-events-auto">{top}</div>}
+
+      {/* Zoom, top right */}
+      <div className="absolute top-3 right-3 z-10" data-nodrag>
+        <button type="button" aria-label={`Zoom, ${Math.round(zoom * 100)}%`} onClick={() => setZoomMenu((m) => !m)} aria-expanded={zoomMenu} className="flex h-9 items-center gap-1 rounded-large border border-(--color-border-default) bg-(--color-background-secondary) px-3 text-body-sm tabular-nums text-(--color-text-primary) shadow-[0_1px_2px_rgb(0_0_0/0.04)]">
+          {Math.round(zoom * 100)}% <ChevronDown className="size-3.5 text-(--color-text-secondary)" />
+        </button>
+        {zoomMenu && (
+          <div role="menu" className="absolute top-11 right-0 w-40 rounded-large border border-(--color-border-default) bg-(--color-background-secondary) p-1 shadow-[0_8px_24px_rgb(0_0_0/0.12)]" onMouseLeave={() => setZoomMenu(false)}>
+            <MenuRow icon={<Plus className="size-4" />} onClick={() => setZoom((z) => Math.min(1.5, z + 0.1))}>
+              Zoom in
+            </MenuRow>
+            <MenuRow icon={<Minus className="size-4" />} onClick={() => setZoom((z) => Math.max(0.3, z - 0.1))}>
+              Zoom out
+            </MenuRow>
+            <MenuRow icon={<Maximize className="size-4" />} onClick={() => (fit(), setZoomMenu(false))}>
+              Fit to screen
+            </MenuRow>
+            <MenuRow icon={<LayoutGrid className="size-4" />} onClick={() => (setPos({}), setTimeout(fit), setZoomMenu(false))}>
+              Tidy up
+            </MenuRow>
+          </div>
+        )}
+      </div>
+
+      {/* Toolbar, bottom centre: Select / Hand, then add a step of each kind */}
+      <div className="absolute bottom-4 left-1/2 z-10 flex -translate-x-1/2 items-center gap-2" data-nodrag>
+        <div className="flex items-center gap-0.5 rounded-large border border-(--color-border-default) bg-(--color-background-secondary) p-1 shadow-[0_4px_16px_rgb(0_0_0/0.08)]">
+          <Tool label="Select" on={!hand} onClick={() => setHand(false)}>
+            <MousePointer2 className="size-4" />
+          </Tool>
+          <Tool label="Move the canvas" on={hand} onClick={() => setHand(true)}>
+            <Hand className="size-4" />
+          </Tool>
+        </div>
+        {!readOnly && (
+          <div className="flex items-center gap-0.5 rounded-large border border-(--color-border-default) bg-(--color-background-secondary) p-1 shadow-[0_4px_16px_rgb(0_0_0/0.08)]">
+            {PIECES.filter((p) => p.actions.length).map((p) => {
+              const Icon = KIND_ICON[p.name] ?? Sparkles;
+              return (
+                <Tool key={p.name} label={`Add ${p.title}: ${p.actions[0].title}`} onClick={() => onAddOp(addAfter, p, p.actions[0])}>
+                  <Icon className="size-4" style={{ color: HUE[p.name] }} />
+                </Tool>
+              );
+            })}
+            <span className="mx-0.5 h-5 w-px bg-(--color-border-default)" />
+            <Tool label="Add any step" onClick={(r) => onPickAt(addAfter, r)}>
+              <Plus className="size-4" />
+            </Tool>
+          </div>
+        )}
       </div>
     </div>
   );
 }
 
-function ToolButton({ label, on, onClick, children }: { label: string; on?: boolean; onClick: () => void; children: React.ReactNode }) {
+function Tool({ label, on, onClick, children }: { label: string; on?: boolean; onClick: (r: DOMRect) => void; children: React.ReactNode }) {
   return (
-    <button type="button" aria-label={label} title={label} onClick={onClick} className={cn("grid size-8 place-items-center rounded-medium outline-none focus-visible:outline-2", on ? "text-white" : "text-(--color-text-primary) hover:bg-(--color-neutral-lightest)")} style={on ? { background: AP.primary } : undefined}>
+    <button type="button" aria-label={label} title={label} aria-pressed={on} onClick={(e) => onClick(e.currentTarget.getBoundingClientRect())} className={cn("grid size-8 place-items-center rounded-medium outline-none focus-visible:outline-2 focus-visible:outline-(--color-focus-primary)", on ? "bg-(--color-neutral-light) text-(--color-text-primary)" : "text-(--color-text-secondary) hover:bg-(--color-neutral-lightest)")}>
       {children}
     </button>
   );
 }
 
-function StepNode({ step, index, selected, result, running, readOnly, onSelect, onReplace, onDuplicate, onDelete }: { step: Step; index: number; selected: boolean; result?: StepRun; running: boolean; readOnly?: boolean; onSelect: () => void; onReplace: (r: DOMRect) => void; onDuplicate: () => void; onDelete: () => void }) {
-  const [menu, setMenu] = useState(false);
-  const isTrigger = index === 0;
-  const op = opOf(step.piece, step.op, isTrigger);
-  const ref = useRef<HTMLDivElement>(null);
-  useEffect(() => {
-    if (!menu) return;
-    const close = (e: MouseEvent) => !ref.current?.contains(e.target as Node) && setMenu(false);
-    document.addEventListener("mousedown", close);
-    return () => document.removeEventListener("mousedown", close);
-  }, [menu]);
-
-  return (
-    <div ref={ref} className="relative w-full">
-      {isTrigger && (
-        <span className="absolute -top-[25px] left-0 inline-flex h-[26px] items-center gap-1 rounded-t-medium border border-b-0 bg-white px-2 text-body-sm" style={{ borderColor: selected ? AP.primary : "var(--color-border-default)", color: selected ? AP.primary : "var(--color-text-secondary)" }}>
-          <Zap className="size-3" aria-hidden />
-          Trigger
-        </span>
-      )}
-      <div
-        role="button"
-        tabIndex={0}
-        aria-pressed={selected}
-        onClick={onSelect}
-        onKeyDown={(e) => (e.key === "Enter" || e.key === " ") && (e.preventDefault(), onSelect())}
-        className={cn("flex h-[74px] w-full cursor-pointer items-center gap-3 border bg-white px-4 text-left outline-none transition-shadow hover:shadow-[0_2px_8px_rgb(0_0_0/0.06)] focus-visible:shadow-[0_0_0_3px_rgba(110,65,226,0.25)]", isTrigger ? "rounded-b-large rounded-tr-large" : "rounded-large")}
-        style={{ borderColor: selected ? AP.primary : "var(--color-border-default)" }}
-      >
-        <PieceLogo piece={step.piece} />
-        <span className="min-w-0 flex-1">
-          <span className="block truncate text-[16px] leading-6 text-(--color-text-primary)">
-            {index + 1}. {step.displayName}
-          </span>
-          <span className="block truncate text-body-md text-(--color-text-secondary)">{pieceOf(step.piece)?.title ?? step.piece}{!op && " · missing"}</span>
-        </span>
-        {!readOnly && (
-          <button
-            type="button"
-            aria-label={`${step.displayName} options`}
-            onClick={(e) => {
-              e.stopPropagation();
-              setMenu((m) => !m);
-            }}
-            className="grid size-7 place-items-center rounded-medium text-(--color-text-secondary) hover:bg-(--color-neutral-lightest)"
-          >
-            <ChevronDown className="size-4" />
-          </button>
-        )}
-      </div>
-
-      {running && result && (
-        <span className={cn("absolute -top-2.5 -right-2.5 grid size-6 place-items-center rounded-circle text-white shadow-sm", result.status === "succeeded" ? "bg-[#16A34A]" : result.status === "failed" ? "bg-[#DC2626]" : "bg-(--color-border-darker)")} title={result.status === "skipped" ? "Skipped" : `${result.status} · ${result.ms} ms`}>
-          {result.status === "succeeded" ? <Check className="size-3.5" /> : result.status === "failed" ? <X className="size-3.5" /> : <Minus className="size-3.5" />}
-        </span>
-      )}
-
-      {menu && (
-        <div role="menu" className="absolute top-[78px] right-0 z-20 w-48 rounded-large border border-(--color-border-default) bg-white p-1 shadow-[0_8px_24px_rgb(0_0_0/0.12)]">
-          <MenuItem
-            icon={<RefreshCw className="size-4" />}
-            onClick={() => {
-              setMenu(false);
-              onReplace(ref.current!.getBoundingClientRect());
-            }}
-          >
-            Replace
-          </MenuItem>
-          {!isTrigger && (
-            <>
-              <MenuItem icon={<Copy className="size-4" />} onClick={() => (setMenu(false), onDuplicate())}>
-                Duplicate
-              </MenuItem>
-              <MenuItem danger icon={<Trash2 className="size-4" />} onClick={() => (setMenu(false), onDelete())}>
-                Delete
-              </MenuItem>
-            </>
-          )}
-        </div>
-      )}
-    </div>
-  );
-}
-
-function MenuItem({ icon, danger, onClick, children }: { icon: React.ReactNode; danger?: boolean; onClick: () => void; children: React.ReactNode }) {
+function MenuRow({ icon, danger, onClick, children }: { icon: React.ReactNode; danger?: boolean; onClick: () => void; children: React.ReactNode }) {
   return (
     <button type="button" role="menuitem" onClick={onClick} className={cn("flex w-full items-center gap-2 rounded-medium px-2.5 py-1.5 text-left text-body-md hover:bg-(--color-neutral-lightest)", danger ? "text-(--color-text-danger)" : "text-(--color-text-primary)")}>
       {icon}
@@ -201,26 +344,306 @@ function MenuItem({ icon, danger, onClick, children }: { icon: React.ReactNode; 
   );
 }
 
-function Connector({ onAdd, badge }: { onAdd?: (r: DOMRect) => void; badge: string | null }) {
+function Port({ piece, side }: { piece: string; side: "in" | "out" }) {
+  const Icon = KIND_ICON[piece] ?? Sparkles;
   return (
-    <div className="relative flex h-[76px] flex-col items-center">
-      <span className="h-[26px] w-px bg-[#D4D4D8]" />
-      {onAdd ? (
-        <button type="button" aria-label="Add step" onClick={(e) => onAdd(e.currentTarget.getBoundingClientRect())} className="grid size-[22px] place-items-center rounded-small border border-[#D4D4D8] bg-white text-(--color-text-primary) transition-colors hover:border-[#6E41E2] hover:bg-[#6E41E2] hover:text-white">
-          <Plus className="size-3.5" />
-        </button>
-      ) : (
-        <span className="h-[22px] w-px bg-[#D4D4D8]" />
-      )}
-      <span className="h-[20px] w-px bg-[#D4D4D8]" />
-      {/* arrowhead */}
-      <span className="-mt-[6px] size-0 border-x-[5px] border-t-[6px] border-x-transparent border-t-[#D4D4D8]" />
-      {badge && (
-        <span className="absolute top-[14px] left-[calc(50%+22px)] inline-flex items-center gap-1 rounded-medium border px-2 py-0.5 text-body-sm whitespace-nowrap" style={{ background: AP.amberBg, borderColor: AP.amberBorder, color: AP.amberText }}>
-          <CircleAlert className="size-3.5" />
-          {badge}
+    <span aria-hidden className={cn("absolute grid size-7 -translate-y-1/2 place-items-center rounded-circle border-2 border-(--color-background-primary)", side === "in" ? "-left-3.5" : "-right-3.5")} style={{ top: PORT_Y - LABEL_H, background: `color-mix(in srgb, ${HUE[piece] ?? "#999"} 16%, white)`, color: HUE[piece] }}>
+      <Icon className="size-3.5" />
+    </span>
+  );
+}
+
+// ───────── a node ─────────
+
+function Node({ step, index, last, compact, selected, state, running, readOnly, onRun, onSettings, onDuplicate, onDelete }: { step: Step; index: number; last: boolean; compact: boolean; selected: boolean; state?: NodeState; running: boolean; readOnly?: boolean; onRun: () => void; onSettings: () => void; onDuplicate: () => void; onDelete: () => void }) {
+  const isTrigger = index === 0;
+  const op = opOf(step.piece, step.op, isTrigger);
+  const piece = pieceOf(step.piece);
+  const gaps = missing(step, isTrigger).length > 0;
+  const hue = HUE[step.piece];
+  return (
+    <div className="group/node">
+      <div className="mb-1.5 flex h-5 items-center gap-1.5 px-1 text-body-sm">
+        <span className="font-medium" style={{ color: hue }}>
+          {index + 1}
         </span>
-      )}
+        <span className="text-(--color-text-secondary)">{piece?.title ?? step.piece}</span>
+        <span className="ml-auto truncate text-(--color-text-tertiary)">{op?.title}</span>
+      </div>
+
+      <div className={cn("relative rounded-[16px] border bg-(--color-background-secondary) shadow-[0_1px_3px_rgb(0_0_0/0.06)] transition-[border-color,box-shadow]", selected ? "border-(--color-text-primary) shadow-[0_4px_20px_rgb(0_0_0/0.10)]" : "border-(--color-border-default) group-hover/node:shadow-[0_4px_14px_rgb(0_0_0/0.07)]")}>
+        {!isTrigger && <Port piece={step.piece} side="in" />}
+        {!last && <Port piece={step.piece} side="out" />}
+
+        <div className="flex items-center gap-2.5 border-b border-(--color-border-default) px-4 py-3">
+          <PieceLogo piece={step.piece} size={28} />
+          <span className="min-w-0 flex-1 truncate text-body-md font-medium text-(--color-text-primary)">{step.displayName}</span>
+          {state?.status && <StatusIcon status={state.status} ms={state.ms} />}
+          {compact && !readOnly && (
+            <button type="button" aria-label={`Run ${step.displayName}`} title="Run" onClick={onRun} disabled={running} className="grid size-7 shrink-0 place-items-center rounded-medium bg-(--color-text-primary) text-(--color-text-inverse-primary) hover:opacity-90 disabled:opacity-60">
+              {running ? <Loader className="size-3.5 animate-spin" /> : <Play className="size-3.5" />}
+            </button>
+          )}
+        </div>
+
+        {compact ? (
+          <p className={cn("truncate px-4 py-2.5 text-body-sm", state?.error ? "text-(--color-text-danger)" : gaps ? "text-(--color-text-warning)" : "text-(--color-text-secondary)")}>{state?.error ?? (gaps ? "Needs a setting" : oneLine(step, state))}</p>
+        ) : (
+        <>
+        <div className="max-h-[280px] overflow-hidden px-4 py-3">{state?.error ? <p className="rounded-medium bg-(--color-danger-lightest) p-2.5 text-body-sm text-(--color-text-danger)">{state.error}</p> : <Preview step={step} output={state?.output} />}</div>
+
+        <div className="flex items-center gap-2 px-3 pb-3">
+          {gaps ? (
+            <button type="button" onClick={onSettings} className="flex items-center gap-1 rounded-small text-body-sm text-(--color-text-warning) hover:underline">
+              <CircleAlert className="size-3.5" aria-hidden /> Needs a setting
+            </button>
+          ) : (
+            <span className="text-body-sm text-(--color-text-tertiary)">{state?.status === "skipped" ? "Skipped last time" : state?.output !== undefined ? "Latest result" : ""}</span>
+          )}
+          {!readOnly && (
+            <button type="button" onClick={onRun} disabled={running} className="ml-auto flex h-7 items-center gap-1.5 rounded-medium bg-(--color-text-primary) px-2.5 text-body-sm font-medium text-(--color-text-inverse-primary) hover:opacity-90 disabled:opacity-60">
+              {running ? <Loader className="size-3.5 animate-spin" /> : <Play className="size-3.5" />}
+              {running ? "Running" : "Run"}
+            </button>
+          )}
+        </div>
+        </>
+        )}
+      </div>
+
+      {/* The settings bar under the card */}
+      <div className={cn("mt-2", compact ? "hidden" : "")}>
+      <div className=" flex items-center gap-1 rounded-large border border-(--color-border-default) bg-(--color-background-secondary) p-1 shadow-[0_1px_2px_rgb(0_0_0/0.04)]">
+        <button type="button" onClick={onSettings} className="flex min-w-0 flex-1 items-center gap-1.5 rounded-medium px-2 py-1 text-left text-body-sm text-(--color-text-primary) hover:bg-(--color-neutral-lightest)">
+          <span className="truncate">{summary(step, isTrigger)}</span>
+          <ChevronDown className="size-3.5 shrink-0 text-(--color-text-tertiary)" />
+        </button>
+        <BarIcon label="Settings" onClick={onSettings}>
+          <Settings2 className="size-4" />
+        </BarIcon>
+        {!readOnly && !isTrigger && (
+          <>
+            <BarIcon label="Duplicate" onClick={onDuplicate}>
+              <Copy className="size-4" />
+            </BarIcon>
+            <BarIcon label="Remove" onClick={onDelete}>
+              <Trash2 className="size-4" />
+            </BarIcon>
+          </>
+        )}
+      </div>
+      </div>
     </div>
   );
+}
+
+/** A compact node's one line: the gist of what the step last made. */
+function oneLine(step: Step, state?: NodeState): string {
+  const o = state?.output;
+  if (state?.status === "skipped") return "Skipped last time";
+  if (o === undefined) return step.piece === "schedule" ? summary(step, true) : "Not run yet. Press Run to try it";
+  if (!isObj(o)) return String(o);
+  if (Array.isArray(o.rows)) return `${o.rows.length.toLocaleString("en-US")} rows${typeof o.day === "string" ? ` · ${o.day}${typeof o.compareDay === "string" ? ` vs ${o.compareDay}` : ""}` : ""}`;
+  if (step.op === "build_schedule" && isObj(o.fmt)) return String(o.fmt.filled);
+  if (isObj(o.fmt)) return `${(o.fmt as Record<string, string>).sales} sales · ${(o.fmt as Record<string, string>).profit} profit`;
+  if (step.piece === "telegram-bot" && step.op === "send_text_message") return "Sent to Telegram";
+  if (step.op === "update_dashboard") return "Dashboard updated";
+  if (typeof o.text === "string") return stripHtml(o.text).split("\n").find((l) => l.trim()) ?? "Wrote a reply";
+  return "Latest result ready";
+}
+
+function BarIcon({ label, onClick, children }: { label: string; onClick: () => void; children: React.ReactNode }) {
+  return (
+    <button type="button" aria-label={label} title={label} onClick={onClick} className="grid size-7 shrink-0 place-items-center rounded-medium text-(--color-text-secondary) hover:bg-(--color-neutral-lightest) hover:text-(--color-text-primary)">
+      {children}
+    </button>
+  );
+}
+
+function StatusIcon({ status, ms }: { status: StepRun["status"]; ms?: number }) {
+  return (
+    <span title={status === "skipped" ? "Skipped" : `${status === "succeeded" ? "Worked" : "Didn't work"}${ms != null ? ` · ${ms} ms` : ""}`} className={cn("grid size-5 shrink-0 place-items-center rounded-circle", status === "succeeded" ? "bg-(--color-success-lightest) text-(--color-text-success)" : status === "failed" ? "bg-(--color-danger-lightest) text-(--color-text-danger)" : "bg-(--color-neutral-lightest) text-(--color-text-tertiary)")}>
+      {status === "succeeded" ? <Check className="size-3" /> : status === "failed" ? <CircleAlert className="size-3" /> : <Minus className="size-3" />}
+    </span>
+  );
+}
+
+const clock = (h: unknown, m: unknown) => {
+  const hh = Number(h ?? 8);
+  return `${hh % 12 || 12}:${String(Number(m ?? 0)).padStart(2, "0")} ${hh < 12 ? "AM" : "PM"}`;
+};
+const DAYS = ["Sundays", "Mondays", "Tuesdays", "Wednesdays", "Thursdays", "Fridays", "Saturdays"];
+
+/** The one setting worth seeing without opening the step. */
+function summary(s: Step, isTrigger: boolean): string {
+  const i = s.input;
+  switch (`${s.piece}/${s.op}`) {
+    case "schedule/every_day":
+      return `Every day · ${clock(i.hour, i.minute)}`;
+    case "schedule/every_week":
+      return `${DAYS[Number(i.day_of_the_week ?? 4)]} · ${clock(i.hour, i.minute)}`;
+    case "schedule/every_x_minutes":
+      return `Every ${i.minutes ?? 5} minutes`;
+    case "google-sheets/get_rows":
+      return i.days === "yesterday_vs_last_week" ? "Yesterday and the same day last week" : "All rows";
+    case "korefi/build_pnl":
+      return `Food ${i.food_pct ?? 30}% · Staff ${i.staff_mode === "month" ? `$${i.staff_month ?? 0}/store/month` : `${i.staff_pct ?? 30}%`}`;
+    case "korefi/build_schedule":
+      return i.week === "this" ? "This week" : "Next week";
+    case "korefi/update_dashboard":
+      return `${i.dashboard === "pnl" ? "Daily P&L" : i.dashboard === "schedule" ? "Staff schedule" : "Chargebacks"} dashboard${String(i.pin ?? "yes") === "no" ? "" : " · pinned"}`;
+    case "ai/ask":
+      return i.model ? String(i.model) : "Your default AI";
+    case "telegram-bot/send_text_message":
+      return i.chat_id && !String(i.chat_id).includes("{{") ? `Chat ${i.chat_id}` : String(i.chat_id ?? "").includes("{{") ? "Replies in the same chat" : "Your default chat";
+    case "http/send_request":
+      return `${i.method ?? "GET"} ${i.url ?? ""}`;
+    default:
+      return opOf(s.piece, s.op, isTrigger)?.title ?? "Settings";
+  }
+}
+
+// ───────── what a step made, inline ─────────
+
+const isObj = (v: unknown): v is Record<string, unknown> => !!v && typeof v === "object" && !Array.isArray(v);
+const stripHtml = (t: string) => t.replace(/<[^>]+>/g, "").replace(/&amp;/g, "&").replace(/&lt;/g, "<").replace(/&gt;/g, ">");
+
+function Empty({ text }: { text: string }) {
+  return <div className="grid h-24 place-items-center rounded-medium border border-dashed border-(--color-border-default) px-4 text-center text-body-sm text-(--color-text-tertiary)">{text}</div>;
+}
+
+function Preview({ step, output }: { step: Step; output: unknown }) {
+  const kind = `${step.piece}/${step.op}`;
+  if (step.piece === "schedule")
+    return (
+      <div className="flex items-baseline gap-2">
+        <span className="text-subtitle-lg font-medium tabular-nums text-(--color-text-primary)">{step.op === "every_x_minutes" ? `${step.input.minutes ?? 5} min` : clock(step.input.hour, step.input.minute)}</span>
+        <span className="text-body-sm text-(--color-text-secondary)">{step.op === "every_week" ? DAYS[Number(step.input.day_of_the_week ?? 4)] : step.op === "every_day" ? "every day" : "repeating"}</span>
+      </div>
+    );
+  if (output === undefined) return <Empty text={step.piece === "telegram-bot" && step.op !== "send_text_message" ? "A message to the bot starts the agent." : "Press Run to see what this step makes."} />;
+
+  if (kind === "google-sheets/get_rows" && isObj(output) && Array.isArray(output.rows)) {
+    const rows = output.rows as Record<string, unknown>[];
+    const cols = Object.keys(rows[0] ?? {}).slice(0, 3);
+    return (
+      <div>
+        <p className="mb-2 text-body-sm text-(--color-text-secondary)">
+          <span className="font-medium text-(--color-text-primary)">{rows.length.toLocaleString("en-US")} rows</span>
+          {typeof output.day === "string" && ` · ${output.day}${typeof output.compareDay === "string" ? ` vs ${output.compareDay}` : ""}`}
+        </p>
+        <div className="overflow-hidden rounded-medium border border-(--color-border-default)">
+          <table className="w-full table-fixed text-body-sm">
+            <thead className="bg-(--color-neutral-lightest) text-(--color-text-secondary)">
+              <tr>
+                {cols.map((c) => (
+                  <th key={c} className="truncate px-2 py-1 text-left font-medium">
+                    {c}
+                  </th>
+                ))}
+              </tr>
+            </thead>
+            <tbody>
+              {rows.slice(0, 4).map((r, i) => (
+                <tr key={i} className="border-t border-(--color-border-default)">
+                  {cols.map((c) => (
+                    <td key={c} className="truncate px-2 py-1 text-(--color-text-primary)">
+                      {String(r[c] ?? "")}
+                    </td>
+                  ))}
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      </div>
+    );
+  }
+
+  if (kind === "korefi/build_pnl" && isObj(output) && isObj(output.fmt)) {
+    const f = output.fmt as Record<string, string>;
+    const tiles = [
+      ["Sales", f.sales],
+      ["Kept after fees", f.kept],
+      ["Profit", f.profit],
+      ["Margin", f.margin],
+    ];
+    return (
+      <div>
+        <p className="mb-2 text-body-sm text-(--color-text-secondary)">{f.day}</p>
+        <dl className="grid grid-cols-2 gap-2">
+          {tiles.map(([l, v]) => (
+            <div key={l} className="rounded-medium bg-(--color-neutral-lightest) px-2.5 py-2">
+              <dt className="text-body-sm text-(--color-text-secondary)">{l}</dt>
+              <dd className="text-body-lg font-medium tabular-nums text-(--color-text-primary)">{v}</dd>
+            </div>
+          ))}
+        </dl>
+        {f.vsLastWeek && <p className="mt-2 line-clamp-2 text-body-sm text-(--color-text-secondary)">{f.vsLastWeek}</p>}
+      </div>
+    );
+  }
+
+  if (kind === "korefi/build_schedule" && isObj(output) && isObj(output.fmt)) {
+    const f = output.fmt as Record<string, string>;
+    return (
+      <div className="text-body-sm text-(--color-text-secondary)">
+        <p className="text-body-md font-medium text-(--color-text-primary)">{f.week}</p>
+        {[f.filled, f.staff, `Labor ${f.labor}`].map((l) => (
+          <p key={l} className="mt-1">
+            {l}
+          </p>
+        ))}
+      </div>
+    );
+  }
+
+  if (kind === "korefi/update_dashboard" && isObj(output))
+    return (
+      <div className="rounded-medium border border-(--color-border-default) p-3">
+        <p className="text-body-sm font-medium text-(--color-text-primary)">{String(output.id ?? "").includes("pnl") ? "Daily P&L" : String(output.id ?? "").includes("schedule") ? "Staff schedule" : "Chargebacks"} dashboard updated</p>
+        {typeof output.note === "string" && output.note && <p className="mt-1 line-clamp-4 text-body-sm whitespace-pre-line text-(--color-text-secondary)">{stripHtml(output.note)}</p>}
+        {typeof output.url === "string" && (
+          <a href={output.url} className="mt-2 inline-block text-body-sm text-(--color-text-clickable) underline-offset-2 hover:underline" data-nodrag>
+            Open it
+          </a>
+        )}
+      </div>
+    );
+
+  if (step.piece === "telegram-bot" && isObj(output)) {
+    const msg = isObj(output.message) ? output.message : output;
+    const text = typeof msg.text === "string" ? stripHtml(msg.text) : "";
+    const outgoing = step.op === "send_text_message";
+    return (
+      <div className={cn("flex", outgoing ? "justify-end" : "justify-start")}>
+        <p className={cn("line-clamp-[10] max-w-[92%] rounded-[14px] px-3 py-2 text-body-sm whitespace-pre-line", outgoing ? "rounded-br-[4px] bg-[#E3F2FD] text-(--color-text-primary)" : "rounded-bl-[4px] bg-(--color-neutral-lightest) text-(--color-text-primary)")}>{text || "Voice note"}</p>
+      </div>
+    );
+  }
+
+  if (isObj(output) && typeof output.text === "string") return <p className="line-clamp-[9] text-body-sm leading-5 whitespace-pre-line text-(--color-text-primary)">{stripHtml(output.text)}</p>;
+
+  // Anything else: its first few plain values.
+  if (isObj(output)) {
+    const flat = Object.entries(output).filter(([, v]) => v === null || typeof v !== "object").slice(0, 5);
+    const lists = Object.entries(output).filter(([, v]) => Array.isArray(v)).slice(0, 2);
+    return (
+      <dl className="space-y-1">
+        {flat.map(([k, v]) => (
+          <div key={k} className="flex justify-between gap-3 text-body-sm">
+            <dt className="text-(--color-text-secondary)">{humanize(k)}</dt>
+            <dd className="truncate text-right text-(--color-text-primary)">{String(v)}</dd>
+          </div>
+        ))}
+        {lists.map(([k, v]) => (
+          <div key={k} className="flex justify-between gap-3 text-body-sm">
+            <dt className="text-(--color-text-secondary)">{humanize(k)}</dt>
+            <dd className="text-(--color-text-primary)">{(v as unknown[]).length} rows</dd>
+          </div>
+        ))}
+      </dl>
+    );
+  }
+  return <p className="text-body-sm text-(--color-text-primary)">{String(output)}</p>;
 }

@@ -2,6 +2,8 @@
 // Mon' Cafe's agents are real flows (lib/moncafe). /agent?id=… lands here for that account:
 //  - a KoreFi agent with a flow template (chargebacks) → its flow, created published and on the first time;
 //  - flow:<uuid> → any other flow (one made from a template);
+//  both open on the agent screen: Overview and Runs (FlowOverview), Workflow (FlowBuilder's canvas);
+//  &tab=workflow|runs picks the tab (&edit=1 still means Workflow), &run=<id> shows a run on the canvas.
 //  - new-flow → pick a template, then open the new flow.
 import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
@@ -9,19 +11,27 @@ import { Loader } from "lucide-react";
 import { PageHeader } from "@/components/shell/PageHeader";
 import { mc } from "@/lib/moncafe/client";
 import { TEMPLATES } from "@/lib/moncafe/pieces";
+import type { Workflow } from "@/lib/mvp3/workflows";
 import { FlowBuilder } from "./builder/FlowBuilder";
+import { FlowOverview } from "./FlowOverview";
 import { PieceLogo } from "./builder/ui";
 import { SetupNotice } from "./parts";
 
 export const MONCAFE_SKILL_FLOWS = new Set(TEMPLATES.flatMap((t) => (t.skillId ? [t.skillId] : [])));
 
-export function MonCafeAgent({ id }: { id: string }) {
+export type AgentScreenTab = "overview" | "workflow" | "runs";
+
+export function MonCafeAgent({ id, tab, runId, w }: { id: string; tab: AgentScreenTab; runId?: string | null; w?: Workflow | null }) {
   if (id === "new-flow") return <NewFlow />;
-  if (id.startsWith("flow:")) return <FlowBuilder flowId={id.slice(5)} />;
-  return <SkillFlow skill={id} />;
+  if (id.startsWith("flow:")) return <Open flowId={id.slice(5)} id={id} tab={tab} runId={runId} w={w} />;
+  return <SkillFlow skill={id} tab={tab} runId={runId} w={w} />;
 }
 
-function SkillFlow({ skill }: { skill: string }) {
+function Open({ flowId, id, tab, runId, w }: { flowId: string; id: string; tab: AgentScreenTab; runId?: string | null; w?: Workflow | null }) {
+  return tab === "workflow" ? <FlowBuilder flowId={flowId} agentId={id} title={w?.title} runId={runId} /> : <FlowOverview flowId={flowId} agentId={id} w={w} tab={tab} />;
+}
+
+function SkillFlow({ skill, tab, runId, w }: { skill: string; tab: AgentScreenTab; runId?: string | null; w?: Workflow | null }) {
   const [flowId, setFlowId] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   useEffect(() => {
@@ -40,7 +50,7 @@ function SkillFlow({ skill }: { skill: string }) {
         <Loader className="size-6 animate-spin text-(--color-text-tertiary)" />
       </div>
     );
-  return <FlowBuilder flowId={flowId} />;
+  return <Open flowId={flowId} id={skill} tab={tab} runId={runId} w={w} />;
 }
 
 function NewFlow() {
@@ -51,7 +61,7 @@ function NewFlow() {
     setBusy(templateId);
     try {
       const f = await mc.createFlow(templateId);
-      router.replace(`/agent?id=flow:${f.id}`);
+      router.replace(`/agent?id=flow:${f.id}&tab=workflow`);
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e));
       setBusy(null);
@@ -68,7 +78,7 @@ function NewFlow() {
           <ul className="mt-4 grid gap-3 sm:grid-cols-2">
             {TEMPLATES.filter((t) => !t.skillId).map((t) => (
               <li key={t.id}>
-                <button type="button" disabled={!!busy} onClick={() => create(t.id)} className="flex h-full w-full flex-col gap-3 rounded-large border border-(--color-border-default) p-4 text-left outline-none hover:border-[#6E41E2] hover:bg-[rgba(110,65,226,0.04)] focus-visible:outline-2 disabled:opacity-60">
+                <button type="button" disabled={!!busy} onClick={() => create(t.id)} className="flex h-full w-full flex-col gap-3 rounded-large border border-(--color-border-default) p-4 text-left outline-none hover:border-(--color-primary) hover:bg-(--color-brand-lightest) focus-visible:outline-2 disabled:opacity-60">
                   <span className="flex gap-1.5">
                     {[...new Set(t.steps.map((s) => s.piece))].map((p) => (
                       <PieceLogo key={p} piece={p} size={28} />

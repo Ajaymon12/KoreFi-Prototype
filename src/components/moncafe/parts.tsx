@@ -16,6 +16,20 @@ export function TelegramMark({ size = 40 }: { size?: number }) {
   );
 }
 
+/** A small spreadsheet grid in Google Sheets green, on the directory's white tile (matches TelegramMark). */
+export function GoogleSheetsMark({ size = 40 }: { size?: number }) {
+  const inner = Math.round(size * 0.56);
+  return (
+    <span aria-hidden className="grid shrink-0 place-items-center rounded-circle border border-(--color-border-default) bg-white" style={{ width: size, height: size }}>
+      <svg viewBox="0 0 24 24" width={inner} height={inner} fill="none">
+        <rect x="2" y="1" width="20" height="22" rx="2" fill="#0F9D58" />
+        <rect x="4.5" y="6.5" width="15" height="14.5" rx="0.75" fill="white" />
+        <path d="M4.5 11h15M4.5 15.5h15M9.8 6.5v14.5M14.2 6.5v14.5" stroke="#0F9D58" strokeWidth="1.1" />
+      </svg>
+    </span>
+  );
+}
+
 /** Shown when the engine can't run yet: what's missing and the one-time steps to fix it. */
 export function SetupNotice({ status, error, className }: { status?: StatusView | null; error?: string | null; className?: string }) {
   const missing = [

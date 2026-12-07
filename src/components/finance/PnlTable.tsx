@@ -3,6 +3,7 @@ import { createContext, Fragment, useContext, useEffect, useId, useRef, useState
 import { createPortal } from "react-dom";
 import { ChevronRight, Info, ListTree, Store as StoreIcon } from "lucide-react";
 import { AppName } from "@/components/ui/ReportTable";
+import { LineName, RowsHead, SectionRow, TreeGuide, bad, edgeOf, good, grid, gridTable, headRowOf, nameCellOf, rowCls, strongRow } from "./reportParts";
 import { cn } from "@/lib/utils";
 import { REPORT_FIELDS } from "@/lib/finance/reports";
 import type { Recon } from "@/lib/finance/reconcile";
@@ -298,60 +299,27 @@ function PnlGrid({ t, recon, edit, query = "", sticky = false, outlets, scrolled
   const openable = [...expandable.map((l) => l.key), ...(estimates ? ["costs"] : [])];
   const allOpen = openable.every((k) => open.has(k));
 
-  // The grid: a line on every cell's right and bottom; the table draws the top and left.
-  const grid = "border-r border-b border-(--gray-400)";
-  // The names stay put while the figures scroll sideways.
-  // Once the figures scroll under the names, a soft shadow off the names' right edge.
-  const edge = scrolled?.x && "after:pointer-events-none after:absolute after:inset-y-0 after:-right-2 after:w-2 after:bg-linear-to-r after:from-black/[0.07] after:to-transparent";
-  const pin = cn("sticky left-0 z-[1] bg-(--color-background-secondary) group-hover/row:bg-(--gray-200)", edge);
-  const nameCell = cn(grid, pin, "h-11 px-3 text-left align-middle font-normal text-(--color-text-primary)");
+  const edge = edgeOf(scrolled);
+  const nameCell = nameCellOf(scrolled);
   const colW = outlets ? "w-[140px]" : "w-[170px]";
   const num = cn(grid, colW, "h-11 px-3 text-right align-middle");
   // The line that closes an outlet's group.
   const groupEnd = "border-r-(--gray-700)";
   const cellOf = (c: Column, extra?: string) => cn(num, c.total && groupEnd, extra);
-  const rowCls = "group/row transition-colors hover:bg-(--gray-200)";
-  // Sales and the subtotals (Net after fees, Profit) sit on a faint grey row.
-  const strongRow = "bg-(--gray-200) [&>th]:bg-(--gray-200) hover:bg-(--gray-300) [&>th]:group-hover/row:bg-(--gray-300)";
-  // Net after fees and profit, in All: a tinted cell, green (red at a loss).
-  const good = "bg-(--green-200) group-hover/row:bg-(--green-300)";
-  const bad = "bg-(--red-200) group-hover/row:bg-(--red-300)";
 
   /** A line's name: the expand chevron (or its space), the name and its ⓘ, then anything at the end (a cost's chip). */
   const name = (label: string, opts: { info?: string; formula?: string; from?: string; strong?: boolean; child?: boolean; toggle?: { open: boolean; key: string }; end?: React.ReactNode } = {}) => (
-    <div className="flex items-center gap-1">
-      {opts.child ? null : opts.toggle ? (
-        <button
-          type="button"
-          aria-expanded={opts.toggle.open}
-          aria-label={`${opts.toggle.open ? "Hide" : "Show"} detail for ${label}`}
-          onClick={() => toggle(opts.toggle!.key)}
-          className="-ml-1 grid size-5 shrink-0 place-items-center rounded-small text-(--color-text-tertiary) outline-none hover:bg-(--color-neutral-light) hover:text-(--color-text-primary) focus-visible:outline-2 focus-visible:outline-(--color-focus-primary)"
-        >
-          <ChevronRight aria-hidden className={cn("size-3.5 transition-transform duration-150", opts.toggle.open && "rotate-90")} />
-        </button>
-      ) : (
-        <span aria-hidden className="-ml-1 w-5 shrink-0" />
-      )}
-      <span className={cn("min-w-0 flex-1 truncate", opts.strong && "font-medium", opts.child && "text-(--color-text-secondary)")}>
-        {label}
-        {opts.info && <InfoTip name={label} text={opts.info} formula={opts.formula} from={opts.from} />}
-      </span>
-      {opts.end}
-    </div>
+    <LineName
+      label={label}
+      info={opts.info && <InfoTip name={label} text={opts.info} formula={opts.formula} from={opts.from} />}
+      strong={opts.strong}
+      child={opts.child}
+      toggle={opts.toggle && { open: opts.toggle.open, onToggle: () => toggle(opts.toggle!.key) }}
+      end={opts.end}
+    />
   );
 
-  /** A thin section row: what the lines below are, and where they come from. */
-  const section = (key: string, title: React.ReactNode, end?: React.ReactNode) => (
-    <tr key={key}>
-      <td colSpan={columns.length + 2} className={cn(grid, "h-11 bg-(--color-background-secondary) px-3")}>
-        <div className="sticky left-3 flex w-fit max-w-[calc(100vw-48px)] items-center gap-3 text-body-sm text-(--color-text-secondary)">
-          {title}
-          {end}
-        </div>
-      </td>
-    </tr>
-  );
+  const section = (key: string, title: React.ReactNode, end?: React.ReactNode) => <SectionRow key={key} span={columns.length + 2} title={title} end={end} />;
 
   /** A reported line, then its parts as indented child rows when opened. */
   const lineRows = (l: Line) => {
@@ -374,10 +342,7 @@ function PnlGrid({ t, recon, edit, query = "", sticky = false, outlets, scrolled
           l.parts!.map((p, k) => (
             <tr key={p.label} className={cn(rowCls, "text-body-sm")}>
               <th scope="row" className={cn(nameCell, "h-8 pl-[48px]")}>
-                {/* A tree guide down from the parent's chevron: the cell's full height and across the row line, so it
-                    runs unbroken; the last part's stops at its middle, with a tick into it */}
-                <span aria-hidden className={cn("absolute -top-px left-[17px] w-px bg-(--gray-600)", k === l.parts!.length - 1 ? "h-[calc(50%+1px)]" : "-bottom-px")} />
-                <span aria-hidden className="absolute top-1/2 left-[17px] h-px w-4 bg-(--gray-600)" />
+                <TreeGuide last={k === l.parts!.length - 1} />
                 <span className="text-(--color-text-secondary)">{p.label}</span>
               </th>
               {columns.map((c) => (
@@ -398,13 +363,7 @@ function PnlGrid({ t, recon, edit, query = "", sticky = false, outlets, scrolled
   const figureRow = (key: string, label: React.ReactNode, title: string | undefined, figure: (v: Column["v"]) => React.ReactNode, opts: { once?: boolean; tint?: string; editing?: boolean; strong?: boolean; child?: "mid" | "last" } = {}) => (
     <tr key={key} className={cn(rowCls, opts.strong && strongRow, opts.child && "text-body-sm")}>
       <th scope="row" className={cn(nameCell, opts.child && "h-8 pl-[48px]", opts.editing && "shadow-[inset_2px_0_0_var(--amber-700)]")} title={title}>
-        {opts.child && (
-          <>
-            {/* the same tree guide as a reported line's parts */}
-            <span aria-hidden className={cn("absolute -top-px left-[17px] w-px bg-(--gray-600)", opts.child === "last" ? "h-[calc(50%+1px)]" : "-bottom-px")} />
-            <span aria-hidden className="absolute top-1/2 left-[17px] h-px w-4 bg-(--gray-600)" />
-          </>
-        )}
+        {opts.child && <TreeGuide last={opts.child === "last"} />}
         {label}
       </th>
       {opts.once ? (
@@ -422,7 +381,7 @@ function PnlGrid({ t, recon, edit, query = "", sticky = false, outlets, scrolled
   const profitTone = (n: number) => (Math.round(n) < 0 ? "text-(--color-text-danger)" : "text-(--color-text-success)");
 
   return (
-    <table className="w-full min-w-[920px] border-separate border-spacing-0 border-t border-l border-(--gray-400) text-body-md">
+    <table className={cn(gridTable, "min-w-[920px]")}>
       <thead>
         {outlets && (
           // The outlets over their apps.
@@ -463,31 +422,10 @@ function PnlGrid({ t, recon, edit, query = "", sticky = false, outlets, scrolled
             ))}
           </tr>
         )}
-        <tr
-          className={cn(
-            "text-body-sm text-(--color-text-secondary) [&>th]:h-[42px] [&>th]:bg-(--gray-200)",
-            sticky && (outlets ? "[&>th]:sticky [&>th]:top-[34px] [&>th]:z-[2]" : "[&>th]:sticky [&>th]:top-0 [&>th]:z-[2]"),
-            // Once the lines scroll under the pinned header, a soft shadow below it.
-            scrolled?.y && "[&>th]:before:pointer-events-none [&>th]:before:absolute [&>th]:before:inset-x-0 [&>th]:before:-bottom-2 [&>th]:before:h-2 [&>th]:before:bg-linear-to-b [&>th]:before:from-black/[0.07] [&>th]:before:to-transparent",
-          )}
-        >
+        <tr className={headRowOf(sticky && (outlets ? "[&>th]:top-[34px]" : "[&>th]:top-0"), scrolled)}>
           {/* z-[3]! because the row's [&>th]:z-[2] would otherwise win and let the scrolled headers paint over it */}
           <th scope="col" className={cn(grid, "left-0 z-[3]! px-3 text-left font-normal", !sticky && "sticky", outlets && "w-[280px] min-w-[280px]", edge)}>
-            <span className="flex items-center justify-between gap-3">
-              <span className="flex items-center gap-1.5">
-                <ListTree aria-hidden className="size-3.5" />
-                Line
-              </span>
-              {openable.length > 0 && (
-                <button
-                  type="button"
-                  onClick={() => setOpen(allOpen ? new Set() : new Set(openable))}
-                  className="h-6 shrink-0 rounded-small px-1.5 text-(--color-text-clickable) outline-none hover:bg-(--color-neutral-lightest) focus-visible:outline-2 focus-visible:outline-(--color-focus-primary)"
-                >
-                  {allOpen ? "Collapse all" : "Expand all"}
-                </button>
-              )}
-            </span>
+            <RowsHead icon={<ListTree aria-hidden className="size-3.5" />} label="Line" onExpand={openable.length > 0 ? () => setOpen(allOpen ? new Set() : new Set(openable)) : undefined} allOpen={allOpen} />
           </th>
           {columns.map((c) => (
             <th key={c.key} scope="col" title={c.title} className={cn(grid, colW, c.total && groupEnd, "px-3 text-right font-normal text-(--color-text-primary)", c.total && "font-medium")}>

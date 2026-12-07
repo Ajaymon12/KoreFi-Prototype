@@ -1,0 +1,15 @@
+import { handler } from "@/lib/moncafe/server/http";
+import { fromKoreFi, type ScheduleAction } from "@/lib/moncafe/server/invites";
+import { scheduleView } from "@/lib/moncafe/server/weeks";
+
+export const dynamic = "force-dynamic";
+
+/** A week's schedule (?week=its Monday; the newest without), with who has confirmed, can't work or is covering. */
+export const GET = handler(async (req) => Response.json(await scheduleView(new URL(req.url).searchParams.get("week"))));
+
+/** Invites staff, marks someone as can't work, or asks someone to take a shift. Sends Telegram messages. */
+export const POST = handler(async (req) => {
+  const a = (await req.json().catch(() => null)) as ScheduleAction | null;
+  if (!a?.week || !(a.do === "invite" || ((a.do === "out" || (a.do === "take" && a.name)) && a.shift))) return Response.json({ error: "That isn't something the schedule can do." }, { status: 400 });
+  return Response.json({ text: await fromKoreFi(a) });
+});

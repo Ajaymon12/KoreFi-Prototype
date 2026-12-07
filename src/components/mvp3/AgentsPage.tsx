@@ -17,12 +17,17 @@ import { Button } from "@/components/ui/Button";
 import { DropdownMenu } from "@astryxdesign/core/DropdownMenu";
 import { MONCAFE_SKILL_FLOWS } from "@/components/moncafe/AgentFlow";
 import { mc, useMc } from "@/lib/moncafe/client";
-import { toSteps, triggerLabel, type FlowView } from "@/lib/moncafe/pieces";
+import { TEMPLATES, fromSteps, toSteps, triggerLabel, type FlowView } from "@/lib/moncafe/pieces";
 
 /** Mon' Cafe's agents are real flows (components/moncafe): its cards follow the flows in Supabase. */
 const isFlowCard = (accountId: string, id: string) => accountId === "moncafe" && (MONCAFE_SKILL_FLOWS.has(id) || id.startsWith("flow:"));
 const flowKind = (f: FlowView): Kind => (f.state?.published ? (f.enabled ? "live" : "idle") : "draft");
 const flowMeta = (f: FlowView) => `Telegram · ${triggerLabel(f.state?.published ?? f.definition)}`;
+/** Before the agent's flow exists: its template's schedule. */
+const templateMeta = (skillId: string) => {
+  const t = TEMPLATES.find((x) => x.skillId === skillId);
+  return t ? `Telegram · ${triggerLabel(fromSteps(t.steps))}` : "Telegram";
+};
 
 // MVP 3 / Agents, laid out as a grid of compact cards: each agent's face and name on top, two lines of what it
 // does, and its status with the last run (or team) underneath. The whole card opens the agent.
@@ -205,7 +210,7 @@ export function useAgentCards(): Card[] {
         if (isFlowCard(account.id, s.id)) {
           // Live from the start: opening it creates the flow published and on (api/moncafe/agents).
           const flow = flows?.find((x) => x.state?.skillId === s.id);
-          return { id: s.id, title: s.name, blurb: s.blurb.replace(/email/gi, "Telegram"), kind: flow ? flowKind(flow) : "live", agent: f.agent, team: f.label, hue: f.hue, meta: flow ? flowMeta(flow) : "Telegram · Every Thursday, 8:00 AM" };
+          return { id: s.id, title: s.name, blurb: s.blurb.replace(/email/gi, "Telegram"), kind: flow ? flowKind(flow) : "live", agent: f.agent, team: f.label, hue: f.hue, meta: flow ? flowMeta(flow) : templateMeta(s.id) };
         }
         return { id: s.id, title: w?.title ?? s.name, blurb: w?.overview ?? s.blurb, kind, agent: f.agent, team: f.label, hue: f.hue, meta };
       }),

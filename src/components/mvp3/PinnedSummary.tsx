@@ -22,6 +22,10 @@ function summary(d: Dashboard): { headline: string; sub: string } {
     const r = weeklyPnl();
     return { headline: r.title, sub: r.stats?.map((s) => `${s.label} ${s.value}`).slice(0, 2).join(" · ") ?? "" };
   }
+  if (d.workflow === "channel-pnl") {
+    const p = d.live?.data as { totals?: { profit: number; sales: number }; dayLabel?: string } | undefined;
+    return p?.totals ? { headline: `${usd(p.totals.profit)} profit`, sub: `${usd(p.totals.sales)} sales · ${p.dayLabel} · all stores` } : { headline: "Daily P&L", sub: "Builds every day at 8 AM" };
+  }
   if (d.report) return { headline: REPORTS[d.report].title, sub: REPORTS[d.report].sub };
   const k = dashData(d.config).kpis;
   return { headline: `${usd(k.won)} won back`, sub: `${usd(k.open)} still being disputed · ${scopeLabel(d.config)}` };

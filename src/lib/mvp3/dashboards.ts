@@ -50,7 +50,7 @@ export type Dashboard = {
   /** Built on Taco Pros sample data for a restaurant with no reports yet. Labelled, and can't be pinned or scheduled. */
   sample?: boolean;
   /** Kept by a real flow (Mon' Cafe, components/moncafe): its latest summary, shown on top, and where the flow is edited. */
-  live?: { note: string; at: string; href: string };
+  live?: { note: string; at: string; href: string; data?: unknown };
 };
 
 export const DEFAULT_CONFIG: DashConfig = { weeks: 13, apps: [], widgets: ["kpis", "trend", "apps", "outlets"], topN: 5, stores: [] };

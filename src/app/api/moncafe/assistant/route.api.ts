@@ -1,4 +1,6 @@
-import { handler } from "@/lib/moncafe/server/http";
+import { timingSafeEqual } from "node:crypto";
+import { fail } from "@/lib/moncafe/server/http";
+import { aiConfigured } from "@/lib/moncafe/server/ai";
 import { answer, hear, type Turn } from "@/lib/moncafe/server/assistant";
 
 export const dynamic = "force-dynamic";
@@ -8,8 +10,35 @@ export const dynamic = "force-dynamic";
  *  - JSON { text, history }: the phone already turned speech into text (Web Speech API).
  *  - multipart form { audio, history }: a recording, transcribed here by Gemini (browsers without speech recognition).
  * Returns { heard, answer }.
+ *
+ * Unlike the rest of /api/moncafe it can run on Vercel: it needs no Supabase, only the AI key, and it reads
+ * generated demo data. Off this machine it asks for MOBILE_PASSCODE (header x-korefi-passcode), so a public
+ * link can't spend the AI quota.
  */
-export const POST = handler(async (req: Request) => {
+export async function POST(req: Request) {
+  const blocked = guard(req);
+  if (blocked) return blocked;
+  try {
+    return await respond(req);
+  } catch (e) {
+    return fail(e);
+  }
+}
+
+const LOCAL = /^(localhost|127\.0\.0\.1|\[::1\])(:\d+)?$/;
+
+function guard(req: Request): Response | null {
+  if (!aiConfigured()) return Response.json({ error: "The assistant needs AI_API_KEY (and AI_BASE_URL, AI_MODEL) on the server." }, { status: 503 });
+  if (LOCAL.test(req.headers.get("host") ?? "")) return null;
+  const expected = process.env.MOBILE_PASSCODE ?? "";
+  if (!expected) return Response.json({ error: "The voice assistant isn't switched on for this site (MOBILE_PASSCODE isn't set)." }, { status: 403 });
+  const given = Buffer.from(req.headers.get("x-korefi-passcode") ?? "");
+  const want = Buffer.from(expected);
+  if (given.length !== want.length || !timingSafeEqual(given, want)) return Response.json({ error: "Enter the passcode to use KoreFi voice.", passcode: true }, { status: 401 });
+  return null;
+}
+
+async function respond(req: Request) {
   let heard = "";
   let history: Turn[] = [];
   if ((req.headers.get("content-type") ?? "").includes("multipart/form-data")) {
@@ -26,7 +55,7 @@ export const POST = handler(async (req: Request) => {
   }
   if (!heard) return Response.json({ heard: "", answer: "" });
   return Response.json({ heard, answer: await answer(heard, history) });
-});
+}
 
 function parseHistory(raw: unknown): Turn[] {
   let v = raw;

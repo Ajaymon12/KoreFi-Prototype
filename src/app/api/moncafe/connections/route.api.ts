@@ -1,21 +1,56 @@
 import { db } from "@/lib/moncafe/server/db";
 import { getMe, looksLikeToken } from "@/lib/moncafe/server/telegram";
+import { fetchSheetRows, sheetId, sheetLabel } from "@/lib/moncafe/server/sheets";
 import { handler, view } from "@/lib/moncafe/server/http";
+import { KNOWLEDGE_PIECE } from "@/lib/moncafe/server/knowledge";
+import { INVITES_PIECE, STAFF_PIECE } from "@/lib/moncafe/server/invites";
+import { DEMO_STAFF } from "@/lib/moncafe/demoStaff";
 import type { ConnectionRow } from "@/lib/moncafe/server/engine";
 
 export const dynamic = "force-dynamic";
 
 export const GET = handler(async () => {
-  const rows = await db.select<ConnectionRow>("mc_connections", { org: "eq.moncafe", order: "created_at.desc" });
+  const rows = await db.select<ConnectionRow>("mc_connections", { org: "eq.moncafe", piece: `not.in.(${KNOWLEDGE_PIECE},${INVITES_PIECE})`, order: "created_at.desc" });
   return Response.json(rows.map(view));
 });
 
-/** Connect a Telegram bot: check the token with Telegram (getMe) before saving it. */
+/**
+ * Connect a Telegram bot (token, checked with Telegram's getMe) or a public Google Sheet (link, checked by
+ * reading it) — whichever field the browser sent. Sheets can be many (one per agent); the same sheet twice updates it.
+ */
 export const POST = handler(async (req: Request) => {
-  const { token } = (await req.json().catch(() => ({}))) as { token?: string };
-  const t = token?.trim() ?? "";
+  const body = (await req.json().catch(() => ({}))) as { token?: string; sheetUrl?: string; name?: string; plays?: string };
+
+  if (body.sheetUrl !== undefined) {
+    const url = body.sheetUrl.trim();
+    if (!url) return Response.json({ error: "Paste the sheet's link." }, { status: 400 });
+    await fetchSheetRows(url); // throws a friendly error if it isn't a sheet, or isn't shared publicly
+    const name = body.name?.trim() || sheetLabel(url);
+    const existing = (await db.select<ConnectionRow>("mc_connections", { org: "eq.moncafe", piece: "eq.google-sheets" })).find((c) => sheetId(String(c.meta.sheetUrl)) === sheetId(url));
+    const row = existing
+      ? await db.update<ConnectionRow>("mc_connections", existing.id, { name, meta: { sheetUrl: url } })
+      : await db.insert<ConnectionRow>("mc_connections", { org: "moncafe", piece: "google-sheets", name, secret: "", meta: { sheetUrl: url } });
+    return Response.json(view(row));
+  }
+
+  const t = body.token?.trim() ?? "";
   if (!looksLikeToken(t)) return Response.json({ error: "That doesn't look like a bot token. It's the line @BotFather sends, like 123456789:AA…" }, { status: 400 });
   const bot = await getMe(t);
+
+  // A bot that plays a staff member. Kept apart from the KoreFi bot, so agents never send from it.
+  const mine = (await db.select<ConnectionRow>("mc_connections", { org: "eq.moncafe", piece: `in.(telegram-bot,${STAFF_PIECE})` })).filter((c) => c.meta.botId === bot.id);
+  if (body.plays !== undefined) {
+    const who = DEMO_STAFF.find((d) => d.id === body.plays);
+    if (!who) return Response.json({ error: "Unknown staff member." }, { status: 400 });
+    if (mine.some((c) => c.piece === "telegram-bot")) return Response.json({ error: `@${bot.username} is your KoreFi bot. ${who.name.split(" ")[0]} needs a bot of their own.` }, { status: 400 });
+    const other = mine.find((c) => c.meta.plays !== who.id);
+    if (other) return Response.json({ error: `@${bot.username} already plays ${DEMO_STAFF.find((d) => d.id === other.meta.plays)?.name ?? "someone else"}.` }, { status: 400 });
+    const row = { name: `@${bot.username}`, secret: t, meta: { botId: bot.id, username: bot.username, plays: who.id } };
+    const was = (await db.select<ConnectionRow>("mc_connections", { org: "eq.moncafe", piece: `eq.${STAFF_PIECE}` })).find((c) => c.meta.plays === who.id);
+    return Response.json(view(was ? await db.update<ConnectionRow>("mc_connections", was.id, row) : await db.insert<ConnectionRow>("mc_connections", { org: "moncafe", piece: STAFF_PIECE, ...row })));
+  }
+  if (mine.some((c) => c.piece === STAFF_PIECE)) return Response.json({ error: `@${bot.username} plays a staff member. Use another bot for KoreFi.` }, { status: 400 });
+
   const existing = (await db.select<ConnectionRow>("mc_connections", { org: "eq.moncafe", piece: "eq.telegram-bot" })).find((c) => c.meta.botId === bot.id);
   const meta = { botId: bot.id, username: bot.username, firstName: bot.first_name };
   const row = existing
