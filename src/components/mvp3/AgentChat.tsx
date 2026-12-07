@@ -22,6 +22,9 @@ import { ReportView } from "./reportViews";
 import { ActivityLog } from "./ActivityLog";
 import { PinnedSummary } from "./PinnedSummary";
 import { OutletCard, OutletPanel, SheetCard } from "./OutletDive";
+import { SCHEDULE_DASH } from "@/lib/moncafe/scheduleAsk";
+import { ScheduleButtons } from "@/components/moncafe/ScheduleButtons";
+import { ScheduleDashboard } from "@/components/moncafe/ScheduleDashboard";
 import { OrderAction } from "./OrderAction";
 import { OrderDraft } from "./OrderDraft";
 import { activityLog } from "@/lib/mvp3/activity";
@@ -262,7 +265,9 @@ export function Composer({ placeholder, onSend, intercept }: { placeholder?: str
 
 /** The quiet line under the composer, where ChatGPT puts its disclaimer. */
 export function ComposerNote() {
-  return <p className="pt-1.5 text-center text-body-sm text-(--color-text-tertiary)">Agents are read-only and never change your data.</p>;
+  const { active } = useAgents();
+  // The staff schedule can be changed from its chat, by pressing a button under a reply.
+  return <p className="pt-1.5 text-center text-body-sm text-(--color-text-tertiary)">{active?.dashboard === SCHEDULE_DASH ? "Nothing changes until you press a button." : "Agents are read-only and never change your data."}</p>;
 }
 
 // ───────── Messages ─────────
@@ -493,6 +498,7 @@ function Reply({ reply, at, last = true }: { reply: AgentReply; at?: string; las
         {reply.automation && (reply.report ? <AutomationCard a={reply.automation} title={REPORTS[reply.report].title} runs={a.name} kind="report" /> : <AutomationCard a={reply.automation} title={dash?.title ?? "Chargebacks"} />)}
         {dash && <DashboardCard d={dash} />}
         {reply.action && <OrderAction />}
+        {reply.scheduleButtons && <ScheduleButtons buttons={reply.scheduleButtons} />}
         {reply.outlet && (reply.sheet ? <SheetCard store={reply.outlet} autoOpen={last && reply.autoOpen} /> : <OutletCard store={reply.outlet} />)}
         {reply.canvasId && reply.card && <CanvasCard id={reply.canvasId as CanvasId} title={reply.card.title} sub={reply.card.sub} />}
         {reply.report && <ReportCard report={reply.report} outlets={reply.outlets} card={reply.card} />}
@@ -562,7 +568,7 @@ function Bubble({ m, last = true }: { m: Message; last?: boolean }) {
 /** `slot`: the right half of the chat page's header; the canvas's title bar goes there instead of its own row.
  *  Left out (full width) the canvas keeps its own bar; null while the slot mounts. */
 function Canvas({ id, slot, chatTitle }: { id: CanvasId; slot?: HTMLElement | null; chatTitle?: string }) {
-  const { setCanvas, canvasOutlets, expanded, setExpanded, dashboards, pinReport, sample } = useAgents();
+  const { setCanvas, canvasOutlets, canvasView, expanded, setExpanded, dashboards, pinReport, sample } = useAgents();
   const tools = (
     <>
       <button type="button" aria-label={expanded ? "Show chat" : "Full width"} title={expanded ? "Show chat" : "Full width"} onClick={() => setExpanded(!expanded)} className={iconBtn}>
@@ -583,7 +589,7 @@ function Canvas({ id, slot, chatTitle }: { id: CanvasId; slot?: HTMLElement | nu
     if (!d) return null;
     return (
       <aside aria-label={d.title} className={sheet} data-canvas-sheet>
-        <AgentDashboard d={d} actions={tools} padRight headerTo={slot} chatTitle={chatTitle} />
+        {d.id === "dash-schedule" ? <ScheduleDashboard d={d} actions={tools} view={canvasView} /> : <AgentDashboard d={d} actions={tools} padRight headerTo={slot} chatTitle={chatTitle} />}
       </aside>
     );
   }

@@ -398,12 +398,19 @@ function Lines({ title, sub }: { title: string; sub: string }) {
 
 const Chevron = () => <ChevronRight aria-hidden className="size-4 shrink-0 text-(--color-text-tertiary) transition-colors group-hover:text-(--color-text-secondary)" />;
 
+/** Mon' Cafe's Daily P&L: the latest run's profit and day. */
+function pnlSub(d: Dashboard) {
+  const p = d.live?.data as { totals?: { profit: number }; dayLabel?: string } | undefined;
+  return p?.totals ? `${usd(p.totals.profit)} profit · ${p.dayLabel} · All outlets` : "Builds every day at 8 AM";
+}
+
 /** What a pinned dashboard's row says under its title. The team-pinned sample dashboards lead with the sample week. */
 function dashSub(d: Dashboard) {
   if (d.pinnedBy === "team" && FX.masaFixture()) {
     const lead = d.workflow === "chargebacks" ? `${usd(FX.CBST.won)} won back` : d.workflow === "payouts" ? `${usd(FX.PAID)} paid` : d.report ? REPORTS[d.report].sub : null;
     if (lead) return `${lead} · Last week · All apps · All outlets`;
   }
+  if (d.workflow === "channel-pnl") return pnlSub(d);
   return d.report ? `${REPORTS[d.report].sub} · Pinned report` : `${usd(dashData(d.config).kpis.won)} won back · ${scopeLabel(d.config)}`;
 }
 

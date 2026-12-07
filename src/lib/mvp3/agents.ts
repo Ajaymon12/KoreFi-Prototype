@@ -1,3 +1,4 @@
+import type { ScheduleAction } from "@/lib/moncafe/server/invites";
 import { Coins, ShieldCheck, WandSparkles, type LucideIcon } from "lucide-react";
 import { LAST, WEEKS, totals, type Totals } from "@/components/finance/PnlStory";
 import { TYPICAL } from "@/lib/finance/costSettings";
@@ -121,6 +122,8 @@ export type AgentReply = {
   view?: string;
   /** An action card only the owner can answer (Masa's payout week: "ue-9qx4"). */
   action?: "ue-9qx4";
+  /** Changes to Mon' Cafe's staff schedule the owner can make from the reply (components/moncafe/ScheduleButtons). */
+  scheduleButtons?: { label: string; action: ScheduleAction }[];
   /** A small table in the reply (an uploaded file read back). */
   table?: { head: string[]; rows: string[][] };
   /** What the agent needs from the owner, ticked off as each arrives. */

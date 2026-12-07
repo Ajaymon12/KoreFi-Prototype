@@ -48,7 +48,7 @@ export function PiecePicker({ anchor, trigger, onPick, onClose }: { anchor: DOMR
   return (
     <div ref={ref} role="dialog" aria-label={trigger ? "Select a trigger" : "Add a step"} className="fixed z-[70] flex flex-col overflow-hidden rounded-large border border-(--color-border-default) bg-white shadow-[0_16px_48px_rgb(0_0_0/0.18)]" style={{ left, top, width: W, height: H }}>
       <div className="p-2">
-        <label className="flex h-9 items-center gap-2 rounded-medium border border-(--color-border-default) px-3 focus-within:border-[#6E41E2]">
+        <label className="flex h-9 items-center gap-2 rounded-medium border border-(--color-border-default) px-3 focus-within:border-(--color-primary)">
           <Search className="size-4 text-(--color-text-secondary)" aria-hidden />
           <input autoFocus value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search" aria-label="Search pieces" className="min-w-0 flex-1 bg-transparent text-body-md outline-none" />
         </label>
@@ -77,7 +77,7 @@ export function PiecePicker({ anchor, trigger, onPick, onClose }: { anchor: DOMR
           {current &&
             (trigger ? current.triggers : current.actions).map((o) => (
               <li key={o.name}>
-                <button type="button" onClick={() => onPick(current, o)} className="w-full rounded-medium px-3 py-2 text-left hover:bg-[rgba(110,65,226,0.08)]">
+                <button type="button" onClick={() => onPick(current, o)} className="w-full rounded-medium px-3 py-2 text-left hover:bg-(--color-brand-lightest)">
                   <span className="block text-body-md font-medium text-(--color-text-primary)">{o.title}</span>
                   <span className="line-clamp-2 block text-body-sm text-(--color-text-secondary)">{o.blurb}</span>
                 </button>

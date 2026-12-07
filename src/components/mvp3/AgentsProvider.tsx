@@ -11,7 +11,10 @@ import { setMasaFixture } from "@/lib/mvp3/masaFixture";
 import { OUT_OF_SCOPE, checklistIn, docsAfterUpload, docsAsk, docsReply, masaReply, missingFor, outOfScope } from "@/lib/mvp3/flows";
 import { findOutletLoose, findOutlets, outletsLabel } from "@/lib/mvp3/outletScope";
 import { LABOR_AGENT, filesIn, isLaborAsk, isLaborThread, laborAfterUpload, laborHowTo, laborAddSchedule, laborNeedsData, laborOutletWhy, laborScheduled, laborWhyNotSquare, looksLabor } from "@/lib/mvp3/labor";
-import { mc } from "@/lib/moncafe/client";
+import { mc, type CostsView } from "@/lib/moncafe/client";
+import type { Turn } from "@/lib/moncafe/server/assistant";
+import { isScheduleAsk, SCHEDULE_DASH, scheduleFilter } from "@/lib/moncafe/scheduleAsk";
+import { TYPICAL, saveCostSettings, useCostSettings } from "@/lib/finance/costSettings";
 import { setTimeShift } from "@/lib/mvp3/timeShift";
 import { triggerLabel } from "@/lib/moncafe/pieces";
 import { DEFAULT_CONFIG, customize, dashStores, shortStore, parseSchedule, scopeSentence, widgetTitle, type Automation, type CardRef, type Dashboard } from "@/lib/mvp3/dashboards";
@@ -54,6 +57,8 @@ type Ctx = {
   canvasOutlets: Store[] | null;
   /** What the open dashboard switched to after the last reply ("todo", "denied", "unmatched", "uber"), or null. */
   canvasView: string | null;
+  /** Opens the chat about Mon' Cafe's staff schedule, dashboard beside it. */
+  openScheduleChat: () => void;
   setCanvasView: (v: string | null) => void;
   expanded: boolean;
   setExpanded: (v: boolean) => void;
@@ -130,6 +135,9 @@ function seedFor(account: Account) {
   return account.id === "tacopros" ? [...historyThreads().map((t) => ({ ...t, hidden: true })), ...seeded] : seeded;
 }
 
+/** Cost settings as comparable text, whatever order their keys were saved in. */
+const canonCosts = (c: CostsView) => JSON.stringify({ food: { mode: c.food.mode, value: c.food.value }, staff: { mode: c.staff.mode, value: c.staff.value } });
+
 /** Taco Pros (Account.home) opens with two dashboards already pinned (Daily P&L is not live, so it isn't pinned), each built in one of its seeded chats. */
 function seedDashboards(account: Account): Dashboard[] {
   if (!account.home) return [];
@@ -139,6 +147,10 @@ function seedDashboards(account: Account): Dashboard[] {
   return [
     { ...by, id: "dash-chargebacks", title: "Chargebacks", workflow: "chargebacks", agent: "operations", config: DEFAULT_CONFIG, pinned: false, updated: "Thu 8:00 AM", thread: "cb", automation: { schedule: thu, email: true, dashboard: true } },
     { ...by, id: "report-payouts", title: REPORTS.payouts.title, workflow: "payouts", agent: "finance", config: DEFAULT_CONFIG, pinned: false, updated: "Thu 8:00 AM", thread: "payout", report: "payouts", automation: { schedule: thu, email: true, dashboard: true } },
+    // Mon' Cafe's Daily P&L flow keeps this one (pinned by its first run), drawn from the run's own figures.
+    ...(account.id === "moncafe" ? [{ id: "dash-pnl", title: "Daily P&L", workflow: "channel-pnl", agent: "finance" as const, config: DEFAULT_CONFIG, pinned: false, updated: "Daily 8:00 AM", automation: { schedule: "Daily, 8:00 AM", email: false, dashboard: true, telegram: true } }] : []),
+    // Its Schedule generation flow keeps this one, with staff replies (components/moncafe/ScheduleDashboard).
+    ...(account.id === "moncafe" ? [{ id: "dash-schedule", title: "Staff schedule", workflow: "schedule", agent: "operations" as const, config: DEFAULT_CONFIG, pinned: false, updated: "Thu 8:00 AM", automation: { schedule: thu, email: false, dashboard: true, telegram: true } }] : []),
   ];
 }
 
@@ -225,7 +237,7 @@ export function AgentsProvider({ children }: { children: React.ReactNode }) {
                 updated: at.toLocaleString("en-US", { weekday: "short", hour: "numeric", minute: "2-digit" }),
                 config: { ...d.config, weeks: dash.weeks || d.config.weeks },
                 automation: { schedule: triggerLabel(f.state.published ?? f.definition), email: false, dashboard: true, telegram: true },
-                live: { note: dash.note, at: dash.updatedAt, href: f.state.skillId ? `/agent?id=${f.state.skillId}` : `/agent?id=flow:${f.id}` },
+                live: { note: dash.note, at: dash.updatedAt, href: f.state.skillId ? `/agent?id=${f.state.skillId}` : `/agent?id=flow:${f.id}`, data: dash.data },
               };
             }),
           );
@@ -238,6 +250,37 @@ export function AgentsProvider({ children }: { children: React.ReactNode }) {
       window.removeEventListener("focus", pull);
     };
   }, [account.id, seededFor]);
+
+  // Mon' Cafe: the P&L page's all-stores food and staff costs are the Daily P&L agent's (api/moncafe/costs), which
+  // Telegram also sets ("food 32%"). Pulled on load and on focus; an edit on the page is pushed back.
+  const costs = useCostSettings();
+  const serverCosts = useRef<string | null>(null);
+  useEffect(() => {
+    if (account.id !== "moncafe") return;
+    let alive = true;
+    const pull = () =>
+      mc
+        .costs()
+        .then((c) => {
+          if (!alive) return;
+          serverCosts.current = canonCosts(c);
+          saveCostSettings("all", c);
+        })
+        .catch(() => {});
+    void pull();
+    window.addEventListener("focus", pull);
+    return () => {
+      alive = false;
+      window.removeEventListener("focus", pull);
+    };
+  }, [account.id]);
+  useEffect(() => {
+    if (account.id !== "moncafe" || serverCosts.current === null) return;
+    const local = costs.all ?? TYPICAL;
+    if (canonCosts(local) === serverCosts.current) return;
+    serverCosts.current = canonCosts(local);
+    mc.saveCosts(local).catch(() => {});
+  }, [account.id, costs]);
 
   const setCanvas = useCallback((r: CanvasId | null, outlets?: Store[]) => {
     setCanvasState(r);
@@ -265,15 +308,16 @@ export function AgentsProvider({ children }: { children: React.ReactNode }) {
   const patch = (tid: string, f: (m: Message[]) => Message[]) => setThreads((ts) => ts.map((t) => (t.id === tid ? { ...t, messages: f(t.messages) } : t)));
 
   /** Post the user's message and a pending reply, fill the work log a step at a time, then swap in the answer. */
-  const play = useCallback((tid: string | null, q: string, reply: AgentReply, extra?: Partial<Thread>, ref?: CardRef, files?: string[]) => {
+  /** `live`: the real reply, once it's ready (`scripted` gives the agent and the steps shown until then). It must not reject. */
+  const play = useCallback((tid: string | null, q: string, scripted: AgentReply, extra?: Partial<Thread>, ref?: CardRef, files?: string[], live?: Promise<AgentReply>) => {
     const pid = id();
     const ask: Message = { id: id(), role: "user", text: q, ...(ref && { ref }), ...(files?.length && { files }) };
-    const pending: Message = { id: pid, role: "agent", pending: true, agent: reply.agent, work: reply.work, done: 0 };
+    const pending: Message = { id: pid, role: "agent", pending: true, agent: scripted.agent, work: scripted.work, done: 0 };
     let target = tid;
     if (!target) {
       target = id();
       const label = q || files?.[0] || "New chat";
-      const t: Thread = { id: target, title: label.length > 42 ? label.slice(0, 40) + "…" : label, agent: reply.agent, at: "Now", unread: false, messages: [ask, pending], ...extra };
+      const t: Thread = { id: target, title: label.length > 42 ? label.slice(0, 40) + "…" : label, agent: scripted.agent, at: "Now", unread: false, messages: [ask, pending], ...extra };
       setThreads((ts) => [t, ...ts]);
       setActiveId(target);
       setCanvasState(null);
@@ -282,11 +326,12 @@ export function AgentsProvider({ children }: { children: React.ReactNode }) {
       setThreads((ts) => ts.map((t) => (t.id === t2 ? { ...t, ...extra, hidden: false, messages: [...t.messages, ask, pending] } : t)));
     }
     const done = target;
-    reply.work.forEach((_, i) => {
+    scripted.work.forEach((_, i) => {
       timers.current.push(window.setTimeout(() => patch(done, (m) => m.map((x) => (x.id === pid && "pending" in x ? { ...x, done: i + 1 } : x))), STEP_MS * (i + 1)));
     });
     timers.current.push(
-      window.setTimeout(() => {
+      window.setTimeout(async () => {
+        const reply = (await live) ?? scripted;
         patch(done, (m) => m.map((x) => (x.id === pid ? { id: pid, role: "agent", reply, at: now() } : x)));
         const moves = !!(reply.dashboard || reply.outlet || reply.report || reply.canvasId);
         if (moves) setCanvasView(reply.view ?? null);
@@ -301,7 +346,7 @@ export function AgentsProvider({ children }: { children: React.ReactNode }) {
           const next = reply.followOn;
           timers.current.push(window.setTimeout(() => patch(done, (m) => [...m, { id: id(), role: "agent", reply: next, at: next.at ?? now() }]), 2400));
         }
-      }, STEP_MS * (reply.work.length + 1)),
+      }, STEP_MS * (scripted.work.length + 1)),
     );
   }, []);
 
@@ -486,6 +531,33 @@ export function AgentsProvider({ children }: { children: React.ReactNode }) {
 
   // ── Chat ──
 
+  /** Mon' Cafe's staff schedule: answered from the real one (api/moncafe/schedule/ask). */
+  const askSchedule = useCallback(
+    (tid: string | null, q: string) => {
+      const said = (threads.find((t) => t.id === tid)?.messages ?? []).flatMap((m): Turn[] => (m.role === "user" ? [{ role: "user", text: m.text }] : "reply" in m ? [{ role: "assistant", text: [m.reply.title, ...m.reply.lines].join(" ") }] : []));
+      const base: AgentReply = { agent: "operations", style: "opening", title: "", lines: [], work: ["Read the staff schedule"] };
+      const live = mc.askSchedule(q, said.slice(-6), scheduleFilter(canvasView)).then(
+        (r): AgentReply => ({ ...base, title: r.text, scheduleButtons: r.buttons, ...((r.view || !tid) && { dashboard: SCHEDULE_DASH, view: r.view ? JSON.stringify(r.view) : undefined }) }),
+        (): AgentReply => ({ ...base, title: "I couldn't read the schedule just now. Please ask again in a minute." }),
+      );
+      play(tid, q, base, { dashboard: SCHEDULE_DASH }, undefined, undefined, live);
+    },
+    [threads, canvasView, play],
+  );
+
+  /** The chat about the staff schedule, with the dashboard beside it. */
+  const openScheduleChat = useCallback(() => {
+    const known = threads.find((t) => t.dashboard === SCHEDULE_DASH);
+    const tid = known?.id ?? id();
+    if (!known) {
+      const reply: AgentReply = { agent: "operations", style: "opening", title: "Ask me anything about the staff schedule, or tell me what to change.", lines: [], work: ["Opened the staff schedule"], followUps: ["Who needs cover?", "Show only Hyde Park and Oak Park", "Show me last month's first week"] };
+      setThreads((ts) => [{ id: tid, title: "Staff schedule", agent: "operations", at: "Now", unread: false, dashboard: SCHEDULE_DASH, messages: [{ id: id(), role: "agent", reply, at: now() }] }, ...ts]);
+    }
+    setActiveId(tid);
+    setCanvasView(null);
+    setCanvasState(`dash:${SCHEDULE_DASH}`);
+  }, [threads]);
+
   const send = useCallback(
     (text: string) => {
       const q = text.trim();
@@ -500,6 +572,8 @@ export function AgentsProvider({ children }: { children: React.ReactNode }) {
         play(activeId, q, noReportsYet(thread ? agentOf(thread.agent).id : answer(q).agent, account.name), undefined, ref);
         return;
       }
+
+      if (account.id === "moncafe" && !ref && (thread ? thread.dashboard === SCHEDULE_DASH : isScheduleAsk(q))) return askSchedule(activeId, q);
 
       // The leadership flows' scripted replies come first (lib/mvp3/flows): Masa's chargeback and payout weeks, an
       // agent asking for documents, and questions outside the connected data.
@@ -635,7 +709,7 @@ export function AgentsProvider({ children }: { children: React.ReactNode }) {
 
       play(activeId, q, answer(q), undefined, ref);
     },
-    [activeId, threads, dashboards, pointed, hiddenCards, play, setAutomation, getWorkflow, runAgent, pinReport, sample, account],
+    [activeId, threads, dashboards, pointed, hiddenCards, play, setAutomation, getWorkflow, runAgent, pinReport, sample, account, askSchedule],
   );
 
   const upload = useCallback(
@@ -676,8 +750,8 @@ export function AgentsProvider({ children }: { children: React.ReactNode }) {
   const active = threads.find((t) => t.id === activeId) ?? null;
   const busy = !!active?.messages.some((m) => "pending" in m);
   const value = useMemo<Ctx>(
-    () => ({ threads, active, open, newChat, send, upload, ask, busy, canvas, setCanvas, canvasOutlets, canvasView, setCanvasView, expanded, setExpanded, pointed, setPointed, hiddenCards, getWorkflow, saveWorkflow, created, newAgent, duplicateAgent, runAgent, openRun, dashboards, pinDashboard, openDashboard, pinReport, setAutomation, sheetsSent, markSheetSent, sample }),
-    [threads, active, open, newChat, send, upload, ask, busy, canvas, setCanvas, canvasOutlets, canvasView, expanded, pointed, hiddenCards, getWorkflow, saveWorkflow, created, newAgent, duplicateAgent, runAgent, openRun, dashboards, pinDashboard, openDashboard, pinReport, setAutomation, sheetsSent, markSheetSent, sample],
+    () => ({ threads, active, open, newChat, send, upload, ask, busy, canvas, setCanvas, canvasOutlets, canvasView, setCanvasView, expanded, setExpanded, pointed, setPointed, hiddenCards, getWorkflow, saveWorkflow, created, newAgent, duplicateAgent, runAgent, openRun, dashboards, pinDashboard, openDashboard, openScheduleChat, pinReport, setAutomation, sheetsSent, markSheetSent, sample }),
+    [threads, active, open, newChat, send, upload, ask, busy, canvas, setCanvas, canvasOutlets, canvasView, expanded, pointed, hiddenCards, getWorkflow, saveWorkflow, created, newAgent, duplicateAgent, runAgent, openRun, dashboards, pinDashboard, openDashboard, openScheduleChat, pinReport, setAutomation, sheetsSent, markSheetSent, sample],
   );
   return <AgentsContext.Provider value={value}>{children}</AgentsContext.Provider>;
 }

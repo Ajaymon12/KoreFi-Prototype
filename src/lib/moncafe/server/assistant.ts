@@ -3,6 +3,7 @@
 
 import { ask, transcribe } from "./ai";
 import { chargebackReport, salesReport } from "./data";
+import { withKnowledge } from "./knowledge";
 
 export type Turn = { role: "user" | "assistant"; text: string };
 
@@ -29,7 +30,7 @@ export async function answer(question: string, history: Turn[] = [], now = new D
     (earlier ? `Conversation so far:\n${earlier}\n\n` : "") +
     `Question: ${question}\n\nMon' Cafe's sales, day by day, since the 1st of last month:\n${JSON.stringify(sales)}\n\n` +
     `Chargebacks since the 1st of last month, by week (the latest full week is last week):\n${JSON.stringify(chargebacks)}`;
-  const { text } = await ask({ prompt, instructions: INSTRUCTIONS });
+  const { text } = await ask({ prompt, instructions: await withKnowledge(INSTRUCTIONS) });
   // Belt and braces: the reply is read aloud, so strip anything a model might still format.
   return text.replace(/[*#_`]/g, "").replace(/\p{Extended_Pictographic}/gu, "").replace(/\s+\n/g, "\n").trim();
 }

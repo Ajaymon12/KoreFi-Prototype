@@ -1,0 +1,126 @@
+// Questions and requests about the staff schedule, in KoreFi's chat. The AI answers, or says what change is wanted.
+// It never makes one: a change comes back as buttons, worked out from the schedule's own rules, for the owner to press.
+// Server only.
+
+import { ROLES, timeText } from "../knowledge";
+import { ask } from "./ai";
+import type { ShiftRef } from "./cover";
+import type { Turn } from "./assistant";
+import { whoCanTake, type ScheduleAction } from "./invites";
+import { withKnowledge } from "./knowledge";
+import { localDay } from "./phrases";
+import { dayText, shiftText } from "./schedule";
+import { scheduleView, type ScheduleView, type WeekView } from "./weeks";
+
+/** What the dashboard beside the chat shows. No outlets: all of them. */
+export type ScheduleFilter = { week?: string; outlets?: string[] };
+export type ScheduleAnswer = { text: string; view?: ScheduleFilter; buttons?: { label: string; action: ScheduleAction }[] };
+
+const INSTRUCTIONS =
+  "You answer a restaurant owner's questions about their staff schedule, in KoreFi's chat. Use only the schedule given. Reply with one JSON object and nothing else:\n" +
+  '{"answer": string, "look"?: "YYYY-MM-DD", "view"?: {"week"?: "YYYY-MM-DD", "outlets"?: string[]}, "change"?: {"do": "cover" | "out" | "invite", "person"?: string, "date"?: "YYYY-MM-DD", "to"?: string}}\n' +
+  "answer: 1 to 3 short plain sentences, the direct answer first. No markdown, no emoji. Write dates like Mon, Dec 7. If the schedule can't answer it, say so and say what you can answer.\n" +
+  "look: you're given one week in full, and can open any other listed week. If the question is about another listed week, reply with only {\"look\": its Monday} and you'll be asked again with that week. Never say you don't have a listed week.\n" +
+  "view: only when they want to see or filter the dashboard. outlets: the full names to show, or [] for all. To leave outlets out, list the others. week: a listed week's Monday.\n" +
+  "change: when they ask for a change, or who could take someone's shift. cover: someone else should take a person's shift (to: who, if they said). Use it for every \"who can cover…\" question too: KoreFi then works out who is free and shows the names. out: a person can't work. invite: send staff their shifts. person: the full name from the schedule. You can't make changes yourself, so never say one is done.\n" +
+  "Don't rank or judge anyone by sick days.";
+
+const describe = (s: WeekView["shifts"][number]) =>
+  `${s.person ?? "NOBODY"} (${[ROLES[s.role], s.why?.toLowerCase(), s.covered && "covered", !s.why && s.status === "out" && "can't work", s.asked && `asked ${s.asked}`, s.status === "waiting" && "hasn't replied", s.status === "confirmed" && "confirmed", s.coverFor && `covers ${s.coverFor}`].filter(Boolean).join(", ")})`;
+
+function weekText(w: WeekView): string {
+  const lines = w.outlets.flatMap((o) => {
+    const mine = w.shifts.filter((s) => s.outlet === o.name);
+    return [
+      `${o.name} (manager ${o.manager}): ${o.hours} hours, $${o.cost} labor, ${o.laborPct}% of sales`,
+      ...[...new Set(mine.map((s) => s.date))].sort().map((date) => {
+        const on = mine.filter((s) => s.date === date);
+        return `  ${dayText(date)}: ${[...new Set(on.map((s) => s.start))].map((t) => `${timeText(t)}–${timeText(on.find((s) => s.start === t)!.end)} ${on.filter((s) => s.start === t).map(describe).join(", ")}`).join("; ")}`;
+      }),
+    ];
+  });
+  return `Week of ${w.weekLabel} (${w.weekStart}), ${w.past ? "already worked" : "the agent's schedule"}, labor target ${w.target}:\n${lines.join("\n")}${w.busy?.length ? `\nBusy and quiet days:\n${w.busy.map((b) => b.text).join("\n")}` : ""}`;
+}
+
+type Said = { answer?: string; look?: string; view?: ScheduleFilter; change?: { do?: string; person?: string; date?: string; to?: string } };
+/** The model's JSON, with or without a code fence. Plain text is taken as the answer. */
+export function parseSaid(text: string): Said {
+  try {
+    const v: unknown = JSON.parse(text.slice(text.indexOf("{"), text.lastIndexOf("}") + 1));
+    if (v && typeof v === "object") return v as Said;
+  } catch {}
+  return { answer: text };
+}
+
+const first = (n: string) => n.split(" ")[0];
+
+/** A wanted change as buttons, or why it can't be done. */
+export async function offer(c: NonNullable<Said["change"]>, v: ScheduleView): Promise<ScheduleAnswer> {
+  const w = v.week!;
+  if (w.past) return { text: "That week is over, so it can't be changed." };
+  if (c.do === "invite") return v.toInvite.length ? { text: `This sends ${v.toInvite.map(first).join(", ")} their shifts for ${w.weekLabel} in the staff group.`, buttons: [{ label: "Send invites", action: { do: "invite", week: w.weekStart } }] } : { text: "Everyone on Telegram has already been invited." };
+  const who = c.person?.toLowerCase() ?? "";
+  const theirs = w.shifts.filter((s) => s.person && who && (s.person.toLowerCase() === who || first(s.person).toLowerCase() === who) && !s.covered);
+  const on = c.date ? theirs.filter((s) => s.date === c.date) : theirs;
+  if (!theirs.length) return { text: c.person ? `${c.person} has no shifts in the week of ${w.weekLabel}.` : "Whose shift do you want to change?" };
+  if (!on.length) return { text: `${theirs[0].person} isn't working on ${dayText(c.date!)}. They work ${theirs.map((s) => dayText(s.date)).join("; ")}.` };
+  if (new Set(on.map((s) => s.person)).size > 1) return { text: `Which ${first(on[0].person!)}? ${[...new Set(on.map((s) => `${s.person} at ${s.outlet}`))].join(", or ")}.` };
+  if (on.length > 1) return { text: `Which day? ${first(on[0].person!)} works ${on.map((s) => dayText(s.date)).join("; ")}.` };
+  const s = on[0];
+  const shift: ShiftRef = { date: s.date, outlet: s.outlet, part: s.part, role: s.role, person: s.person };
+  const about = `${s.person}, ${ROLES[s.role].toLowerCase()} at ${s.outlet}, ${shiftText(s)}.`;
+  if (c.do === "out" && s.status !== "out") return { text: `${about} Mark them as can't work? Their manager is told, and can choose who covers.`, buttons: [{ label: `${first(s.person!)} can't work`, action: { do: "out", week: w.weekStart, shift } }] };
+  if (s.asked) return { text: `${s.asked} has already been asked to take this shift and hasn't replied yet.` };
+  const can = await whoCanTake(w.weekStart, shift);
+  if (!can.length) return { text: `${about} Nobody else can take this shift within the rules.` };
+  const to = c.to?.toLowerCase();
+  const named = to ? can.filter((x) => x.name.toLowerCase() === to || first(x.name).toLowerCase() === to) : [];
+  const show = named.length ? named : can.slice(0, 3);
+  return {
+    text: `${about} ${to && !named.length ? `${c.to} can't take it within the rules. These people can:` : named.length ? "Go ahead?" : "Who should take it?"}`,
+    buttons: show.map((x) => ({ label: x.ask ? `Ask ${x.name}` : `Give it to ${x.name}`, action: { do: "take", week: w.weekStart, shift, name: x.name } })),
+  };
+}
+
+/** The listed week a message names by date ("the week of Nov 16"). The AI can't be relied on to open it. */
+export function weekNamed(question: string, weeks: { start: string }[]): string | undefined {
+  const m = question.match(/\b(jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*\.? (\d{1,2})\b/i);
+  if (!m) return undefined;
+  const day = `${m[1]} ${Number(m[2])}`.toLowerCase();
+  const dayOf = (start: string, i: number) => new Date(Date.parse(`${start}T00:00:00Z`) + i * 86_400_000).toLocaleDateString("en-US", { timeZone: "UTC", month: "short", day: "numeric" }).toLowerCase();
+  return weeks.find((w) => Array.from({ length: 7 }, (_, i) => dayOf(w.start, i)).includes(day))?.start;
+}
+
+export async function askSchedule(question: string, history: Turn[], seen: ScheduleFilter = {}, now = new Date()): Promise<ScheduleAnswer> {
+  let v = await scheduleView(seen.week, now);
+  if (!v.week) return { text: "There's no schedule yet. Run the Schedule generation agent to build one." };
+  const instructions = await withKnowledge(INSTRUCTIONS);
+  const before = v.week.weekStart;
+  const named = weekNamed(question, v.weeks);
+  if (named && named !== before) {
+    const other = await scheduleView(named, now);
+    if (other.week) v = other;
+  }
+  const said = async () => {
+    const input = {
+      instructions,
+      prompt: `Today is ${now.toDateString()} (${localDay(now)}).\nWeeks you can look at: ${v.weeks.map((w) => `${w.label} (${w.start})`).join(", ")}\n\n${weekText(v.week!)}\n\n${history.length ? `Conversation so far:\n${history.slice(-6).map((t) => `${t.role === "user" ? "Owner" : "KoreFi"}: ${t.text}`).join("\n")}\n\n` : ""}Owner: ${question}`,
+    };
+    // The AI service is sometimes busy for a moment.
+    const { text } = await ask(input).catch(async () => {
+      await new Promise((r) => setTimeout(r, 1500));
+      return ask(input);
+    });
+    return parseSaid(text);
+  };
+  let r = await said();
+  if (r.look && r.look !== v.week!.weekStart && v.weeks.some((w) => w.start === r.look)) {
+    v = await scheduleView(r.look, now);
+    r = await said();
+  }
+  const moved = v.week!.weekStart !== before;
+  if (r.change?.do) return { ...(await offer(r.change, v)), ...(moved && { view: { week: v.week!.weekStart, outlets: seen.outlets } }) };
+  const outlets = Array.isArray(r.view?.outlets) ? r.view.outlets.filter((n) => v.week!.outlets.some((o) => o.name === n)) : undefined;
+  const week = v.weeks.some((w) => w.start === r.view?.week) ? r.view!.week : v.week!.weekStart;
+  return { text: r.answer?.trim() || "I couldn't work that out. Try asking another way.", view: r.view || week !== before ? { week, outlets: outlets ?? seen.outlets } : undefined };
+}

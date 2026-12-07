@@ -1,15 +1,22 @@
 import { db } from "@/lib/moncafe/server/db";
 import { handler, type Params } from "@/lib/moncafe/server/http";
 import { sendMessage } from "@/lib/moncafe/server/telegram";
+import { fetchSheetRows } from "@/lib/moncafe/server/sheets";
 import type { ConnectionRow } from "@/lib/moncafe/server/engine";
 
 export const dynamic = "force-dynamic";
 
-/** Sends a real test message to the chosen (or default) chat. */
+/** Telegram: sends a real test message. Google Sheets: reads a few rows back, to confirm the sheet is still public. */
 export const POST = handler(async (req: Request, { params }: Params<"id">) => {
   const { id } = await params;
   const c = await db.one<ConnectionRow>("mc_connections", id);
   if (!c) return Response.json({ error: "Connection not found." }, { status: 404 });
+
+  if (c.piece === "google-sheets") {
+    const rows = await fetchSheetRows(c.meta.sheetUrl as string);
+    return Response.json({ ok: true, rows: rows.slice(0, 5), count: rows.length });
+  }
+
   const { chatId } = (await req.json().catch(() => ({}))) as { chatId?: string };
   const chat = chatId || (c.meta.defaultChatId as string | undefined);
   if (!chat) return Response.json({ error: "Pick a chat first." }, { status: 400 });

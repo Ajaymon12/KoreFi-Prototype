@@ -46,3 +46,6 @@ motion/**/.tesseract-work/checks/
 
 # static export for GitHub Pages
 /.next-pages/
+
+# generated spreadsheets (rebuilt by scripts/moncafe-sheets.ts)
+/exports/

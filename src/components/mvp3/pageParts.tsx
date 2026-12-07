@@ -13,6 +13,7 @@ import { APP_KEYS, before, net, totalOf, type AppFig, type HomeApp, type OutletF
 //  - figures as a row of tiles in one bordered card, split by hairlines;
 //  - sections: a 14px title row inset 12px, then a bordered white card (tables flush to its edges);
 //  - 40px between sections.
+// Which part to use for what on an agent's dashboard: docs/agent-dashboard-guidelines.md
 
 export const inset = "outline-none focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-(--color-focus-primary)";
 export const card = "rounded-large border border-(--color-border-default) bg-(--color-background-secondary)";

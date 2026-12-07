@@ -6,11 +6,13 @@ import { AgentDashboard, PinToggle, ScheduleControl } from "./AgentDashboard";
 import { ReportView } from "./reportViews";
 import { AgentChatButton } from "./AgentChatButton";
 import { PointLayer } from "./PointLayer";
+import { DailyPnlDashboard } from "@/components/moncafe/DailyPnlDashboard";
+import { ScheduleDashboard } from "@/components/moncafe/ScheduleDashboard";
 
 // A pinned dashboard, full page. "Customise in chat" goes back to the chat it was built in.
 export function DashboardPage() {
   const id = useSearchParams().get("id");
-  const { dashboards, open, setCanvas, runAgent, getWorkflow, pinReport, setPointed } = useAgents();
+  const { dashboards, open, setCanvas, runAgent, getWorkflow, pinReport, setPointed, openScheduleChat } = useAgents();
   const router = useRouter();
   const d = dashboards.find((x) => x.id === id);
   if (!d)
@@ -24,6 +26,23 @@ export function DashboardPage() {
           .
         </p>
       </div>
+    );
+  // Mon' Cafe's Daily P&L flow: the latest run's own figures.
+  if (d.id === "dash-pnl") return <DailyPnlDashboard d={d} />;
+  if (d.id === "dash-schedule")
+    return (
+      <ScheduleDashboard
+        d={d}
+        actions={
+          <AgentChatButton
+            agent={d.agent}
+            onClick={() => {
+              openScheduleChat();
+              router.push("/");
+            }}
+          />
+        }
+      />
     );
   // A pinned report (P&L Summary…): the real report full page, with its schedule, Unpin and the chat it came from on top.
   if (d.report) {

@@ -1,17 +1,19 @@
 "use client";
-// The step settings panel, after Activepieces': the step's logo and name (pencil to rename), piece version,
+// The step settings panel: the step's logo and name (pencil to rename),
 // previous / next step and close; then the trigger/action and its fields; "Error handling" for actions; and
 // "Test Step" pinned at the bottom with the output underneath. Focusing a field opens the Data Selector beside
 // the panel, which inserts earlier steps' data as {{step_N['key']}}.
-// Viewing a run, the panel shows that step's input and output instead.
+// Viewing a run, the panel shows what the step worked from and what it came back with, in plain English
+// (Readable.tsx), with the raw data one click away.
 import { useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
-import { ChevronLeft, ChevronRight, CircleAlert, Database, Minus, Pencil, Play, Search, ShieldCheck, X } from "lucide-react";
+import { Check, ChevronLeft, ChevronRight, CircleAlert, Database, Minus, Pencil, Play, Search, ShieldCheck, X } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { fieldClass } from "@/components/ui/TextField";
-import { PIECES, defaultsFor, missing, opOf, pieceOf, type ConnectionView, type Prop, type Step, type StepRun } from "@/lib/moncafe/pieces";
+import { PIECES, defaultsFor, missing, opOf, type ConnectionView, type Prop, type Step, type StepRun } from "@/lib/moncafe/pieces";
 import { ago } from "../parts";
-import { AP, JsonView, PieceLogo, Toggle } from "./ui";
+import { AP, PieceLogo, Toggle } from "./ui";
+import { Readable, plainBlurb, plainRefs } from "./Readable";
 
 type Props = {
   steps: Step[];
@@ -32,7 +34,6 @@ export function StepPanel({ steps, index, conns, samples, onChange, onNav, onClo
   const step = steps[index];
   const isTrigger = index === 0;
   const op = opOf(step.piece, step.op, isTrigger);
-  const piece = pieceOf(step.piece);
   const [renaming, setRenaming] = useState(false);
   const [active, setActive] = useState<string | null>(null);
   const fields = useRef<Record<string, HTMLTextAreaElement | HTMLInputElement | null>>({});
@@ -40,7 +41,7 @@ export function StepPanel({ steps, index, conns, samples, onChange, onNav, onClo
   const gaps = missing(step, isTrigger);
   const set = (key: string, v: unknown) => onChange({ ...step, input: { ...step.input, [key]: v } });
 
-  // ⌘/Ctrl + G tests the step, as in Activepieces.
+  // ⌘/Ctrl + G tries the step.
   useEffect(() => {
     const k = (e: KeyboardEvent) => {
       if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "g" && !result) {
@@ -66,11 +67,11 @@ export function StepPanel({ steps, index, conns, samples, onChange, onNav, onClo
   };
 
   return (
-    <aside aria-label="Step settings" className="relative flex h-full w-[420px] shrink-0 flex-col border-l border-(--color-border-default) bg-white">
+    <aside aria-label="Step settings" className="relative flex h-full w-[420px] shrink-0 flex-col border-l border-(--color-border-default) bg-(--color-background-secondary)">
       <header className="flex h-[60px] shrink-0 items-center gap-2 border-b border-(--color-border-default) px-4">
         <PieceLogo piece={step.piece} size={32} />
         {renaming && !result ? (
-          <input autoFocus defaultValue={step.displayName} onBlur={(e) => (onChange({ ...step, displayName: e.target.value.trim() || step.displayName }), setRenaming(false))} onKeyDown={(e) => e.key === "Enter" && (e.target as HTMLInputElement).blur()} aria-label="Step name" className="min-w-0 flex-1 rounded-small border border-[#6E41E2] px-1.5 py-0.5 text-[16px] outline-none" />
+          <input autoFocus defaultValue={step.displayName} onBlur={(e) => (onChange({ ...step, displayName: e.target.value.trim() || step.displayName }), setRenaming(false))} onKeyDown={(e) => e.key === "Enter" && (e.target as HTMLInputElement).blur()} aria-label="Step name" className="min-w-0 flex-1 rounded-small border border-(--color-primary) px-1.5 py-0.5 text-[16px] outline-none" />
         ) : (
           <span className="min-w-0 truncate text-[16px] font-medium text-(--color-text-primary)">
             {index + 1}. {step.displayName}
@@ -81,8 +82,7 @@ export function StepPanel({ steps, index, conns, samples, onChange, onNav, onClo
             <Pencil className="size-3.5" />
           </button>
         )}
-        <span className="shrink-0 text-body-sm text-(--color-text-tertiary)">{piece?.version}</span>
-        <span className="ml-auto flex shrink-0">
+                <span className="ml-auto flex shrink-0">
           <button type="button" aria-label="Previous step" disabled={index === 0} onClick={() => onNav(index - 1)} className="grid size-7 place-items-center rounded-medium text-(--color-text-secondary) hover:bg-(--color-neutral-lightest) disabled:opacity-30">
             <ChevronLeft className="size-4" />
           </button>
@@ -96,13 +96,13 @@ export function StepPanel({ steps, index, conns, samples, onChange, onNav, onClo
       </header>
 
       {result ? (
-        <RunResult result={result} />
+        <RunResult result={result} steps={steps} props={op?.props} />
       ) : (
         <>
           <div className="min-h-0 flex-1 space-y-5 overflow-y-auto p-4">
-            {op && <p className="rounded-large border border-(--color-border-default) p-3 text-body-md text-(--color-text-secondary)">{op.blurb}</p>}
+            {op && <p className="rounded-large bg-(--color-neutral-lightest) px-3 py-2.5 text-body-md leading-6 text-(--color-text-secondary)">{plainBlurb(op.blurb)}</p>}
 
-            <Labelled label={isTrigger ? "Trigger" : "Action"} required>
+            <Labelled label={isTrigger ? "Starts when" : "What it does"} required>
               <select
                 className={fieldClass}
                 value={`${step.piece}/${step.op}`}
@@ -120,35 +120,35 @@ export function StepPanel({ steps, index, conns, samples, onChange, onNav, onClo
             </Labelled>
 
             {op?.props.map((p) => (
-              <Field key={p.key} prop={p} value={step.input[p.key]} conns={conns} invalid={gaps.includes(p.label)} onChange={(v) => set(p.key, v)} onFocus={() => setActive(p.key)} bind={(el) => (fields.current[p.key] = el)} replyRef={steps[0].piece === "telegram-bot" && !isTrigger ? "{{trigger['message']['chat']['id']}}" : null} />
+              <Field key={p.key} prop={p} piece={step.piece} value={step.input[p.key]} conns={conns} invalid={gaps.includes(p.label)} onChange={(v) => set(p.key, v)} onFocus={() => setActive(p.key)} bind={(el) => (fields.current[p.key] = el)} replyRef={steps[0].piece === "telegram-bot" && !isTrigger ? "{{trigger['message']['chat']['id']}}" : null} steps={steps} />
             ))}
 
             {!isTrigger && (
               <section className="space-y-3 border-t border-(--color-border-default) pt-4">
                 <h3 className="flex items-center gap-1.5 text-body-md font-medium text-(--color-text-secondary)">
-                  <ShieldCheck className="size-4" aria-hidden /> Error handling
+                  <ShieldCheck className="size-4" aria-hidden /> If this step fails
                 </h3>
-                <Switchy label="Continue on Failure" note="Keeps the flow going when this step fails. Later steps see { error } as its output." on={!!step.continueOnFailure} onChange={(v) => onChange({ ...step, continueOnFailure: v })} />
-                <Switchy label="Retry on Failure" note="Retries up to 4 times before failing the step." on={!!step.retry} onChange={(v) => onChange({ ...step, retry: v })} />
+                <Switchy label="Keep going" note="The rest of the steps still run, and they can see what went wrong." on={!!step.continueOnFailure} onChange={(v) => onChange({ ...step, continueOnFailure: v })} />
+                <Switchy label="Try again first" note="Tries up to 4 more times before giving up." on={!!step.retry} onChange={(v) => onChange({ ...step, retry: v })} />
               </section>
             )}
 
             {tested && (
               <section className="space-y-2 border-t border-(--color-border-default) pt-4">
                 <h3 className="flex items-center justify-between text-body-md font-medium text-(--color-text-primary)">
-                  {tested.error ? <span className="text-(--color-text-danger)">Test failed</span> : "Output"}
-                  <span className="text-body-sm font-normal text-(--color-text-secondary)">Tested {ago(tested.at)}</span>
+                  {tested.error ? <span className="text-(--color-text-danger)">Test failed</span> : "What it came back with"}
+                  <span className="text-body-sm font-normal text-(--color-text-secondary)">Tried {ago(tested.at)}</span>
                 </h3>
-                {tested.error ? <p className="rounded-medium bg-(--color-danger-lightest) p-3 text-body-sm text-(--color-text-danger)">{tested.error}</p> : <div className="max-h-80 overflow-auto rounded-medium border border-(--color-border-default) bg-(--color-neutral-lightest) p-3 font-mono text-[12px] leading-5"><JsonView value={tested.output} /></div>}
+                {tested.error ? <p className="rounded-medium bg-(--color-danger-lightest) p-3 text-body-sm text-(--color-text-danger)">{tested.error}</p> : <Readable value={tested.output} steps={steps} />}
               </section>
             )}
           </div>
 
           <footer className="shrink-0 border-t border-(--color-border-default) p-3">
-            <button type="button" onClick={() => void onTest()} disabled={testing} className="flex h-9 w-full items-center justify-center gap-2 rounded-medium text-body-md font-medium transition-colors disabled:opacity-60" style={{ background: AP.primarySoft, color: AP.primary }}>
+            <button type="button" onClick={() => void onTest()} disabled={testing} className="flex h-9 w-full items-center justify-center gap-2 rounded-medium border border-(--color-border-default) bg-(--color-background-secondary) text-body-md font-medium text-(--color-text-primary) shadow-[0_1px_2px_rgb(0_0_0/0.04)] transition-colors hover:bg-(--color-neutral-lightest) disabled:opacity-60">
               <Play className={cn("size-4", testing && "animate-pulse")} aria-hidden />
-              {testing ? "Testing…" : isTrigger ? "Test Trigger" : "Test Step"}
-              <span className="text-body-sm opacity-70">⌘ + G</span>
+              {testing ? "Trying…" : "Try this step"}
+              <span className="text-body-sm text-(--color-text-tertiary)">⌘ G</span>
             </button>
           </footer>
 
@@ -167,7 +167,7 @@ function Labelled({ label, required, invalid, hint, children }: { label: string;
         {required && <span className="text-(--color-text-danger)"> *</span>}
       </span>
       {children}
-      {hint && <span className="text-body-sm text-(--color-text-secondary)">{hint}</span>}
+      {hint && <span className="text-body-sm text-(--color-text-secondary)">{typeof hint === "string" ? plainRefs(hint, []) : hint}</span>}
     </label>
   );
 }
@@ -184,15 +184,31 @@ function Switchy({ label, note, on, onChange }: { label: string; note: string; o
   );
 }
 
-function Field({ prop, value, conns, invalid, onChange, onFocus, bind, replyRef }: { prop: Prop; value: unknown; conns: ConnectionView[]; invalid: boolean; onChange: (v: unknown) => void; onFocus: () => void; bind: (el: HTMLTextAreaElement | HTMLInputElement | null) => void; replyRef: string | null }) {
+function Field({ prop, piece, value, conns, invalid, onChange, onFocus, bind, replyRef, steps }: { prop: Prop; piece: string; value: unknown; conns: ConnectionView[]; invalid: boolean; onChange: (v: unknown) => void; onFocus: () => void; bind: (el: HTMLTextAreaElement | HTMLInputElement | null) => void; replyRef: string | null; steps: Step[] }) {
   const v = value == null ? "" : String(value);
   const cls = cn(fieldClass, invalid && "border-(--color-danger-default)");
   if (prop.type === "connection") {
-    const bots = conns.filter((c) => c.piece === "telegram-bot");
+    const bots = conns.filter((c) => c.piece === piece);
+    const sheets = piece === "google-sheets";
     return (
-      <Labelled label={prop.label} required={prop.required} hint={!bots.length ? <Link href="/integrations?app=telegram" className="text-(--color-text-danger) underline">No bot connected. Connect Telegram</Link> : undefined}>
+      <Labelled
+        label={prop.label}
+        required={prop.required}
+        invalid={invalid}
+        hint={
+          !bots.length ? (
+            <Link href={sheets ? "/integrations?app=google-sheets" : "/integrations?app=telegram"} className="text-(--color-text-danger) underline">
+              {sheets ? "No sheet connected. Connect Google Sheets" : "No bot connected. Connect Telegram"}
+            </Link>
+          ) : sheets && v && !bots.some((b) => b.id === v) ? (
+            <span className="text-(--color-text-danger)">This sheet was disconnected. Pick another.</span>
+          ) : sheets ? (
+            prop.hint
+          ) : undefined
+        }
+      >
         <select className={cls} value={v} onChange={(e) => onChange(e.target.value)} disabled={!bots.length}>
-          {bots.length ? <option value="">{bots[0].name} (default)</option> : <option value="">No connection</option>}
+          {!bots.length ? <option value="">No connection</option> : sheets ? <option value="">Choose a sheet…</option> : <option value="">{bots[0].name} (default)</option>}
           {bots.map((b) => (
             <option key={b.id} value={b.id}>
               {b.name}
@@ -228,8 +244,9 @@ function Field({ prop, value, conns, invalid, onChange, onFocus, bind, replyRef 
       ) : (
         <input ref={bind} className={cn(cls, prop.type === "chat" && "font-mono text-[12.5px]")} value={v} onFocus={onFocus} onChange={(e) => onChange(e.target.value)} placeholder={prop.type === "chat" && def?.defaultChatTitle ? `Default chat: ${def.defaultChatTitle}` : undefined} />
       )}
+      {v.includes("{{") && v.replace(/\{\{[^}]*\}\}/g, "").trim().length < 2 && <span className="text-body-sm text-(--color-text-primary)">Uses {plainRefs(v, steps)}</span>}
       {prop.type === "chat" && replyRef && (
-        <button type="button" onClick={() => onChange(replyRef)} className="self-start rounded-circle border border-(--color-border-default) px-2 py-0.5 text-body-sm hover:border-[#6E41E2]">
+        <button type="button" onClick={() => onChange(replyRef)} className="self-start rounded-circle border border-(--color-border-default) px-2 py-0.5 text-body-sm hover:border-(--color-primary)">
           Reply in the trigger&apos;s chat
         </button>
       )}
@@ -248,7 +265,7 @@ function DataSelector({ steps, samples, onInsert, onClose, onGoTo }: { steps: St
     <div className={cn("absolute right-[calc(100%+12px)] bottom-3 z-30 flex w-[440px] flex-col overflow-hidden rounded-large border border-(--color-border-default) bg-white shadow-[0_16px_48px_rgb(0_0_0/0.16)]", min ? "h-[52px]" : "h-[480px]")} onMouseDown={(e) => e.preventDefault()}>
       <header className="flex h-[52px] shrink-0 items-center gap-2 border-b border-(--color-border-default) px-4">
         <Database className="size-4 text-(--color-text-secondary)" aria-hidden />
-        <span className="flex-1 text-[16px] font-medium text-(--color-text-primary)">Data Selector</span>
+        <span className="flex-1 text-[16px] font-medium text-(--color-text-primary)">Use data from earlier steps</span>
         <button type="button" aria-label={min ? "Expand" : "Minimise"} onClick={() => setMin((m) => !m)} className="grid size-7 place-items-center rounded-medium text-(--color-text-secondary) hover:bg-(--color-neutral-lightest)">
           <Minus className="size-4" />
         </button>
@@ -276,16 +293,16 @@ function DataSelector({ steps, samples, onInsert, onClose, onGoTo }: { steps: St
                       <span className="flex-1 truncate">
                         {i + 1}. {s.displayName}
                       </span>
-                      <button type="button" onClick={(e) => (e.preventDefault(), onInsert(token([ref])))} className="rounded-small px-1.5 text-body-sm hover:bg-[rgba(110,65,226,0.08)]" style={{ color: AP.primary }}>
-                        Insert all
+                      <button type="button" onClick={(e) => (e.preventDefault(), onInsert(token([ref])))} className="rounded-small px-1.5 text-body-sm hover:bg-(--color-brand-lightest)" style={{ color: AP.primary }}>
+                        Use all
                       </button>
                     </summary>
                     <div className="border-t border-(--color-border-default) px-2 py-1.5">
                       {sample === undefined ? (
                         <p className="flex items-center justify-between gap-2 px-1 py-1.5 text-body-sm text-(--color-text-secondary)">
-                          No sample data yet. Test this step to load it.
+                          Nothing to pick yet. Try that step first.
                           <button type="button" onClick={() => onGoTo(i)} className="shrink-0" style={{ color: AP.primary }}>
-                            Go to step ↗
+                            Open step
                           </button>
                         </p>
                       ) : (
@@ -296,7 +313,7 @@ function DataSelector({ steps, samples, onInsert, onClose, onGoTo }: { steps: St
                 );
               })
             ) : (
-              <p className="px-1 py-6 text-center text-body-md text-(--color-text-secondary)">The trigger is the first step, so there is no earlier data.</p>
+              <p className="px-1 py-6 text-center text-body-md text-(--color-text-secondary)">This is the first step, so there&apos;s nothing earlier to use.</p>
             )}
           </div>
         </>
@@ -316,11 +333,11 @@ function Tree({ value, path, q, onInsert }: { value: unknown; path: (string | nu
         if (q && leaf && !`${k} ${String(v)}`.toLowerCase().includes(q)) return null;
         return (
           <li key={String(k)}>
-            <button type="button" onClick={() => onInsert(token(p))} className="group flex w-full items-center gap-2 rounded-small px-1.5 py-1 text-left text-body-sm hover:bg-[rgba(110,65,226,0.08)]">
+            <button type="button" onClick={() => onInsert(token(p))} className="group flex w-full items-center gap-2 rounded-small px-1.5 py-1 text-left text-body-sm hover:bg-(--color-brand-lightest)">
               <span className="shrink-0 font-medium text-(--color-text-primary)">{String(k)}</span>
               <span className="min-w-0 flex-1 truncate text-(--color-text-secondary)">{leaf ? String(v) : Array.isArray(v) ? `${v.length} items` : ""}</span>
               <span className="hidden shrink-0 group-hover:inline" style={{ color: AP.primary }}>
-                Insert
+                Use
               </span>
             </button>
             {!leaf && <Tree value={v} path={p} q={q} onInsert={onInsert} />}
@@ -331,32 +348,40 @@ function Tree({ value, path, q, onInsert }: { value: unknown; path: (string | nu
   );
 }
 
-function RunResult({ result }: { result: StepRun }) {
+function RunResult({ result, steps, props }: { result: StepRun; steps: Step[]; props?: Prop[] }) {
+  const ok = result.status === "succeeded";
+  const failed = result.status === "failed";
+  const took = result.ms < 1000 ? `${result.ms} ms` : `${(result.ms / 1000).toFixed(1)} s`;
   return (
-    <div className="min-h-0 flex-1 space-y-4 overflow-y-auto p-4">
-      <p className={cn("flex items-center gap-2 rounded-large p-3 text-body-md", result.status === "succeeded" ? "bg-(--color-success-lightest) text-(--color-text-success)" : result.status === "failed" ? "bg-(--color-danger-lightest) text-(--color-text-danger)" : "bg-(--color-neutral-lightest) text-(--color-text-secondary)")}>
-        {result.status === "failed" && <CircleAlert className="size-4" />}
-        {result.status === "succeeded" ? "Succeeded" : result.status === "failed" ? "Failed" : "Skipped"}
-        {result.status !== "skipped" && ` · ${result.ms} ms`}
-        {result.attempts && result.attempts > 1 ? ` · ${result.attempts} attempts` : ""}
-      </p>
-      {result.error && <p className="rounded-medium bg-(--color-danger-lightest) p-3 text-body-sm text-(--color-text-danger)">{result.error}</p>}
-      {result.input !== undefined && (
-        <section>
-          <h3 className="mb-1.5 text-body-md font-medium text-(--color-text-primary)">Input</h3>
-          <div className="max-h-72 overflow-auto rounded-medium border border-(--color-border-default) bg-(--color-neutral-lightest) p-3 font-mono text-[12px] leading-5">
-            <JsonView value={result.input} />
-          </div>
-        </section>
-      )}
-      {result.output !== undefined && (
-        <section>
-          <h3 className="mb-1.5 text-body-md font-medium text-(--color-text-primary)">Output</h3>
-          <div className="max-h-96 overflow-auto rounded-medium border border-(--color-border-default) bg-(--color-neutral-lightest) p-3 font-mono text-[12px] leading-5">
-            <JsonView value={result.output} />
-          </div>
-        </section>
-      )}
+    <div className="min-h-0 flex-1 overflow-y-auto">
+      <div className="flex items-center gap-2.5 border-b border-(--color-border-default) px-4 py-3">
+        <span aria-hidden className={cn("grid size-6 shrink-0 place-items-center rounded-circle", ok ? "bg-(--color-success-lightest) text-(--color-text-success)" : failed ? "bg-(--color-danger-lightest) text-(--color-text-danger)" : "bg-(--color-neutral-lightest) text-(--color-text-secondary)")}>
+          {ok ? <Check className="size-3.5" /> : failed ? <CircleAlert className="size-3.5" /> : <Minus className="size-3.5" />}
+        </span>
+        <span className="flex-1 text-body-md font-medium text-(--color-text-primary)">{ok ? "Ran fine" : failed ? "Didn't work" : "Skipped this run"}</span>
+        {result.status !== "skipped" && (
+          <span className="text-body-sm text-(--color-text-secondary)">
+            Took {took}
+            {result.attempts && result.attempts > 1 ? ` · ${result.attempts} tries` : ""}
+          </span>
+        )}
+      </div>
+      <div className="space-y-6 p-4">
+        {result.error && <p className="rounded-medium bg-(--color-danger-lightest) p-3 text-body-md leading-6 text-(--color-text-danger)">{result.error}</p>}
+        {result.input !== undefined && (
+          <section>
+            <h3 className="mb-1 text-body-sm font-medium tracking-wide text-(--color-text-tertiary) uppercase">What it worked from</h3>
+            <Readable value={result.input} steps={steps} props={props} />
+          </section>
+        )}
+        {result.output !== undefined && (
+          <section>
+            <h3 className="mb-1 text-body-sm font-medium tracking-wide text-(--color-text-tertiary) uppercase">What it came back with</h3>
+            <Readable value={result.output} steps={steps} />
+          </section>
+        )}
+        {result.status === "skipped" && <p className="text-body-md text-(--color-text-secondary)">An earlier step stopped the run, so this one didn&apos;t go.</p>}
+      </div>
     </div>
   );
 }

@@ -136,8 +136,8 @@ export function OnboardingProvider({ children }: { children: React.ReactNode }) 
     // Taco Pros and Masa Kitchen (Account.home) land on Home, on switching and on refresh, unless a ?chat= link is
     // opening one of Taco Pros' chats.
     // ?dash= (the demo inbox's email button) opens a pinned dashboard instead.
-    // Mon' Cafe keeps its place on Automations and Integrations, so a refresh mid-setup (Telegram) stays put.
-    else if (account.home && path !== "/home" && path !== "/pnl" && !(account.id === "moncafe" && /^\/(agents?|integrations|automations|dashboard)/.test(path)) && !/[?&](chat|dash)=/.test(window.location.search)) router.push("/home");
+    // Mon' Cafe keeps its place on Automations, Integrations and Settings, so a refresh mid-setup (Telegram) stays put.
+    else if (account.home && path !== "/home" && path !== "/pnl" && !(account.id === "moncafe" && /^\/(agents?|integrations|automations|dashboard|settings)/.test(path)) && !/[?&](chat|dash)=/.test(window.location.search)) router.push("/home");
     // Only when the account changes, not on every navigation.
   }, [account.id]); // eslint-disable-line react-hooks/exhaustive-deps
 

@@ -2,6 +2,7 @@
 import { Suspense, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { createPortal } from "react-dom";
 import { ArrowRight, CalendarClock, Send, Sparkles, Check, ChevronDown, Download, FileSpreadsheet, FileText, FlaskConical, Mail, MessageSquarePlus, Pin, PinOff } from "lucide-react";
+import { SCHEDULE_DASH } from "@/lib/moncafe/scheduleAsk";
 import { cn } from "@/lib/utils";
 import { user } from "@/lib/mockData";
 import { StatusBadge } from "@/components/dashboard/primitives";
@@ -662,7 +663,7 @@ export function DashboardCard({ d }: { d: Dashboard }) {
           {d.pinned && <Pin className="size-3 text-(--color-text-secondary)" aria-label="Pinned" />}
         </span>
         <span className="block truncate text-body-sm text-(--color-text-secondary) @max-[560px]/chat:whitespace-normal">
-          {fx(d) ? `${FX.WEEK} · ${FX.FX_OUTLETS.length} outlets · all apps` : <>{d.sample ? "Sample · " : ""}Dashboard · {d.config.widgets.length} {d.config.widgets.length === 1 ? "block" : "blocks"} · {scopeLabel(d.config)}</>}
+          {d.id === SCHEDULE_DASH ? "Shifts, replies and cover" : fx(d) ? `${FX.WEEK} · ${FX.FX_OUTLETS.length} outlets · all apps` : <>{d.sample ? "Sample · " : ""}Dashboard · {d.config.widgets.length} {d.config.widgets.length === 1 ? "block" : "blocks"} · {scopeLabel(d.config)}</>}
         </span>
       </span>
       {/* Open: it points across at the sheet it opened. */}

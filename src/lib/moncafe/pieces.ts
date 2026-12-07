@@ -10,13 +10,14 @@ export type Category = "ai" | "apps" | "utility";
 export type Piece = { name: string; title: string; blurb: string; version: string; category: Category; triggers: Op[]; actions: Op[] };
 
 const conn: Prop = { key: "auth", label: "Connection", type: "connection", required: true, hint: "Telegram bot to use. Connect one in Integrations → Telegram." };
+const sheetConn: Prop = { key: "auth", label: "Sheet", type: "connection", required: true, hint: "Which connected sheet this agent reads. Add sheets in Integrations → Google Sheets." };
 const DAYS = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"].map((d, i) => ({ value: String(i), label: d }));
 
 export const PIECES: Piece[] = [
   {
     name: "schedule",
     title: "Schedule",
-    blurb: "Trigger a flow on a fixed schedule.",
+    blurb: "Starts the agent at set times.",
     version: "v0.1.16",
     category: "utility",
     actions: [],
@@ -24,7 +25,7 @@ export const PIECES: Piece[] = [
       {
         name: "every_week",
         title: "Every Week",
-        blurb: "Triggers the flow once a week, on a set day and time (your Mac's time zone, while the dev server runs).",
+        blurb: "Starts the agent once a week, on the day and time you pick.",
         props: [
           { key: "day_of_the_week", label: "Day of the week", type: "select", required: true, default: "4", options: DAYS },
           { key: "hour", label: "Hour of the day (0–23)", type: "number", required: true, default: 8 },
@@ -34,7 +35,7 @@ export const PIECES: Piece[] = [
       {
         name: "every_day",
         title: "Every Day",
-        blurb: "Triggers the flow once a day at a set time.",
+        blurb: "Starts the agent once a day, at the time you pick.",
         props: [
           { key: "hour", label: "Hour of the day (0–23)", type: "number", required: true, default: 8 },
           { key: "minute", label: "Minute", type: "number", default: 0 },
@@ -43,7 +44,7 @@ export const PIECES: Piece[] = [
       {
         name: "every_x_minutes",
         title: "Every X Minutes",
-        blurb: "Triggers the flow every few minutes. Handy for testing.",
+        blurb: "Starts the agent every few minutes. Handy for testing.",
         props: [{ key: "minutes", label: "Frequency (minutes)", type: "number", required: true, default: 5 }],
       },
     ],
@@ -51,14 +52,14 @@ export const PIECES: Piece[] = [
   {
     name: "telegram-bot",
     title: "Telegram Bot",
-    blurb: "Send messages and react to messages with a Telegram bot.",
+    blurb: "Messages you on Telegram, and answers when you message it.",
     version: "v0.9.4",
     category: "apps",
     triggers: [
       {
         name: "new_message",
         title: "New Message",
-        blurb: "Triggers when someone messages the bot, by text or voice note. Output: {{trigger['message']['text']}} (or ['voice'] for a voice note), {{trigger['message']['chat']['id']}}.",
+        blurb: "Starts the agent when someone messages the bot, by text or voice note.",
         props: [conn],
       },
     ],
@@ -66,13 +67,13 @@ export const PIECES: Piece[] = [
       {
         name: "read_message",
         title: "Read Message (text or voice)",
-        blurb: "Turns the incoming message into text: typed text as it is, voice notes transcribed by Gemini. Output: {{step_N['text']}}, and {{step_N['heard']}} to quote a voice note back.",
+        blurb: "Turns the message into text. Typed messages stay as they are; voice notes are written out.",
         props: [conn, { key: "message", label: "Message", type: "text", required: true, default: "{{trigger['message']}}", hint: "The Telegram message to read, usually the trigger's." }],
       },
       {
         name: "send_text_message",
         title: "Send Text Message",
-        blurb: "Sends a text message from the bot.",
+        blurb: "Sends a message from your bot.",
         props: [
           conn,
           { key: "chat_id", label: "Chat Id", type: "chat", hint: "Blank sends to the connection's default chat. To reply, use {{trigger['message']['chat']['id']}}." },
@@ -87,14 +88,52 @@ export const PIECES: Piece[] = [
               { value: "plain", label: "Plain text" },
             ],
           },
+          { key: "invite_week", label: "“Invite staff” button", type: "text", hint: "Schedule only: the week to invite staff for, e.g. {{step_2['weekStart']}}. Blank leaves the button out." },
         ],
+      },
+    ],
+  },
+  {
+    name: "google-sheets",
+    title: "Google Sheets",
+    blurb: "Reads rows from a Google Sheet you've connected.",
+    version: "v0.1.0",
+    category: "apps",
+    triggers: [],
+    actions: [
+      {
+        name: "get_rows",
+        title: "Get Rows",
+        blurb: "Reads the sheet's rows, using its first row as the column names. It can keep just yesterday and the same day last week.",
+        props: [
+          sheetConn,
+          { key: "sheet_name", label: "Sheet (tab) name", type: "text", hint: "Blank reads the sheet's first tab." },
+          {
+            key: "days",
+            label: "Rows",
+            type: "select",
+            default: "all",
+            hint: "If the sheet doesn't have yesterday yet, its latest day is used instead.",
+            options: [
+              { value: "all", label: "All rows" },
+              { value: "yesterday_vs_last_week", label: "Yesterday and the same day last week" },
+            ],
+          },
+          { key: "date_column", label: "Date column", type: "text", default: "Date", hint: "The column with each row's date (2026-11-30 or 11/30/2026). Used by the Rows filter." },
+        ],
+      },
+      {
+        name: "get_staff_records",
+        title: "Read Past Shifts",
+        blurb: "Reads a sheet of past shifts and adds up how often each person covered a shift or didn't turn up. Sick days don't count.",
+        props: [sheetConn, { key: "sheet_name", label: "Sheet (tab) name", type: "text", hint: "Blank reads the sheet's first tab. It needs the columns Name and What happened." }],
       },
     ],
   },
   {
     name: "korefi",
     title: "KoreFi",
-    blurb: "Mon' Cafe's reports: sales, fees and chargebacks across its four outlets.",
+    blurb: "Mon' Cafe's reports: sales, fees and chargebacks across its ten outlets.",
     version: "v1.0.0",
     category: "apps",
     triggers: [],
@@ -121,15 +160,77 @@ export const PIECES: Piece[] = [
           },
         ],
       },
+      // A new dashboard: docs/agent-dashboard-guidelines.md
       {
         name: "update_dashboard",
         title: "Update Dashboard",
         blurb: "Pins a KoreFi dashboard in the sidebar and refreshes it, with this run's summary on top, so the owner can open KoreFi and see all the data.",
         props: [
-          { key: "dashboard", label: "Dashboard", type: "select", required: true, default: "chargebacks", options: [{ value: "chargebacks", label: "Chargebacks" }] },
+          {
+            key: "dashboard",
+            label: "Dashboard",
+            type: "select",
+            required: true,
+            default: "chargebacks",
+            options: [
+              { value: "chargebacks", label: "Chargebacks" },
+              { value: "pnl", label: "Daily P&L" },
+              { value: "schedule", label: "Staff schedule" },
+            ],
+          },
           { key: "pin", label: "Pin to the sidebar", type: "select", default: "yes", options: [{ value: "yes", label: "Yes" }, { value: "no", label: "No, just refresh it" }] },
           { key: "note", label: "Summary on top", type: "long_text", hint: "Usually the AI step's text, e.g. {{step_3['text']}}." },
+          { key: "data", label: "Figures", type: "text", hint: "Daily P&L and Staff schedule: the Build step's output, e.g. {{step_3}}." },
+          { key: "insights", label: "AI insights", type: "text", hint: "Staff schedule: the Find Insights step's items, e.g. {{step_4['items']}}. The dashboard works them out itself if blank." },
         ],
+      },
+      {
+        name: "build_pnl",
+        title: "Build P&L",
+        blurb: "Yesterday's P&L from the Toast and delivery sheets: sales minus promotions, card fees, commission and chargebacks, then your food and staff cost settings. By channel, store and item, against the same day last week.",
+        props: [
+          { key: "toast", label: "Toast sales rows", type: "text", required: true, default: "{{step_1['rows']}}", hint: "Rows from the Toast sheet: Date, Outlet, Channel, Item, Unit price, Gross sales, Discounts, Processing fees." },
+          { key: "delivery", label: "Delivery order rows", type: "text", required: true, default: "{{step_2['rows']}}", hint: "Rows from the delivery sheet: Date, App, Outlet, Items, Items subtotal, Promotion, Commission, Error charge." },
+          { key: "food_pct", label: "Food & drink (% of sales)", type: "number", default: 30, hint: "Ingredients, drinks and packaging. Typical: 28–35%. Also set from Telegram (“food 32%”) or the P&L page." },
+          {
+            key: "staff_mode",
+            label: "Staff cost",
+            type: "select",
+            default: "pct",
+            hint: "Wages, payroll tax and benefits. Taken off the total only, not per channel. Also set from Telegram (“staff 28%”) or the P&L page.",
+            options: [
+              { value: "pct", label: "A % of sales" },
+              { value: "month", label: "A fixed amount per store, per month" },
+            ],
+          },
+          { key: "staff_pct", label: "Staff (% of sales)", type: "number", default: 30, hint: "Used when Staff cost is a % of sales. Typical: 25–35%." },
+          { key: "staff_month", label: "Staff ($ per store, per month)", type: "number", hint: "Used when Staff cost is a fixed amount. Spread evenly over the month's days." },
+        ],
+      },
+      {
+        name: "build_schedule",
+        title: "Build Schedule",
+        blurb: "A week's shifts for every outlet, from the staff list and the hours, staff per shift and rules in Settings. Shifts nobody can take within the rules stay open.",
+        props: [
+          { key: "staff", label: "Staff list rows", type: "text", required: true, default: "{{step_1['rows']}}", hint: "Rows from the Staff sheet: Name, Outlet, Role, Days, From, To, Max hours." },
+          { key: "records", label: "Staff records", type: "text", default: "", hint: "From Read Past Shifts. Suggests the most reliable people first when someone can't work. Optional." },
+          {
+            key: "week",
+            label: "Week",
+            type: "select",
+            default: "next",
+            options: [
+              { value: "next", label: "Next week (Mon–Sun)" },
+              { value: "this", label: "This week (Mon–Sun)" },
+            ],
+          },
+        ],
+      },
+      {
+        name: "find_insights",
+        title: "Find Insights",
+        blurb: "What stands out in a new schedule, from past shifts: who could take an open shift, the days an outlet is often short, and who has almost no hours left. AI puts the most useful first.",
+        props: [{ key: "schedule", label: "Schedule", type: "text", required: true, default: "{{step_3}}", hint: "The Build Schedule step's output." }],
       },
       {
         name: "get_sales",
@@ -158,7 +259,7 @@ export const PIECES: Piece[] = [
   {
     name: "ai",
     title: "AI",
-    blurb: "Ask an AI model (Gemini or OpenCode) to write, summarise or answer.",
+    blurb: "Asks AI to write, summarise or answer.",
     version: "v0.2.0",
     category: "ai",
     triggers: [],
@@ -166,7 +267,7 @@ export const PIECES: Piece[] = [
       {
         name: "ask",
         title: "Ask AI",
-        blurb: "Sends a prompt to your AI and returns {{step_N['text']}}.",
+        blurb: "Asks AI using your instructions, and passes on what it writes.",
         props: [
           { key: "instructions", label: "Instructions", type: "long_text", hint: "Who the AI is and how to answer." },
           { key: "prompt", label: "Prompt", type: "long_text", required: true, hint: "Insert earlier steps' data from the Data Selector." },
@@ -178,7 +279,7 @@ export const PIECES: Piece[] = [
   {
     name: "http",
     title: "HTTP",
-    blurb: "Send an HTTP request to any URL.",
+    blurb: "Calls another app's web address.",
     version: "v0.5.2",
     category: "utility",
     triggers: [],
@@ -186,7 +287,7 @@ export const PIECES: Piece[] = [
       {
         name: "send_request",
         title: "Send HTTP Request",
-        blurb: "Calls any URL and returns { status, body }.",
+        blurb: "Calls a web address and passes on what comes back.",
         props: [
           { key: "method", label: "Method", type: "select", default: "GET", options: ["GET", "POST", "PUT", "PATCH", "DELETE"].map((m) => ({ value: m, label: m })) },
           { key: "url", label: "URL", type: "text", required: true },
@@ -244,11 +345,11 @@ export function defaultsFor(op: Op): Record<string, unknown> {
   return Object.fromEntries(op.props.filter((p) => p.default !== undefined).map((p) => [p.key, p.default]));
 }
 
-/** Required props left empty: the canvas marks the step "Incomplete" and Publish waits. A connection may be blank (uses the default). */
+/** Required props left empty: the canvas marks the step "Incomplete" and Publish waits. A Telegram connection may be blank (uses the default bot); a sheet must be picked, since each agent reads its own. */
 export function missing(s: Step, trigger = false): string[] {
   const op = opOf(s.piece, s.op, trigger);
   if (!op) return ["step"];
-  return op.props.filter((p) => p.required && p.type !== "connection" && (s.input[p.key] === undefined || s.input[p.key] === "")).map((p) => p.label);
+  return op.props.filter((p) => p.required && (p.type !== "connection" || (s.piece === "google-sheets" && !s.continueOnFailure)) && (s.input[p.key] === undefined || s.input[p.key] === "")).map((p) => p.label);
 }
 
 // ───────── Templates ─────────
@@ -287,6 +388,71 @@ export const TEMPLATES: Template[] = [
           chat_id: "",
           format: "html",
           text: "🧾 <b>Chargeback recovery</b>\n<i>Week of {{step_1['fmt']['name']}}</i>\n\n💸 Charged back: <b>{{step_1['fmt']['charged']}}</b> · {{step_1['fmt']['count']}} orders\n✅ Won back: <b>{{step_1['fmt']['wonBack']}}</b>\n⏳ In dispute: <b>{{step_1['fmt']['beingDisputed']}}</b>\n\n📍 Top outlet: {{step_1['fmt']['topOutlet']}}\n🍽 Top dish: {{step_1['fmt']['topItem']}}\n❓ Top reason: {{step_1['fmt']['topReason']}}\n\n📅 <b>{{step_2['fmt']['name']}}</b>\n💸 {{step_2['fmt']['charged']}} charged · ✅ {{step_2['fmt']['wonBack']}} won back\n📊 Usual week: {{step_2['fmt']['weeklyAverage']}}\n\n💡 <b>What stands out</b>\n{{step_3['text']}}\n\n👉 Full dashboard: KoreFi → Dashboards → Chargebacks",
+        },
+        retry: true,
+      },
+    ],
+  },
+  {
+    id: "daily-pnl",
+    skillId: "channel-pnl",
+    name: "Daily operational P&L",
+    blurb: "Every day at 8 AM: yesterday's Toast sales and delivery orders (Google Sheets) → P&L by channel, store and item → AI summary → Daily P&L dashboard + Telegram.",
+    steps: [
+      { name: "trigger", displayName: "Every day at 8 AM", piece: "schedule", op: "every_day", input: { hour: 8, minute: 0 } },
+      { name: "step_1", displayName: "Read yesterday's Toast sales", piece: "google-sheets", op: "get_rows", input: { auth: "", days: "yesterday_vs_last_week", date_column: "Date" } },
+      { name: "step_2", displayName: "Read yesterday's delivery orders", piece: "google-sheets", op: "get_rows", input: { auth: "", days: "yesterday_vs_last_week", date_column: "Date" } },
+      { name: "step_3", displayName: "Build the P&L", piece: "korefi", op: "build_pnl", input: { toast: "{{step_1['rows']}}", delivery: "{{step_2['rows']}}", food_pct: 30, staff_mode: "pct", staff_pct: 30 } },
+      {
+        name: "step_4",
+        displayName: "Write what stands out",
+        piece: "ai",
+        op: "ask",
+        input: {
+          instructions:
+            "You are KoreFi's Daily P&L agent for a restaurant owner. The Telegram message already lists the day's sales, what was kept after fees, food and staff, each channel, each store and the best and weakest items. Your job is only the 'What stands out' part: at most 2 short lines, each under 22 words and starting with one emoji (📈 up, 📉 down, ➖ steady, 📍 store, 🍽 item, 🛵 delivery app). Line 1: how the day compares with the same day last week and the main reason (a channel, store or fee line). Line 2: one thing worth knowing, e.g. a delivery app keeping much less per sale than in store, only if it's notable. After the emoji write a normal sentence starting with a capital letter. Plain text, no markdown, no greeting, no figures already listed, dollar amounts like $1,234 with no cents. Don't suggest actions; KoreFi only reports.",
+          prompt: "Mon' Cafe's P&L for {{step_3['dayLabel']}}, compared with {{step_3['compareLabel']}}:\n{{step_3}}",
+        },
+      },
+      { name: "step_5", displayName: "Update the Daily P&L dashboard", piece: "korefi", op: "update_dashboard", input: { dashboard: "pnl", pin: "yes", note: "{{step_4['text']}}", data: "{{step_3}}" } },
+      {
+        name: "step_6",
+        displayName: "Send to Telegram",
+        piece: "telegram-bot",
+        op: "send_text_message",
+        input: {
+          auth: "",
+          chat_id: "",
+          format: "html",
+          text: "📊 <b>Daily P&amp;L</b>\n<i>{{step_3['fmt']['day']}}</i>{{step_3['fmt']['dayNote']}}\n\n💰 Sales: <b>{{step_3['fmt']['sales']}}</b>\n🧾 After fees: <b>{{step_3['fmt']['net']}}</b> ({{step_3['fmt']['fees']}} in promos, fees and chargebacks)\n🍳 After food: <b>{{step_3['fmt']['kept']}}</b>\n👥 After staff: <b>{{step_3['fmt']['profit']}}</b> · {{step_3['fmt']['margin']}} of sales\n{{step_3['fmt']['vsLastWeek']}}\n\n🛵 <b>By channel</b> (kept after fees and food)\n{{step_3['fmt']['channels']}}\n\n📍 <b>By store</b>\n{{step_3['fmt']['outlets']}}\n\n🏆 <b>Best items</b>\n{{step_3['fmt']['topItems']}}\n🐢 <b>Keeps the least</b>\n{{step_3['fmt']['bottomItems']}}\n\n💡 <b>What stands out</b>\n{{step_4['text']}}\n\n<i>{{step_3['fmt']['costs']}}</i>\n👉 Full dashboard: KoreFi → Dashboards → Daily P&amp;L",
+        },
+        retry: true,
+      },
+    ],
+  },
+  {
+    id: "weekly-schedule",
+    skillId: "schedule",
+    name: "Schedule generation",
+    blurb: "Every Thursday: the staff list (Google Sheets) → next week's shifts for every outlet → AI insights → Staff schedule dashboard + Telegram, where the manager invites staff.",
+    steps: [
+      { name: "trigger", displayName: "Every Thursday at 8 AM", piece: "schedule", op: "every_week", input: { day_of_the_week: "4", hour: 8, minute: 0 } },
+      { name: "step_1", displayName: "Read the staff list", piece: "google-sheets", op: "get_rows", input: { auth: "", days: "all" } },
+      { name: "step_2", displayName: "Read past shifts", piece: "google-sheets", op: "get_staff_records", input: { auth: "" }, continueOnFailure: true },
+      { name: "step_3", displayName: "Build the schedule", piece: "korefi", op: "build_schedule", input: { staff: "{{step_1['rows']}}", records: "{{step_2['people']}}", week: "next" } },
+      { name: "step_4", displayName: "Find insights", piece: "korefi", op: "find_insights", input: { schedule: "{{step_3}}" } },
+      { name: "step_5", displayName: "Update the Staff schedule dashboard", piece: "korefi", op: "update_dashboard", input: { dashboard: "schedule", pin: "yes", note: "{{step_4['text']}}", data: "{{step_3}}", insights: "{{step_4['items']}}" } },
+      {
+        name: "step_6",
+        displayName: "Send to Telegram",
+        piece: "telegram-bot",
+        op: "send_text_message",
+        input: {
+          auth: "",
+          chat_id: "",
+          format: "html",
+          text: "🗓 <b>Staff schedule</b>\n<i>{{step_3['fmt']['week']}}</i>\n\n✅ {{step_3['fmt']['filled']}}\n👥 {{step_3['fmt']['staff']}}\n💰 Labor: {{step_3['fmt']['labor']}}\n{{step_3['fmt']['gaps']}}{{step_3['fmt']['busy']}}\n💡 <b>AI insights</b>\n{{step_4['text']}}\n\n👉 Full schedule: KoreFi → Dashboards → Staff schedule",
+          invite_week: "{{step_3['weekStart']}}",
         },
         retry: true,
       },
@@ -353,12 +519,12 @@ export type FlowState = {
   /** The KoreFi agent this flow is (e.g. "chargebacks"), shown on the Agents page. */
   skillId?: string;
   /** The dashboard the flow keeps pinned (korefi → Update Dashboard). */
-  dashboard?: { id: string; pinned: boolean; note: string; weeks: number; updatedAt: string };
+  dashboard?: { id: string; pinned: boolean; note: string; weeks: number; updatedAt: string; data?: unknown };
   /** Each step's output from the last test, for the Data Selector. */
   samples?: Record<string, unknown>;
   lastScheduledAt?: number;
 };
-export type ConnectionView = { id: string; piece: string; name: string; meta: { username?: string; defaultChatId?: string; defaultChatTitle?: string }; created_at: string };
+export type ConnectionView = { id: string; piece: string; name: string; meta: { username?: string; defaultChatId?: string; defaultChatTitle?: string; sheetUrl?: string; staffChatId?: string; staffChatTitle?: string; managerChats?: Record<string, { id: string; title: string }>; plays?: string }; created_at: string };
 export type FlowView = { id: string; name: string; enabled: boolean; definition: FlowDefinition; state: FlowState; updated_at: string; created_at: string };
 export type StepRun = { name: string; title: string; status: "succeeded" | "failed" | "skipped"; input?: unknown; output?: unknown; error?: string; ms: number; attempts?: number };
 export type RunView = { id: string; flow_id: string; status: "running" | "succeeded" | "failed"; trigger: string; steps: StepRun[]; error: string | null; started_at: string; finished_at: string | null };
