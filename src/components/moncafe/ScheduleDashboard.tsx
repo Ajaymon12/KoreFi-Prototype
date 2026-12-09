@@ -16,7 +16,7 @@ import { Note } from "@/components/mvp3/pageParts";
 import { PageHeader } from "@/components/shell/PageHeader";
 import { NO_FILTER, setPill } from "@/lib/finance/outletFilter";
 import { mc, SCHEDULE_CHANGED, useMc } from "@/lib/moncafe/client";
-import { ROLE_IDS, ROLES } from "@/lib/moncafe/knowledge";
+import { ROLE_IDS, ROLES, timeText } from "@/lib/moncafe/knowledge";
 import { MONCAFE_STORES } from "@/lib/moncafe/outlets";
 import { scheduleFilter } from "@/lib/moncafe/scheduleAsk";
 import type { SeenShift as Shift, WeekView } from "@/lib/moncafe/server/weeks";
@@ -156,6 +156,84 @@ function Cards({ w, outlets, shifts, hours, onCover, onView }: { w: WeekView; ou
               ))}
             </ul>
           </div>
+        )}
+      </div>
+    </CardTray>
+  );
+}
+
+// ───────────────────────── Today ─────────────────────────
+
+type Late = NonNullable<WeekView["lates"]>[number];
+
+/** What's happening with one late arrival, in a few words, and whether it needs the manager. */
+function lateStatus(l: Late, s: Shift | undefined): { text: string; tone: string; cover?: Shift } {
+  const firstName = (n: string) => n.split(" ")[0];
+  if (l.state === "here") return { text: `In, ${l.minutes} min late`, tone: "text-(--color-text-success)" };
+  if (l.state === "eta") return { text: `On the way, about ${l.eta} min`, tone: "text-(--color-text-secondary)" };
+  if (l.state === "asked") return { text: "Not in yet. Texted them", tone: "text-(--color-text-secondary)" };
+  if (l.state === "called") return { text: "No reply. Called them", tone: "text-(--color-text-secondary)" };
+  const what = l.noShow ? "No-show" : "Can't come";
+  if (s?.coverFor === l.person) return { text: `${what}. ${firstName(s.person!)} is covering`, tone: "text-(--color-text-success)" };
+  if (l.asked) return { text: `${what}. Asked ${firstName(l.asked)}`, tone: "text-(--color-text-secondary)" };
+  return { text: `${what}. Needs someone`, tone: "text-(--color-text-danger)", cover: s?.status === "out" ? s : undefined };
+}
+
+/**
+ * Today, as shifts start: how many people are in, and each late arrival as the agent deals with it (texted, called,
+ * on the way, in, a no-show and who covers). Only the exceptions are listed. Updates as the page reloads.
+ */
+function Today({ w, outlets, onCover }: { w: WeekView; outlets: Outlet[]; onCover: (s: Shift) => void }) {
+  const today = w.today;
+  const here = (o: string) => outlets.some((x) => x.name === o);
+  const shifts = w.shifts.filter((s) => s.date === today && here(s.outlet) && s.person);
+  if (!today || !shifts.length) return null;
+  const d = new Date();
+  const now = d.getHours() * 60 + d.getMinutes();
+  const lates = (w.lates ?? []).filter((l) => here(l.outlet));
+  const started = shifts.filter((s) => s.start <= now && s.status !== "out");
+  const notIn = lates.filter((l) => l.state === "asked" || l.state === "called" || l.state === "eta").length;
+  const out = lates.filter((l) => l.state === "out").length;
+  const next = shifts.filter((s) => s.start > now).sort((a, b) => a.start - b.start)[0];
+  const rows = [...lates].reverse();
+  const shown = rows.slice(0, 5);
+  return (
+    <CardTray label="Today: who's in">
+      <div className={cn(reportCard.card, "gap-3")}>
+        <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1">
+          <div className="space-y-1">
+            <p className={title}>Today</p>
+            <p className={sub}>
+              {started.length ? `${started.length - notIn} of ${started.length} in so far` : "No shifts have started yet"}
+              {notIn > 0 && ` · ${notIn} running late`}
+              {out > 0 && <span className="text-(--color-text-danger)">{` · ${out} not coming`}</span>}
+              {next && ` · next start ${timeText(next.start)}`}
+            </p>
+          </div>
+          <p className={sub}>Late arrivals are texted at 5 minutes and called at 15.</p>
+        </div>
+        {shown.length > 0 ? (
+          <ul className="divide-y divide-(--color-border-default)">
+            {shown.map((l) => {
+              const s = w.shifts.find((x) => x.date === l.date && x.outlet === l.outlet && x.start === l.start && (x.person === l.person || x.coverFor === l.person));
+              const st = lateStatus(l, s);
+              return (
+                <li key={`${l.person}|${l.start}`} className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 py-2 text-body-sm first:pt-0 last:pb-0">
+                  <div className="min-w-[150px] flex-1">
+                    <div className="font-medium text-(--color-text-primary)">{l.person}</div>
+                    <div className="text-(--color-text-secondary)">
+                      {l.outlet} · {timeText(l.start)} shift
+                    </div>
+                  </div>
+                  <span className={cn("shrink-0", st.tone)}>{st.text}</span>
+                  {st.cover && <Button size="sm" className="shrink-0" label="Find cover" onClick={() => onCover(st.cover!)} />}
+                </li>
+              );
+            })}
+            {rows.length > shown.length && <li className="pt-2 text-body-sm text-(--color-text-secondary)">{rows.length - shown.length} more</li>}
+          </ul>
+        ) : (
+          started.length > 0 && <p className="text-body-sm text-(--color-text-secondary)">Everyone whose shift has started is in.</p>
         )}
       </div>
     </CardTray>
@@ -510,6 +588,11 @@ function Schedule({ d, actions, view }: Props) {
               <div className="sticky left-0 px-4 py-3">
                 <Cards w={w} outlets={outlets} shifts={shifts} hours={picked ? null : data.hours} onCover={setShift} onView={viewOutlet} />
               </div>
+              {!w.past && (
+                <div className="sticky left-0 px-4 pb-3 empty:hidden">
+                  <Today w={w} outlets={outlets} onCover={setShift} />
+                </div>
+              )}
               <section ref={table} aria-label="People working each day, by outlet">
                 <ScheduleTable w={w} outlets={outlets} query={query} open={open} setOpen={setOpen} onShift={setShift} scrolled={scrolled} />
               </section>

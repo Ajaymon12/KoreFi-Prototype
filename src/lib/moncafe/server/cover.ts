@@ -1080,6 +1080,19 @@ export async function lateAnswer(store: Store, id: string, answer: string, name:
   return { notice: "Thanks, see you soon!", line: `🏃 On your way, about ${eta} min. Your manager knows.` };
 }
 
+/** One late arrival as the dashboard shows it. `minutes`: how late they were, once in. */
+export type LateSeen = { person: string; outlet: string; date: string; start: number; state: Late["state"]; eta?: number; minutes?: number; noShow: boolean; asked?: string };
+/** Today's late arrivals in `week`, newest last; a shift that was simulated twice shows once. */
+export function latesOn(store: Store, week: string, date: string): LateSeen[] {
+  const today = (store.lates ?? []).filter((l) => l.week === week && l.shift.date === date);
+  return today
+    .filter((l, i) => !today.slice(i + 1).some((x) => x.person === l.person && x.shift.start === l.shift.start))
+    .map((l) => {
+      const p = store.problems.filter((x) => x.who === l.person && sameShift(x.shift, l.shift)).at(-1);
+      return { person: l.person, outlet: l.shift.outlet, date: l.shift.date, start: l.shift.start, state: l.state, eta: l.state === "eta" ? l.eta : undefined, minutes: l.state === "here" ? l.eta : undefined, noShow: p?.why === "no-show", asked: p && (p.state === "asked" || p.state === "call") ? p.asked : undefined };
+    });
+}
+
 /** The tap in the staff group or on WhatsApp: only the person it's for counts. */
 export async function staffLate(store: Store, id: string, answer: string, invited: number, user: number, ctx: Ctx) {
   const name = memberName(store, invited);
