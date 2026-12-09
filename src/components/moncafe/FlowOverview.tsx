@@ -5,9 +5,9 @@
 //             beside the latest runs.
 //  Runs     — every run; opening one tells its story step by step (Readable.tsx), and "Show on canvas" opens
 //             it on the Workflow tab.
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
-import { ArrowRight, CalendarClock, Check, ChevronDown, CircleAlert, LayoutDashboard, Loader, MessageCircle, Minus, Pencil, Play, Plug, Send } from "lucide-react";
+import { ArrowRight, CalendarClock, Check, ChevronDown, CircleAlert, Clock, LayoutDashboard, Loader, MessageCircle, Minus, Pencil, Play, Plug, Send } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { Badge } from "@astryxdesign/core/Badge";
 import { Button } from "@astryxdesign/core/Button";
@@ -15,12 +15,14 @@ import { Switch } from "@astryxdesign/core/Switch";
 import { Toast } from "@/components/ui/Toast";
 import type { Workflow } from "@/lib/mvp3/workflows";
 import { AgentAvatar } from "@/components/mvp3/AgentAvatar";
-import { mc, useMc } from "@/lib/moncafe/client";
-import { TEMPLATES, opOf, pieceOf, toSteps, type FlowView, type RunView, type Step, type StepRun } from "@/lib/moncafe/pieces";
+import { mc, useMc, useTimezone } from "@/lib/moncafe/client";
+import { tzName } from "@/lib/moncafe/time";
+import { TEMPLATES, checkWords, onlyIf, opOf, pieceOf, toSteps, type FlowView, type RunView, type Step, type StepRun } from "@/lib/moncafe/pieces";
 import { levels } from "@/lib/moncafe/graph";
 import { SetupNotice, ago } from "./parts";
 import { AgentHeader } from "./AgentHeader";
 import { PieceLogo } from "./builder/ui";
+import { FileWaitNotice, fileWaitOf, useFileChat } from "./FileWaitNotice";
 import { Readable, plainBlurb } from "./builder/Readable";
 
 const card = "rounded-large border border-(--color-border-default) bg-(--color-background-secondary) shadow-[0_1px_2px_rgb(0_0_0/0.04)]";
@@ -48,6 +50,7 @@ function Overview({ initial, agentId, w, tab }: { initial: FlowView; agentId: st
   const [flow, setFlow] = useState(initial);
   const runs = useMc(() => mc.runs(flow.id), flow.id);
   const [running, setRunning] = useState(false);
+  const fileChat = useFileChat(agentId);
   const [open, setOpen] = useState<string | null>(null);
   const [toast, setToast] = useState<string | null>(null);
   const [now] = useState(() => Date.now());
@@ -62,6 +65,14 @@ function Overview({ initial, agentId, w, tab }: { initial: FlowView; agentId: st
   const about = w?.overview ?? (template ? plainBlurb(template.blurb) : "A Mon' Cafe agent.");
   const published = !!flow.state?.published;
   const list = runs.data ?? [];
+  // A run waiting on people: refresh every few seconds so it moves on as they answer.
+  const watching = list.some((r) => r.status === "paused" || r.status === "running");
+  const setRuns = runs.setData;
+  useEffect(() => {
+    if (!watching) return;
+    const t = setInterval(() => void mc.runs(flow.id).then(setRuns, () => {}), 3000);
+    return () => clearInterval(t);
+  }, [watching, flow.id, setRuns]);
 
   // Setup, in one line: when it runs, what it reads, where it sends.
   const pieces = new Set(steps.map((s) => s.piece));
@@ -81,6 +92,8 @@ function Overview({ initial, agentId, w, tab }: { initial: FlowView; agentId: st
     try {
       const r = await mc.runFlow(flow.id);
       runs.setData((l) => [r, ...(l ?? [])]);
+      // Paused for the owner's file: straight to the chat that asks for it.
+      if (fileChat(r)) return;
       setOpen(r.id);
       setToast(r.status === "succeeded" ? "Done. See how it went below" : "It didn't finish. See which step stopped below");
     } catch (e) {
@@ -120,6 +133,11 @@ function Overview({ initial, agentId, w, tab }: { initial: FlowView; agentId: st
         }
       />
     <div id="agent-panel" role="tabpanel" className="min-h-0 flex-1 overflow-y-auto bg-(--color-background-primary)">
+      {list[0] && fileWaitOf(list[0]) && (
+        <div className="mx-auto w-full max-w-[1100px] px-4 pt-6 sm:px-6">
+          <FileWaitNotice run={list[0]} kind={fileWaitOf(list[0])!} agentId={agentId} />
+        </div>
+      )}
       {tab === "runs" ? (
         <div className="mx-auto w-full max-w-[880px] space-y-3 px-4 py-6 sm:px-6">
           {runList(list.length)}
@@ -232,6 +250,8 @@ function Overview({ initial, agentId, w, tab }: { initial: FlowView; agentId: st
 /** One stage of "How it works": a step as a sentence on a thin line, or several that run at the same time. */
 function HowStage({ steps, first, last }: { steps: Step[]; first: boolean; last: boolean }) {
   const lead = first ? "When" : steps.length > 1 ? "Then, at the same time" : "Then";
+  const tz = useTimezone();
+  const timed = first && steps[0].piece === "schedule" && steps[0].op !== "every_x_minutes";
   return (
     <li className="relative flex gap-3 pb-5 last:pb-0">
       {!last && <span aria-hidden className="absolute top-8 bottom-1 left-[13px] w-px bg-(--color-border-default)" />}
@@ -242,6 +262,7 @@ function HowStage({ steps, first, last }: { steps: Step[]; first: boolean; last:
             <p className="text-body-md font-medium text-(--color-text-primary)">
               <span className="mr-1.5 text-(--color-text-tertiary)">{lead}</span>
               {steps[0].displayName}
+              {timed && <span className="font-normal text-(--color-text-secondary)"> ({tzName(tz)})</span>}
             </p>
             <p className="mt-0.5 line-clamp-2 text-body-sm text-(--color-text-secondary)">{blurbOf(steps[0], first)}</p>
           </>
@@ -268,11 +289,15 @@ function HowStage({ steps, first, last }: { steps: Step[]; first: boolean; last:
 
 const blurbOf = (s: Step, trigger: boolean) => {
   const op = opOf(s.piece, s.op, trigger);
-  return op ? plainBlurb(op.blurb) : pieceOf(s.piece)?.title;
+  const c = onlyIf(s.input);
+  // A step with a check reads as its condition first ("Only if the answer is “Approve”.").
+  const when = c ? `Only if ${/\['answer'\]/.test(String(c.value)) ? "the answer" : "a value from an earlier step"} ${checkWords(c)}. ` : "";
+  return `${when}${op ? plainBlurb(op.blurb) : pieceOf(s.piece)?.title ?? ""}`;
 };
 
-const ICON = { succeeded: Check, failed: CircleAlert, skipped: Minus, running: Loader } as const;
-const TONE = { succeeded: "bg-(--color-success-lightest) text-(--color-text-success)", failed: "bg-(--color-danger-lightest) text-(--color-text-danger)", skipped: "bg-(--color-neutral-lightest) text-(--color-text-tertiary)", running: "bg-(--color-neutral-lightest) text-(--color-text-secondary)" } as const;
+const ICON = { succeeded: Check, failed: CircleAlert, skipped: Minus, running: Loader, paused: Clock, waiting: Clock } as const;
+const waitTone = "bg-(--color-warning-lightest) text-(--color-warning-darkest)";
+const TONE = { succeeded: "bg-(--color-success-lightest) text-(--color-text-success)", failed: "bg-(--color-danger-lightest) text-(--color-text-danger)", skipped: "bg-(--color-neutral-lightest) text-(--color-text-tertiary)", running: "bg-(--color-neutral-lightest) text-(--color-text-secondary)", paused: waitTone, waiting: waitTone } as const;
 
 function StatusDot({ status, size = 24 }: { status: keyof typeof ICON; size?: number }) {
   const Icon = ICON[status];
@@ -287,7 +312,7 @@ function StatusDot({ status, size = 24 }: { status: keyof typeof ICON; size?: nu
 function RunRow({ run, steps, canvasHref, open, onToggle }: { run: RunView; steps: Step[]; canvasHref: string; open: boolean; onToggle: () => void }) {
   const [step, setStep] = useState<string | null>(null);
   const failed = run.steps.find((s) => s.status === "failed");
-  const headline = run.status === "running" ? "Running…" : run.status === "succeeded" ? "Worked" : `Stopped at “${failed?.title ?? "a step"}”`;
+  const headline = run.status === "running" ? "Running…" : run.status === "paused" ? `Waiting at “${run.steps.find((s) => s.status === "waiting")?.title ?? "a step"}”` : run.status === "succeeded" ? "Worked" : `Stopped at “${failed?.title ?? "a step"}”`;
   return (
     <li>
       <button type="button" onClick={onToggle} aria-expanded={open} className="flex w-full items-center gap-3 px-4 py-3 text-left hover:bg-(--color-neutral-lightest)">
@@ -331,7 +356,7 @@ function RunStep({ result, index, steps, open, onToggle }: { result: StepRun; in
         <span className="min-w-0 flex-1 truncate text-body-md text-(--color-text-primary)">
           {index + 1}. {def?.displayName ?? result.title}
         </span>
-        <span className="shrink-0 text-body-sm text-(--color-text-tertiary)">{result.status === "skipped" ? "Skipped" : result.ms < 1000 ? `${result.ms} ms` : `${(result.ms / 1000).toFixed(1)} s`}</span>
+        <span className="shrink-0 text-body-sm text-(--color-text-tertiary)">{result.status === "skipped" ? "Skipped" : result.status === "waiting" ? "Waiting" : result.ms < 1000 ? `${result.ms} ms` : `${(result.ms / 1000).toFixed(1)} s`}</span>
       </button>
       {open && (
         <div className="px-3 pt-1 pb-3">

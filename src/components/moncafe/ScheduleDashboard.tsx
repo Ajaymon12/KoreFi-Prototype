@@ -3,9 +3,9 @@
 // page is, from the same parts (finance/reportParts): the filter bar, three cards, then one grid table. Its lines are the
 // outlets, under their manager, and each opens into its people. Click a shift to change who works it: the same steps as
 // the buttons managers get in Telegram. The agent's note isn't shown: replies change the schedule after it's written.
-import { Fragment, useEffect, useState } from "react";
+import { Fragment, useCallback, useEffect, useState } from "react";
 import Link from "next/link";
-import { CalendarDays, Sparkles, Store as StoreIcon } from "lucide-react";
+import { CalendarDays, Check, Circle, Loader2, Sparkles, Store as StoreIcon } from "lucide-react";
 import { Button } from "@astryxdesign/core/Button";
 import { Selector } from "@astryxdesign/core/Selector";
 import { Skeleton } from "@astryxdesign/core/Skeleton";
@@ -21,6 +21,7 @@ import { MONCAFE_STORES } from "@/lib/moncafe/outlets";
 import { scheduleFilter } from "@/lib/moncafe/scheduleAsk";
 import type { SeenShift as Shift, WeekView } from "@/lib/moncafe/server/weeks";
 import type { Dashboard } from "@/lib/mvp3/dashboards";
+import type { RunView } from "@/lib/moncafe/pieces";
 import { cn } from "@/lib/utils";
 import { InviteDialog, ShiftDialog } from "./ScheduleDialogs";
 import { dayName, shiftTimes } from "./scheduleText";
@@ -331,14 +332,87 @@ function ScheduleTable({ w, outlets, query, open, setOpen, onShift, scrolled }: 
 
 // ───────────────────────── Page ─────────────────────────
 
-type Props = { d: Dashboard; actions?: React.ReactNode; /** What the chat beside it asked to see. */ view?: string | null };
+type Props = {
+  d: Dashboard;
+  actions?: React.ReactNode;
+  /** What the chat beside it asked to see. */
+  view?: string | null;
+  /** A run building the schedule from a staff list the chat asked for (Schedule agent 2): until it has updated this
+   *  dashboard, the last schedule isn't shown, only what the run is waiting for and doing. */
+  building?: string;
+};
 
 export function ScheduleDashboard(props: Props) {
   const [initial] = useState(() => storesOf(scheduleFilter(props.view).outlets));
+  const [built, setBuilt] = useState(false);
+  const onBuilt = useCallback(() => setBuilt(true), []);
+  if (props.building && !built) return <Building {...props} runId={props.building} onBuilt={onBuilt} />;
   return (
     <OutletUniverse stores={UNIVERSE} initial={initial}>
       <Schedule {...props} />
     </OutletUniverse>
+  );
+}
+
+/** The nodes that make this dashboard, in Schedule agent 2's flow (lib/moncafe/pieces, template schedule-2). */
+const BUILD_STEPS = [
+  { step: "step_1", todo: "Waiting for your staff list", done: "Got your staff list" },
+  { step: "step_3", todo: "Build next week's schedule", done: "Built next week's schedule" },
+  { step: "step_4", todo: "Find insights", done: "Found insights" },
+  { step: "step_5", todo: "Update this dashboard", done: "Updated this dashboard" },
+];
+
+function Building({ d, actions, runId, onBuilt }: Props & { runId: string; onBuilt: () => void }) {
+  const [run, setRun] = useState<RunView | undefined>();
+  useEffect(() => {
+    let alive = true;
+    const read = () =>
+      mc.run(runId).then(
+        (r) => {
+          if (!alive) return;
+          setRun(r);
+          // The run is gone, failed, or has updated the dashboard: show the dashboard.
+          if (!r || r.status === "failed" || r.steps.some((s) => s.name === "step_5" && s.status === "succeeded")) onBuilt();
+        },
+        () => alive && onBuilt(),
+      );
+    void read();
+    const t = setInterval(read, 2_000);
+    return () => {
+      alive = false;
+      clearInterval(t);
+    };
+  }, [runId, onBuilt]);
+  const status = (step: string) => run?.steps.find((s) => s.name === step)?.status;
+  const current = BUILD_STEPS.find((b) => status(b.step) !== "succeeded")?.step;
+  const asking = current === "step_1";
+  return (
+    <>
+      <PageHeader
+        title={d.title}
+        actions={<div className="flex items-center gap-1.5">{actions}</div>}
+      />
+      <div className="flex flex-1 items-center justify-center p-8">
+        <div className="w-full max-w-[420px]">
+          <h2 className="text-subtitle-md font-medium text-(--color-text-primary)">{asking ? "No schedule yet" : "Building the schedule"}</h2>
+          <p className="mt-1 text-body-md text-(--color-text-secondary)">
+            {asking ? "Next week's schedule appears here once your staff list comes in. Send it in the chat or on Telegram." : "From the staff list you sent. It appears here in a few seconds."}
+          </p>
+          <ol className="mt-6 space-y-3">
+            {BUILD_STEPS.map((b) => {
+              const ok = status(b.step) === "succeeded";
+              const now = b.step === current;
+              return (
+                <li key={b.step} className={cn("flex items-center gap-3 text-body-md", ok || now ? "text-(--color-text-primary)" : "text-(--color-text-tertiary)")}>
+                  {ok ? <Check className="size-4 text-(--color-text-success)" aria-hidden /> : now ? <Loader2 className="size-4 motion-safe:animate-spin text-(--color-text-secondary)" aria-hidden /> : <Circle className="size-4" aria-hidden />}
+                  {ok ? b.done : b.todo}
+                </li>
+              );
+            })}
+          </ol>
+        </div>
+      </div>
+    </>
   );
 }
 
@@ -371,7 +445,15 @@ function Schedule({ d, actions, view }: Props) {
   const { scrolled, table, onScroll } = useScrolled();
   // Replies arrive while the page is open.
   useEffect(() => {
-    const t = setInterval(() => document.visibilityState === "visible" && reload(), 10_000);
+    // Every 3 s for the first 5 minutes (a run filling it in beside the chat: Schedule agent 2), then every 10 s.
+    const opened = Date.now();
+    let last = 0;
+    const t = setInterval(() => {
+      const every = Date.now() - opened < 5 * 60_000 ? 3_000 : 10_000;
+      if (document.visibilityState !== "visible" || Date.now() - last < every) return;
+      last = Date.now();
+      reload();
+    }, 3_000);
     window.addEventListener(SCHEDULE_CHANGED, reload);
     return () => {
       clearInterval(t);

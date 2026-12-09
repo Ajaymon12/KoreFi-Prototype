@@ -5,7 +5,9 @@ export type TgUser = { id: number; is_bot: boolean; first_name: string; username
 export type TgChat = { id: number; type: string; title?: string; first_name?: string; last_name?: string; username?: string };
 export type TgVoice = { file_id: string; file_unique_id: string; duration: number; mime_type?: string; file_size?: number };
 /** `transcript`: a voice note's words, added by the engine once (scheduler) so a flow doesn't transcribe it again. */
-export type TgMessage = { message_id: number; date: number; chat: TgChat; from?: TgUser; text?: string; caption?: string; voice?: TgVoice; audio?: TgVoice & { title?: string }; transcript?: string };
+export type TgMessage = { message_id: number; date: number; chat: TgChat; from?: TgUser; text?: string; caption?: string; voice?: TgVoice; audio?: TgVoice & { title?: string }; document?: TgDocument; transcript?: string };
+/** A file sent to the bot (the Auto ordering agent's shifts or order list). */
+export type TgDocument = { file_id: string; file_name?: string; mime_type?: string; file_size?: number };
 /** A tap on a message's button. */
 export type TgTap = { id: string; from: TgUser; data?: string; message?: TgMessage };
 export type TgUpdate = { update_id: number; message?: TgMessage; edited_message?: TgMessage; channel_post?: TgMessage; callback_query?: TgTap };
@@ -77,7 +79,7 @@ export async function downloadFile(token: string, fileId: string): Promise<{ byt
   const f = await call<{ file_path?: string; file_size?: number }>(token, "getFile", { file_id: fileId });
   if (!f.file_path) throw new TelegramError("Telegram didn't return that file (it may be over 20 MB).");
   const res = await fetch(`https://api.telegram.org/file/bot${token}/${f.file_path}`, { cache: "no-store" });
-  if (!res.ok) throw new TelegramError(`Couldn't download the voice message (${res.status}).`);
+  if (!res.ok) throw new TelegramError(`Couldn't download that file (${res.status}).`);
   return { bytes: Buffer.from(await res.arrayBuffer()), path: f.file_path };
 }
 

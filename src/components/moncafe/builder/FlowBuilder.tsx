@@ -17,9 +17,12 @@ import { mc, useMc } from "@/lib/moncafe/client";
 import { defaultsFor, fromSteps, missing, sameFlow, toSteps, type FlowView, type Op, type Piece, type RunView, type Step } from "@/lib/moncafe/pieces";
 import { SetupNotice, ago } from "../parts";
 import { AgentHeader } from "../AgentHeader";
+import { FollowUps } from "./FollowUps";
 import { Canvas, type NodeState } from "./Canvas";
 import { PiecePicker } from "./PiecePicker";
 import { StepPanel } from "./StepPanel";
+import { Versions } from "./Versions";
+import { FileWaitNotice, fileWaitOf, useFileChat } from "../FileWaitNotice";
 
 type Props = { flowId: string; agentId: string; title?: string; runId?: string | null };
 
@@ -40,6 +43,7 @@ type Tested = Record<string, { output?: unknown; error?: string; at: number; ms?
 
 function Builder({ initial, agentId, title, runId }: { initial: FlowView; agentId: string; title?: string; runId: string | null }) {
   const router = useRouter();
+  const fileChat = useFileChat(agentId);
   const id = initial.id;
   const [flow, setFlow] = useState(initial);
   const [name, setName] = useState(initial.name);
@@ -67,6 +71,21 @@ function Builder({ initial, agentId, title, runId }: { initial: FlowView; agentI
     const r = runs.data.find((x) => x.id === runId);
     if (r) setViewing(r);
   }, [runId, runs.data]);
+
+  // A run waiting on people (a paused Auto ordering run): fetch the runs every few seconds so the nodes move on as
+  // staff reply and managers approve.
+  const watching = runs.data?.some((r) => r.status === "paused" || r.status === "running");
+  const setRuns = runs.setData;
+  useEffect(() => {
+    if (!watching) return;
+    const t = setInterval(async () => {
+      const fresh = await mc.runs(id).catch(() => null);
+      if (!fresh) return;
+      setRuns(fresh);
+      setViewing((v) => (v ? (fresh.find((r) => r.id === v.id) ?? v) : v));
+    }, 3000);
+    return () => clearInterval(t);
+  }, [watching, id, setRuns]);
 
   // Autosave the draft (debounced).
   // Only when something changed: compared with what was last saved, so opening the tab doesn't save.
@@ -131,6 +150,18 @@ function Builder({ initial, agentId, title, runId }: { initial: FlowView; agentI
       setBusy(null);
     }
   };
+  const restore = async (n: number) => {
+    try {
+      const f = await mc.restoreVersion(id, n);
+      setViewing(null);
+      setFlow(f);
+      setSteps(toSteps(f.definition));
+      select(null);
+      setToast(`Version ${n} is your draft now. Publish to run it`);
+    } catch (e) {
+      fail(e);
+    }
+  };
   const toggle = async () => {
     try {
       setFlow(await mc.saveFlow(id, { enabled: !flow.enabled }));
@@ -145,10 +176,12 @@ function Builder({ initial, agentId, title, runId }: { initial: FlowView; agentI
       await flush();
       const r = await mc.runFlow(id);
       runs.setData((l) => [r, ...(l ?? [])]);
+      // Paused for the owner's file: straight to the chat that asks for it.
+      if (fileChat(r)) return;
       setTested({});
       setViewing(r);
       setSamples(Object.fromEntries(r.steps.filter((s) => s.output !== undefined).map((s) => [s.name, s.output])));
-      setToast(r.status === "succeeded" ? "Test run worked. Each step shows what it made" : `Test run stopped: ${r.error}`);
+      setToast(r.status === "succeeded" ? "Test run worked. Each step shows what it made" : r.status === "paused" ? `Test run is waiting at “${r.steps.find((s) => s.status === "waiting")?.title}”. The canvas updates as people answer` : `Test run stopped: ${r.error}`);
     } catch (e) {
       fail(e);
     } finally {
@@ -181,6 +214,10 @@ function Builder({ initial, agentId, title, runId }: { initial: FlowView; agentI
     }
   };
 
+  // A run waiting for the owner's file: the notice to send it in chat.
+  const fileRun = viewing ?? runs.data?.[0] ?? null;
+  const fileKind = fileWaitOf(fileRun);
+
   // What each node shows: the run being viewed; else this session's tries; else the latest run; else samples.
   const latest = runs.data?.[0];
   const nodes = useMemo(() => {
@@ -190,7 +227,8 @@ function Builder({ initial, agentId, title, runId }: { initial: FlowView; agentI
       const fromRun = (r?: RunView | null) => r?.steps.find((x) => x.name === ref);
       if (viewing) {
         const r = fromRun(viewing);
-        out[s.name] = r ? { output: r.output, error: r.error, status: r.status, ms: r.ms } : { status: "skipped" };
+        // A paused run hasn't reached the nodes after the one it waits on.
+        out[s.name] = r ? { output: r.output, error: r.error, status: r.status, ms: r.ms, note: r.note } : viewing.status === "paused" ? {} : { status: "skipped" };
         return;
       }
       const t = tested[s.name];
@@ -200,6 +238,7 @@ function Builder({ initial, agentId, title, runId }: { initial: FlowView; agentI
       }
       const r = fromRun(latest);
       if (r && r.output !== undefined) out[s.name] = { output: r.output, status: r.status, ms: r.ms };
+      else if (r?.note) out[s.name] = { status: r.status, note: r.note };
       else if (samples[ref] !== undefined) out[s.name] = { output: samples[ref] };
     });
     return out;
@@ -252,6 +291,7 @@ function Builder({ initial, agentId, title, runId }: { initial: FlowView; agentI
                 Runs on its own
               </span>
             )}
+            <Versions versions={flow.state?.versions ?? []} live={flow.state?.published} draft={draft} onRestore={restore} />
             <Button size="sm" label={busy === "test" ? "Running…" : "Test run"} isDisabled={busy === "test"} icon={busy === "test" ? <Loader className="size-4 animate-spin" aria-hidden /> : <Play className="size-4" aria-hidden />} onClick={testFlow} />
             <Button size="sm" variant="primary" label={busy === "publish" ? "Publishing…" : "Publish"} isDisabled={!unpublished || busy === "publish" || incomplete > 0} tooltip={!unpublished ? "Everything here is live" : incomplete ? `Finish ${incomplete} step${incomplete > 1 ? "s" : ""} first` : "Make this version the one that runs"} onClick={publish} />
           </>
@@ -277,11 +317,14 @@ function Builder({ initial, agentId, title, runId }: { initial: FlowView; agentI
             runningStep={testing}
             nodes={nodes}
             readOnly={!!viewing}
+            after={steps.some((s) => s.op === "build_schedule") ? <FollowUps /> : undefined}
             top={
-              viewing ? (
+              fileRun && fileKind ? (
+                <FileWaitNotice run={fileRun} kind={fileKind} agentId={agentId} />
+              ) : viewing ? (
                 <Notice>
                   <span>
-                    Showing the {viewing.trigger === "manual" ? "test run" : viewing.trigger === "settings" ? "run after a cost change" : `${viewing.trigger} run`} from {ago(viewing.started_at)}, which {viewing.status === "failed" ? <span className="text-(--color-text-danger)">didn&apos;t finish</span> : <span className="text-(--color-text-success)">worked</span>}.
+                    Showing the {viewing.trigger === "manual" ? "test run" : viewing.trigger === "settings" ? "run after a cost change" : `${viewing.trigger} run`} from {ago(viewing.started_at)}, {viewingVersion(viewing)}which {viewing.status === "failed" ? <span className="text-(--color-text-danger)">didn&apos;t finish</span> : viewing.status === "paused" ? <span className="text-(--color-warning-darkest)">is waiting at “{viewing.steps.find((x) => x.status === "waiting")?.title}”</span> : <span className="text-(--color-text-success)">worked</span>}.
                   </span>
                   <Button size="sm" variant="ghost" label="Back to editing" icon={<X className="size-4" aria-hidden />} onClick={() => setViewing(null)} />
                 </Notice>
@@ -299,6 +342,7 @@ function Builder({ initial, agentId, title, runId }: { initial: FlowView; agentI
         {panel && stepIndex !== null && (
           <StepPanel
             key={`${stepIndex}-${steps[stepIndex].piece}-${steps[stepIndex].op}-${viewing?.id ?? ""}`}
+            flowId={initial.id}
             steps={steps}
             index={stepIndex}
             conns={conns.data ?? []}
@@ -310,6 +354,7 @@ function Builder({ initial, agentId, title, runId }: { initial: FlowView; agentI
             testing={testing === stepIndex}
             tested={tested[steps[stepIndex].name] ?? null}
             result={viewing ? runResult ?? { name: "", title: "", status: "skipped", ms: 0 } : null}
+            runSteps={viewing?.steps}
           />
         )}
       </div>
@@ -320,4 +365,10 @@ function Builder({ initial, agentId, title, runId }: { initial: FlowView; agentI
 
 function Notice({ children }: { children: React.ReactNode }) {
   return <div className="flex max-w-[640px] items-center gap-2.5 rounded-large border border-(--color-border-default) bg-(--color-background-secondary) py-1.5 pr-1.5 pl-4 text-body-md text-(--color-text-primary) shadow-[0_4px_16px_rgb(0_0_0/0.08)]">{children}</div>;
+}
+
+/** "ran version 3, " for the run banner, from the trigger's entry (engine startRun). */
+function viewingVersion(run: RunView): string {
+  const v = run.steps.find((s) => s.name === "trigger")?.version;
+  return v === "draft" ? "ran your draft, " : typeof v === "number" ? `ran version ${v}, ` : "";
 }

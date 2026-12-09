@@ -41,6 +41,35 @@ export async function ask({ prompt, instructions, model }: { prompt: string; ins
   return { text, model: m };
 }
 
+// ───────── Tool calling (OpenAI-compatible `tools` / `tool_calls`) ─────────
+
+export type ChatMessage =
+  | { role: "system" | "user"; content: string }
+  | { role: "assistant"; content: string | null; tool_calls?: ToolCall[] }
+  | { role: "tool"; tool_call_id: string; content: string };
+export type ToolCall = { id: string; type: "function"; function: { name: string; arguments: string } };
+export type ToolSpec = { name: string; description: string; parameters: Record<string, unknown> };
+
+/** One round: the model answers or asks for tools. The caller runs the tools and calls again (server/agent.ts). */
+export async function chatWithTools({ messages, tools, model }: { messages: ChatMessage[]; tools: ToolSpec[]; model?: string }): Promise<{ content: string; toolCalls: ToolCall[]; model: string }> {
+  if (!aiConfigured()) throw new AiError("The AI agent needs AI_API_KEY (and AI_BASE_URL, AI_MODEL) in .env.local.");
+  const m = model || aiModel();
+  const res = await fetch(`${base()}/chat/completions`, {
+    method: "POST",
+    cache: "no-store",
+    headers: { "Content-Type": "application/json", Authorization: `Bearer ${env("API_KEY")}` },
+    body: JSON.stringify({ model: m, messages, ...(tools.length ? { tools: tools.map((t) => ({ type: "function", function: { name: t.name, description: t.description, parameters: t.parameters } })), tool_choice: "auto" } : {}) }),
+  });
+  const body = await res.text();
+  if (!res.ok) throw new AiError(`${provider()} ${res.status}.${res.status === 429 ? " Rate limit hit; wait a minute and run again." : ""} ${body.slice(0, 200)}`.trim());
+  const data = JSON.parse(body) as { choices?: { message?: { content?: string | null; tool_calls?: ToolCall[] } }[] };
+  const msg = data.choices?.[0]?.message;
+  // Some providers leave out the call id or type; the next round needs both. Anything else on the call is kept as it
+  // came: Gemini's thinking models add a thought signature (extra_content) that must be sent back with the call.
+  const toolCalls = (msg?.tool_calls ?? []).map((c, i) => ({ ...c, id: c.id || `call_${i}`, type: "function" as const, function: { ...c.function, arguments: c.function.arguments || "{}" } }));
+  return { content: (msg?.content ?? "").trim(), toolCalls, model: m };
+}
+
 /**
  * Speech to text with Gemini's native API (it takes Telegram's OGG/Opus voice notes as they are). Needs a Gemini key:
  * the OpenAI-compatible endpoint other providers offer doesn't take audio the same way.

@@ -3,15 +3,59 @@
 
 import { db } from "./db";
 import { fillSheetConnections, type FlowRow } from "./engine";
-import { TEMPLATES, fromSteps, toSteps, type FlowDefinition } from "../pieces";
+import { TEMPLATES, fromSteps, toSteps, type FlowDefinition, type Step } from "../pieces";
+
+/**
+ * The labor agents read clock-ins from a Timesheets sheet (standing in for the POS) since 2026-12-07. Their flows
+ * saved before then still read KoreFi's made-up clock-ins (korefi → Get Clock-ins): that step becomes the template's.
+ */
+const SHEET_CLOCKINS = new Set(["labor-leakage", "labor-forecast"]);
+const VS_LINE_AFTER: Record<string, string> = { "labor-leakage": "{{step_2['fmt']['breaks']}}", "labor-forecast": "{{step_2['fmt']['changes']}}" };
+/**
+ * The 7shifts piece became the generic Scheduling app piece on 2026-12-08 (restaurants use different apps): saved
+ * steps keep their settings, with 7shifts as their app.
+ */
+function fromSevenShifts(s: Step): Step {
+  if (s.piece !== "7shifts") return s;
+  const input: Record<string, unknown> = { ...s.input, app: s.input.app ?? "7shifts" };
+  if (input.source === "7shifts") input.source = "api";
+  if (input.stands_in_for === "7shifts") input.stands_in_for = "scheduling app";
+  return { ...s, piece: "scheduling", input, displayName: s.displayName.replace(/ from 7shifts$/, "") };
+}
+
+function upgrade(skill: string | undefined, saved: Step[], swap = true): Step[] {
+  const steps = saved.map(fromSevenShifts);
+  const t = TEMPLATES.find((x) => x.skillId === skill);
+  if (!t) return steps;
+  // Auto ordering was 3 nodes (one Check Stock did the rest in the chat) until 2026-12-08: it becomes the 15-node flow.
+  if (skill === "auto-ordering" && steps.some((s) => s.piece === "korefi" && s.op === "check_stock")) return structuredClone(t.steps);
+  // Schedule agent 2 invited everyone by itself until 2026-12-08's demo feedback: now the manager taps Invite staff.
+  if (skill === "schedule-2" && !steps.some((s) => s.op === "invite_staff" && s.input.when === "manager" && s.input.manager)) return structuredClone(t.steps);
+  const step = swap && SHEET_CLOCKINS.has(skill!) ? t.steps.find((s) => s.name === "step_1") : undefined;
+  const swapped = step ? steps.map((s) => (s.piece === "korefi" && s.op === "get_timesheets" ? { ...step, name: s.name, input: { ...step.input } } : s)) : steps;
+  // Steps saved before they said what they stand in for (POS, payroll, delivery apps, inventory) take the template's:
+  // sheet steps before 2026-12-07, the Ordering agent's Check Stock before 2026-12-08.
+  return swapped.map((s) => {
+    const was = !s.input.stands_in_for ? t.steps.find((x) => x.name === s.name && x.piece === s.piece && x.op === s.op)?.input.stands_in_for : undefined;
+    if (was) return { ...s, input: { ...s.input, stands_in_for: was } };
+    // Their Telegram message gains the schedule comparison line (fmt.vsSchedule), after the line it follows.
+    const after = VS_LINE_AFTER[skill!];
+    const text = String(s.input.text ?? "");
+    if (after && s.piece === "telegram-bot" && text.includes(after) && !text.includes("['fmt']['vsSchedule']")) return { ...s, input: { ...s.input, text: text.replace(after, `${after}{{step_2['fmt']['vsSchedule']}}`) } };
+    return s;
+  });
+}
 
 /** A flow whose Google Sheets steps have no sheet (made before the sheets were connected) gets them now. */
 async function withSheets(f: FlowRow): Promise<FlowRow> {
   const fill = async (def?: FlowDefinition) => {
     if (!def) return def;
     const steps = toSteps(def);
-    const filled = await fillSheetConnections(steps);
-    return filled.some((s, i) => s.input.auth !== steps[i].input.auth) ? fromSteps(filled) : def;
+    // Only once a Timesheets sheet is connected: until then the old step keeps the scheduled runs working.
+    const upgraded = await fillSheetConnections(upgrade(f.state?.skillId, steps));
+    const ready = upgraded.every((s, i) => s.piece === steps[i].piece || !!s.input.auth);
+    const filled = ready ? upgraded : await fillSheetConnections(upgrade(f.state?.skillId, steps, false));
+    return JSON.stringify(filled) !== JSON.stringify(steps) ? fromSteps(filled) : def;
   };
   const definition = await fill(f.definition);
   const published = await fill(f.state?.published);

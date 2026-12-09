@@ -1,19 +1,29 @@
 // The engine's clock, started by src/instrumentation.ts while `npm run dev` (or `next start`) runs.
 // Every TICK it (1) starts scheduled flows that are due and (2) polls each Telegram bot for new messages and
-// starts the flows listening for them, and (3) sends the schedule demo's staff replies (server/invites). Polling (getUpdates) needs no public URL, which is why this runs locally.
+// starts the flows listening for them, and (3) sends the schedule demo's staff replies (server/invites), and (4) carries on paused runs whose wait is over. Polling (getUpdates) needs no public URL, which is why this runs locally.
 
 import { db, dbConfigured } from "./db";
-import { runFlow, type ConnectionRow, type FlowRow } from "./engine";
+import { handleAskTap } from "./approvals";
+import { checkThresholds, wantsFiles } from "./events";
+import { getKnowledge } from "./knowledge";
+import { atZoned, DEFAULT_TZ, tzOr, zoned } from "../time";
+import { resumePausedRuns, runFlow, runsSettled, type ConnectionRow, type FlowRow } from "./engine";
 import { chatTitle, downloadFile, escapeHtml, getUpdates, sendChatAction, sendMessage, type TgMessage } from "./telegram";
 import { transcribe } from "./ai";
 import { parseCostCommand, runCostCommand } from "./costs";
-import { busyWithSchedule, handleManagerMessage, handleStaffMessage, handleTap, managerChats, runDueReplies } from "./invites";
+import { KIND_NAME, sheetLinkIn } from "./files";
+import { busyWithSchedule, fileAsked, receiveFile, handleManagerMessage, handleStaffMessage, handleTap, managerChats, pollStaffBots, pollWhatsApp, runDueReplies } from "./invites";
 
 const TICK = 10_000;
 /** While a manager is inviting staff or finding cover. */
 const FAST = 2_500;
-/** A daily run missed by more than this (the Mac was asleep, the server was off) is skipped, not run late. */
-const GRACE = 10 * 60_000;
+/**
+ * A daily or weekly run missed while the server was off (the Mac asleep, a deploy) is made up when it's back, up to
+ * this late; older ones are skipped. Only the latest missed one runs, once, marked caughtUp.
+ */
+const CATCH_UP = 12 * 3_600_000;
+/** On time: fired within this of when it was due. Later than this, the run says it caught up. */
+const ON_TIME = 10 * 60_000;
 
 type Recent = { id: string; title: string; type: string; at: number };
 
@@ -48,8 +58,17 @@ if (g.__moncafeEngine && g.__moncafeEngine.build !== BUILD) startEngine();
 
 /** Every running flow, with only what the clock needs: their saved test data is large and this runs every tick. */
 async function liveFlows(): Promise<FlowRow[]> {
-  const rows = await db.select<{ id: string; name: string; org: string; published: FlowRow["definition"] | null; last: number | null }>("mc_flows", { org: "eq.moncafe", enabled: "eq.true", select: "id,name,org,published:state->published,last:state->lastScheduledAt" });
-  return rows.filter((r) => r.published).map((r) => ({ id: r.id, name: r.name, org: r.org, enabled: true, definition: r.published, state: { published: r.published, lastScheduledAt: r.last ?? undefined } }) as FlowRow);
+  const rows = await db.select<{ id: string; name: string; org: string; published: FlowRow["definition"] | null; last: number | null; publishedAt: string | null }>("mc_flows", { org: "eq.moncafe", enabled: "eq.true", select: "id,name,org,published:state->published,last:state->lastScheduledAt,publishedAt:state->>publishedAt" });
+  return rows.filter((r) => r.published).map((r) => ({ id: r.id, name: r.name, org: r.org, enabled: true, definition: r.published, state: { published: r.published, lastScheduledAt: r.last ?? undefined, publishedAt: r.publishedAt ?? undefined } }) as FlowRow);
+}
+
+/**
+ * One tick, for a host with no long-running process (Vercel): /api/moncafe/cron calls it each minute. Waits for
+ * the runs it starts, so the function isn't frozen half way.
+ */
+export async function tickOnce(waitMs = 50_000): Promise<void> {
+  await tick(g.__moncafeEngine?.busy ?? new Set<string>());
+  await runsSettled(waitMs);
 }
 
 async function tick(busy: Set<string>) {
@@ -57,7 +76,9 @@ async function tick(busy: Set<string>) {
   busy.add("tick");
   try {
     const flows = await liveFlows();
-    await Promise.all([runDueSchedules(flows), pollTelegram(flows, busy), runDueReplies()]);
+    // Replies and taps first, so a paused run sees them on this tick.
+    await Promise.all([runDueSchedules(flows), checkThresholds().catch((e) => console.warn("[moncafe] thresholds failed:", e instanceof Error ? e.message : e)), pollTelegram(flows, busy), runDueReplies(), pollWhatsApp().catch((e) => console.warn("[moncafe] WhatsApp poll failed:", e instanceof Error ? e.message : e)), pollStaffBots().catch((e) => console.warn("[moncafe] staff bots poll failed:", e instanceof Error ? e.message : e))]);
+    await resumePausedRuns();
   } catch (e) {
     console.warn("[moncafe] tick failed:", e instanceof Error ? e.message : e);
   } finally {
@@ -67,7 +88,8 @@ async function tick(busy: Set<string>) {
 
 // ───────── Schedules ─────────
 
-function dueAt(flow: FlowRow, now: Date): number | null {
+/** When a scheduled flow is due, in the restaurant's time zone (Settings → Restaurant), else null. */
+export function dueAt(flow: FlowRow, now: Date, tz: string): number | null {
   const s = live(flow)!.trigger.settings;
   if (s.pieceName !== "schedule") return null;
   const last = Number(flow.state?.lastScheduledAt ?? 0);
@@ -76,29 +98,58 @@ function dueAt(flow: FlowRow, now: Date): number | null {
     return now.getTime() - last >= every ? now.getTime() : null;
   }
   if (s.triggerName === "every_day" || s.triggerName === "every_week") {
-    if (s.triggerName === "every_week" && now.getDay() !== Number(s.input.day_of_the_week ?? 4)) return null;
-    const at = new Date(now);
-    at.setHours(Number(s.input.hour) || 0, Number(s.input.minute) || 0, 0, 0);
-    const t = at.getTime();
-    return t <= now.getTime() && now.getTime() - t < GRACE && last < t ? t : null;
+    const t = lastDue(s.triggerName, s.input, now, tz);
+    // Never before it was published: a flow switched on at 9 doesn't make up 8 o'clock's run.
+    const since = Math.max(last, Date.parse(flow.state?.publishedAt ?? "") || 0);
+    return t !== null && now.getTime() - t < CATCH_UP && since < t ? t : null;
+  }
+  return null;
+}
+
+/** The latest time at or before `now` the schedule was due, in `tz` (today's, or an earlier day's). */
+function lastDue(op: string, input: Record<string, unknown>, now: Date, tz: string): number | null {
+  const hour = Number(input.hour) || 0;
+  const minute = Number(input.minute) || 0;
+  for (let back = 0; back <= 7; back++) {
+    const day = zoned(new Date(now.getTime() - back * 86_400_000), tz);
+    if (op === "every_week" && day.weekday !== Number(input.day_of_the_week ?? 4)) continue;
+    const t = atZoned(day.year, day.month, day.day, hour, minute, tz);
+    if (t <= now.getTime()) return t;
   }
   return null;
 }
 
 async function runDueSchedules(flows: FlowRow[]) {
   const now = new Date();
+  // Read only when a daily or weekly schedule needs it (this runs every tick).
+  const timed = flows.some((f) => ["every_day", "every_week"].includes(live(f)!.trigger.settings.triggerName));
+  const tz = timed ? tzOr((await getKnowledge().catch(() => null))?.timezone) : DEFAULT_TZ;
   for (const f of flows) {
-    const t = dueAt(f, now);
+    const t = dueAt(f, now, tz);
     if (t === null) continue;
     // Mark first, so a slow run can't be started twice by the next tick.
     const full = await db.one<FlowRow>("mc_flows", f.id);
     if (!full) continue;
     await db.update("mc_flows", f.id, { state: { ...full.state, lastScheduledAt: t } });
-    runFlow(full, "schedule", { firedAt: new Date(t).toISOString() }).catch((e) => console.warn("[moncafe] scheduled run failed:", e));
+    const late = now.getTime() - t > ON_TIME;
+    if (late) console.log(`[moncafe] ${f.name}: catching up the run due ${new Date(t).toISOString()}`);
+    runFlow(full, "schedule", { firedAt: new Date(t).toISOString(), ...(late && { caughtUp: true, ranAt: now.toISOString() }) }).catch((e) => console.warn("[moncafe] scheduled run failed:", e));
   }
 }
 
 // ───────── Telegram ─────────
+
+/** A document or Sheet link sent to the bot, taken as the file the agent asked for. The reply says what it read. */
+async function takeFile(c: ConnectionRow, m: TgMessage, link?: string): Promise<string> {
+  try {
+    const r = m.document
+      ? await receiveFile({ name: m.document.file_name ?? "file", bytes: new Uint8Array((await downloadFile(c.secret, m.document.file_id)).bytes), from: "telegram" })
+      : await receiveFile({ name: "Google Sheet", sheetUrl: link, from: "telegram" });
+    return `✅ Got ${KIND_NAME[r.kind]}: ${escapeHtml(r.summary)}. ${r.started ? `Started ${r.started === 1 ? "the agent that" : `${r.started} agents that`} works on it.` : "The run carries on."}`;
+  } catch (e) {
+    return `⚠️ I couldn't use that. ${escapeHtml(e instanceof Error ? e.message : String(e))}`;
+  }
+}
 
 /** Every bot is read, even with no flow listening: it also takes cost settings ("food 32%"). */
 async function pollTelegram(flows: FlowRow[], busy: Set<string>) {
@@ -133,7 +184,12 @@ export async function pollConnection(c: ConnectionRow, busy: Set<string> = g.__m
     await db.update("mc_connections", c.id, { meta: { ...now.meta, updateOffset: nextOffset, recentChats } });
 
     const listeners = flows ?? (await liveFlows()).filter((f) => live(f)?.trigger.settings.pieceName === "telegram-bot");
-    for (const u of updates) if (u.callback_query) await handleTap(c, u.callback_query).catch((e) => console.warn("[moncafe] button failed:", e instanceof Error ? e.message : e));
+    // "Ask a manager" buttons (server/approvals) first; the rest are the schedule's and ordering's.
+    for (const u of updates)
+      if (u.callback_query) {
+        const tap = u.callback_query;
+        await (async () => (await handleAskTap(c, tap)) || (await handleTap(c, tap)))().catch((e) => console.warn("[moncafe] button failed:", e instanceof Error ? e.message : e));
+      }
     for (const m of messages) {
       const chat = String(m.chat.id);
       // The staff group is for shifts. Agents don't answer there: staff would see the restaurant's figures.
@@ -144,6 +200,13 @@ export async function pollConnection(c: ConnectionRow, busy: Set<string> = g.__m
       // Only the owner's chat can ask about sales or change costs. A manager's own chat takes schedule messages only.
       const owner = !c.meta.defaultChatId || chat === String(c.meta.defaultChatId);
       if (!owner && !Object.values(managerChats(c)).some((x) => x.id === chat)) continue;
+      // A file or Google Sheet link the Auto ordering agent asked for (server/files): a paused run waits for it.
+      const link = m.text ? sheetLinkIn(m.text) : undefined;
+      // …or one a running agent starts on ("When a file arrives", server/events).
+      if ((m.document || link) && ((await fileAsked()) || (await wantsFiles()))) {
+        await sendMessage(c.secret, m.chat.id, await takeFile(c, m, link), true).catch((e) => console.warn("[moncafe] file reply failed:", e));
+        continue;
+      }
       if (!m.text && !m.voice && !m.audio) continue;
       // A voice note is transcribed once here, so it can set costs too; flows reuse the transcript.
       const media = m.voice ?? m.audio;

@@ -18,7 +18,8 @@ import { iconButton } from "@/components/mvp3/styles";
 
 // MVP 3's sidebar, built like MVP 2's (components/shell/Mvp2Sidebar.tsx) with MVP 3's pages:
 //  - "Workspace": Home (Taco Pros only), New chat, Search chats (ChatGPT-style dialog, also ⌘K) and Agents (presets, drafts, New agent).
-//  - "Dashboards": what the owner pinned from a chat (shown once there is one).
+//  - "Dashboards" (Workspace link): every dashboard, cards or list (DashboardsPage).
+//  - "Pinned": only the dashboards the owner pinned; a flow run or a schedule never pins.
 //  - "Recent chats": every thread, unread ones bold with a dot. Picking one opens it on /mvp3.
 //  - Integrations and Settings pinned to the bottom.
 //  - A `limited` account (Masa Kitchen) drops New chat.
@@ -51,6 +52,8 @@ export function useOpenPinned() {
 }
 const AGENTS_HREF = "/agents";
 const PNL_HREF = "/pnl";
+/** Every dashboard, cards or list; the sidebar keeps only the pinned ones. */
+const DASHBOARDS_HREF = "/dashboards";
 /** Agents stays lit in the editor and on the old Drafts link. */
 const onAgents = (path: string) => /^\/(agents|agent|drafts)\b/.test(path);
 const dashHref = (id: string) => `/dashboard?id=${id}`;
@@ -224,6 +227,12 @@ function TopLinks({ path, onFollow }: { path: string; onFollow?: () => void }) {
         </Link>
       </li>
       <li>
+        <Link href={DASHBOARDS_HREF} onClick={onFollow} aria-current={path === DASHBOARDS_HREF ? "page" : undefined} className={navItemClass(path === DASHBOARDS_HREF)}>
+          <LayoutDashboard aria-hidden />
+          Dashboards
+        </Link>
+      </li>
+      <li>
         <Link href={PNL_HREF} onClick={onFollow} aria-current={path === PNL_HREF ? "page" : undefined} className={navItemClass(path === PNL_HREF)}>
           <ChartColumn aria-hidden />
           P&amp;L
@@ -326,13 +335,25 @@ function ChatList({ path, onFollow, big = false }: { path: string; onFollow?: ()
 
 function PinnedSection({ path, big = false, onFollow }: { path: string; big?: boolean; onFollow?: () => void }) {
   const { dashboards } = useAgents();
-  // Nothing pinned at the start (leadership flows, 2026-11-20): the heading stays, with a hint.
+  // Only what the owner pinned (from Dashboards or the dashboard itself); runs never pin. Empty: the heading stays, with a hint.
   const none = !dashboards.some((d) => d.pinned);
   return (
     <>
-      <p className={cn("pt-4 pb-2 text-body-sm text-(--color-text-secondary)", big ? "px-3 pt-5 pb-1.5" : "px-2")}>Dashboards</p>
-      {none ? <p className={cn("pb-1 text-body-sm text-(--color-text-tertiary)", big ? "px-3" : "px-2")}>Pin a dashboard to keep it here.</p> : <PinnedList path={path} big={big} onFollow={onFollow} />}
+      <p className={cn("pt-4 pb-2 text-body-sm text-(--color-text-secondary)", big ? "px-3 pt-5 pb-1.5" : "px-2")}>Pinned</p>
+      {none ? <PinHint className={big ? "px-3" : "px-2"} onFollow={onFollow} /> : <PinnedList path={path} big={big} onFollow={onFollow} />}
     </>
+  );
+}
+
+function PinHint({ className, onFollow }: { className?: string; onFollow?: () => void }) {
+  return (
+    <p className={cn("pb-1 text-body-sm text-(--color-text-tertiary)", className)}>
+      Pin a dashboard from{" "}
+      <Link href={DASHBOARDS_HREF} onClick={onFollow} className="underline-offset-2 hover:text-(--color-text-secondary) hover:underline">
+        Dashboards
+      </Link>{" "}
+      to keep it here.
+    </p>
   );
 }
 
@@ -421,8 +442,8 @@ function Narrow({ path, onExpand }: { path: string; onExpand: () => void }) {
       current ? "bg-(--module-tint) text-(--module-strong)" : "text-(--color-text-secondary) hover:bg-(--color-neutral-light) hover:text-(--color-text-primary)",
     );
   const label = (text: string) => <span className="block px-2.5 py-1.5 text-menu-md whitespace-nowrap text-(--color-text-primary)">{text}</span>;
-  // A pinned dashboard open in its chat lights Dashboards, not Recent chats.
-  const dashOpen = hasHome && path === HOME && dashboards.some((d) => d.pinned && d.thread === active?.id && canvas === (d.report ?? `dash:${d.id}`));
+  // A dashboard open in its chat lights Dashboards, not Recent chats.
+  const dashOpen = hasHome && path === HOME && dashboards.some((d) => d.thread === active?.id && canvas === (d.report ?? `dash:${d.id}`));
   const onChats = path === HOME && !dashOpen && (!!active || (stage === "welcome" && welcomeChat !== null));
 
   return (
@@ -462,20 +483,23 @@ function Narrow({ path, onExpand }: { path: string; onExpand: () => void }) {
         </li>
         {(
           <li>
-            <button
-              type="button"
+            <Link
+              href={DASHBOARDS_HREF}
               aria-label="Dashboards"
               className={icon(path.startsWith("/dashboard") || dashOpen)}
               {...hover(
                 "dashboards",
                 <div className="w-60 p-1.5">
-                  <p className="px-2 pt-1 pb-1.5 text-subtitle-xs text-(--color-text-secondary)">Dashboards</p>
-                  {dashboards.some((d) => d.pinned) ? <PinnedList path={path} onFollow={() => setFly(null)} /> : <p className="px-2 pb-1.5 text-body-sm text-(--color-text-tertiary)">Pin a dashboard to keep it here.</p>}
+                  <Link href={DASHBOARDS_HREF} onClick={() => setFly(null)} className="block rounded-(--module-radius) px-2 pt-1 pb-1.5 text-subtitle-xs text-(--color-text-secondary) hover:text-(--color-text-primary)">
+                    Dashboards
+                  </Link>
+                  <p className="px-2 pt-1 pb-1 text-body-sm text-(--color-text-tertiary)">Pinned</p>
+                  {dashboards.some((d) => d.pinned) ? <PinnedList path={path} onFollow={() => setFly(null)} /> : <PinHint className="px-2 pb-1.5" onFollow={() => setFly(null)} />}
                 </div>,
               )}
             >
               <LayoutDashboard aria-hidden />
-            </button>
+            </Link>
           </li>
         )}
         <li>
@@ -615,7 +639,7 @@ function MobileWorkspace({ path, onFollow }: { path: string; onFollow: () => voi
             Search chats
           </button>
         </li>
-        {[{ href: AGENTS_HREF, label: "Agents", Icon: Bot }, { href: PNL_HREF, label: "P&L", Icon: ChartColumn }, ...bottom].map(({ href, label, Icon }) => {
+        {[{ href: AGENTS_HREF, label: "Agents", Icon: Bot }, { href: DASHBOARDS_HREF, label: "Dashboards", Icon: LayoutDashboard }, { href: PNL_HREF, label: "P&L", Icon: ChartColumn }, ...bottom].map(({ href, label, Icon }) => {
           const on = href === AGENTS_HREF ? onAgents(path) : path.startsWith(href);
           return (
             <li key={href}>

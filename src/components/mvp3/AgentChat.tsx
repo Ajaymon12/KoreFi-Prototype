@@ -29,6 +29,7 @@ import { OrderAction } from "./OrderAction";
 import { OrderDraft } from "./OrderDraft";
 import { activityLog } from "@/lib/mvp3/activity";
 import { PointLayer } from "./PointLayer";
+import { FileAskZone } from "./FileAskZone";
 import { Welcome, useOnboarding } from "./Onboarding";
 import { iconButton, pill } from "@/components/mvp3/styles";
 
@@ -118,6 +119,9 @@ export function Composer({ placeholder, onSend, intercept }: { placeholder?: str
   const docs = !intercept && last?.role === "agent" && "reply" in last ? last.reply.docs : undefined;
   const [typingFor, setTypingFor] = useState<string | null>(null);
   const [dragging, setDragging] = useState(false);
+  // A Mon' Cafe run is paused for a real file (Auto ordering): the drop zone sends it to the engine.
+  const fileAsk = !intercept && last?.role === "agent" && "reply" in last ? last.reply.fileAsk : undefined;
+  if (fileAsk && !fileAsk.askApp && last && typingFor !== last.id) return <FileAskZone ask={fileAsk} busy={busy} onType={() => setTypingFor(last.id)} />;
   if (docs && docs.some((d) => !d.file) && last && typingFor !== last.id) {
     const take = (list: FileList | null) => {
       const names = Array.from(list ?? [], (f) => f.name);
@@ -519,6 +523,11 @@ function Reply({ reply, at, last = true }: { reply: AgentReply; at?: string; las
           {/* When it was sent, shown on hover (of the reply) or focus, beside Copy. */}
           {at && <span className="text-body-sm text-(--color-text-tertiary) opacity-0 transition-opacity group-hover/reply:opacity-100 group-focus-within/acts:opacity-100">{at}</span>}
         </div>
+        {reply.link && (
+          <Link href={reply.link.href} className={cn(chip, "self-start")}>
+            {reply.link.label}
+          </Link>
+        )}
         {last && reply.followUps && reply.followUps.length > 0 && (
           <div className="flex flex-wrap gap-1.5">
             {reply.followUps.map((f) => (
@@ -568,7 +577,10 @@ function Bubble({ m, last = true }: { m: Message; last?: boolean }) {
 /** `slot`: the right half of the chat page's header; the canvas's title bar goes there instead of its own row.
  *  Left out (full width) the canvas keeps its own bar; null while the slot mounts. */
 function Canvas({ id, slot, chatTitle }: { id: CanvasId; slot?: HTMLElement | null; chatTitle?: string }) {
-  const { setCanvas, canvasOutlets, canvasView, expanded, setExpanded, dashboards, pinReport, sample } = useAgents();
+  const { setCanvas, canvasOutlets, canvasView, expanded, setExpanded, dashboards, pinReport, sample, active } = useAgents();
+  // A chat that asked for a staff list (Schedule agent 2): its run builds the schedule shown beside it.
+  const staffAsk = active?.messages.flatMap((m) => (m.role === "agent" && "reply" in m && m.reply.fileAsk?.kind === "staff" ? [m.reply.fileAsk] : [])).at(-1);
+  const building = staffAsk ? (new URLSearchParams(staffAsk.runUrl.split("?")[1]).get("run") ?? undefined) : undefined;
   const tools = (
     <>
       <button type="button" aria-label={expanded ? "Show chat" : "Full width"} title={expanded ? "Show chat" : "Full width"} onClick={() => setExpanded(!expanded)} className={iconBtn}>
@@ -589,7 +601,7 @@ function Canvas({ id, slot, chatTitle }: { id: CanvasId; slot?: HTMLElement | nu
     if (!d) return null;
     return (
       <aside aria-label={d.title} className={sheet} data-canvas-sheet>
-        {d.id === "dash-schedule" ? <ScheduleDashboard d={d} actions={tools} view={canvasView} /> : <AgentDashboard d={d} actions={tools} padRight headerTo={slot} chatTitle={chatTitle} />}
+        {d.id === "dash-schedule" ? <ScheduleDashboard key={building ?? "schedule"} d={d} actions={tools} view={canvasView} building={building} /> : <AgentDashboard d={d} actions={tools} padRight headerTo={slot} chatTitle={chatTitle} />}
       </aside>
     );
   }

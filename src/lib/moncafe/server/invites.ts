@@ -2,13 +2,21 @@
 // Everything is kept in one mc_connections row (piece "schedule-invites"), like the knowledge base, so it needs no new
 // table. Changes go one at a time: the tick, a button tap and a new schedule can all land together.
 
+import { judgeCover } from "./judgment";
 import { DEMO_STAFF, type DemoStaffId } from "../demoStaff";
-import { askTimeOff, chooseCover, clockReport, coverOptions, decideDayOff, decideTrade, emptyStore, inviteStaff, markOut, runJob, saveWeek, sickCall, staffSays, staffTake, staffTap, swapShift, takeShift, type CoverOption, type Ctx, type Job, type SavedWeek, type ShiftRef, type Store } from "./cover";
+import { askTimeOff, botTap, chooseCover, clockReport, coverOptions, decideDayOff, decideTrade, emptyStore, fillShift, inviteStaff, inviteSummary, simulateLate, staffLate, markOut, memberName, openingNow, pendingReply, runJob, saveWeek, sickCall, staffReply, staffSays, staffSkip, staffTake, staffTap, swapShift, takeShift, type CoverOption, type Ctx, type Job, type SavedWeek, type ShiftRef, type Store } from "./cover";
+import { checkFile, decideOrder, fileKindOf, isOrderJob, orderingSays, orderingStep, runOrderJob, waitingOn, waitOver, type Gate, type Source, type StepResult } from "./ordering";
+import { FileError, KIND_NAME, keepFile, readFile, rowsFromFile, rowsFromSheet, type FileKind } from "./files";
 import { db } from "./db";
+import { fileArrived, wantsFiles } from "./events";
 import { telegramConnection, type ConnectionRow } from "./engine";
+import { aiConfigured } from "./ai";
 import { getKnowledge } from "./knowledge";
+import { answerStaff } from "./staffGuide";
 import { parseManager, parseStaff } from "./phrases";
-import { answerTap, editMessage, escapeHtml, sendMessage, type TgMessage, type TgTap } from "./telegram";
+import { inboundWhatsApp, placeCall, sendWhatsApp, whatsappConfigured } from "./twilio";
+import { emptyWhatsApp, handleWhatsApp, withWhatsApp } from "./whatsapp";
+import { answerTap, editMessage, escapeHtml, getUpdates, sendMessage, type TgMessage, type TgTap } from "./telegram";
 
 export const INVITES_PIECE = "schedule-invites";
 export const STAFF_PIECE = "telegram-staff";
@@ -55,7 +63,7 @@ async function context(from?: string): Promise<Ctx> {
   const chats = managerChats(c);
   const knowledge = await getKnowledge();
   const rows = await db.select<ConnectionRow>("mc_connections", { org: "eq.moncafe", piece: `eq.${STAFF_PIECE}` });
-  const bots = DEMO_STAFF.flatMap((d) => rows.filter((r) => r.meta.plays === d.id).slice(0, 1).map((r) => ({ ...d, secret: r.secret })));
+  const bots = DEMO_STAFF.flatMap((d) => rows.filter((r) => r.meta.plays === d.id).slice(0, 1).map((r) => ({ ...d, secret: r.secret, chat: r.meta.dmChatId ? String(r.meta.dmChatId) : "" })));
   const manager: Ctx["io"]["manager"] = async (chat, html, buttons) => (await sendMessage(c.secret, chat, html, true, buttons)).message_id;
   return {
     knowledge,
@@ -64,14 +72,26 @@ async function context(from?: string): Promise<Ctx> {
     chat: from ?? owner,
     boss: from && from !== owner ? Object.keys(chats).find((id) => chats[id].id === from) : undefined,
     chatFor: (outlet) => chats[knowledge.outlets.find((o) => o.name === outlet)?.managerId ?? ""]?.id ?? owner,
+    answer: aiConfigured() ? (q) => answerStaff(q, knowledge) : undefined,
+    judge: aiConfigured() && knowledge.team.trim() ? (shift, people) => judgeCover(knowledge.team, shift, people) : undefined,
     io: {
       manager,
-      editManager: async (chat, id, html) => void (await editMessage(c.secret, chat, id, html).catch((e) => console.warn("[moncafe] message not updated:", e instanceof Error ? e.message : e))),
+      editManager: async (chat, id, html, buttons) => void (await editMessage(c.secret, chat, id, html, buttons).catch((e) => console.warn("[moncafe] message not updated:", e instanceof Error ? e.message : e))),
       group: async (html, buttons) => {
         if (!group) throw new Error("Choose the staff group in Integrations → Telegram.");
         await sendMessage(c.secret, group, html, true, buttons);
       },
       // A bot missing from the group shouldn't stop the demo: the reply still counts, and the owner is told.
+      // Real calls (Twilio Voice). MONCAFE_CALL_TO rings one phone for every call in the demo.
+      call: async (_name, phone, say) => {
+        const r = await placeCall(phone, say);
+        return `${r.to}, ${r.status}`;
+      },
+      // Schedule agent 2's hands-on demo: the bot's private chat with the presenter, who pressed Start there.
+      dm: async (name, html, buttons) => {
+        const bot = bots.find((b) => b.name === name);
+        return bot?.chat ? (await sendMessage(bot.secret, bot.chat, html, true, buttons)).message_id : null;
+      },
       staff: async (name, text) => {
         const bot = bots.find((b) => b.name === name);
         try {
@@ -87,10 +107,11 @@ async function context(from?: string): Promise<Ctx> {
 /** Keeps a new schedule, and sends each manager who has their own chat the part that's theirs. */
 export async function saveSchedule(s: SavedWeek) {
   touch();
-  await change((store) => saveWeek(store, s));
+  const knowledge = await getKnowledge();
+  await change((store) => saveWeek(store, s, knowledge));
   const c = await telegramConnection("").catch(() => null);
   if (!c) return;
-  const { managers } = await getKnowledge();
+  const { managers } = knowledge;
   for (const [id, chat] of Object.entries(managerChats(c))) {
     const name = managers.find((m) => m.id === id)?.name;
     const outlets = s.outlets.filter((o) => o.manager === name);
@@ -110,7 +131,8 @@ export async function runDueReplies() {
   await change(async (store) => {
     const jobs = store.queue.filter(due).sort((a, b) => a.at - b.at);
     store.queue = store.queue.filter((j) => !jobs.includes(j));
-    for (const j of jobs) await runJob(store, j, ctx).catch((e) => console.warn("[moncafe] staff reply failed:", e instanceof Error ? e.message : e));
+    const both = withWhatsApp(ctx, store, sendWhatsApp);
+    for (const j of jobs) await (isOrderJob(j) ? runOrderJob : runJob)(store, j, both).catch((e) => console.warn("[moncafe] staff reply failed:", e instanceof Error ? e.message : e));
   });
 }
 
@@ -118,8 +140,8 @@ export async function runDueReplies() {
 export async function handleTap(c: ConnectionRow, tap: TgTap) {
   const [kind, a, b, d] = (tap.data ?? "").split(":");
   const chat = String(tap.message?.chat.id ?? "");
-  const staff = kind === "rsvp" || kind === "ans" || kind === "take";
-  if (!staff && !["invite", "cover", "off", "trade"].includes(kind)) return;
+  const staff = kind === "rsvp" || kind === "ans" || kind === "take" || kind === "skip" || kind === "eta";
+  if (!staff && !["invite", "cover", "off", "trade", "order", "fill"].includes(kind)) return;
   touch();
   const allowed = staff ? chat === String(c.meta.staffChatId) : chat === String(c.meta.defaultChatId) || Object.values(managerChats(c)).some((m) => m.id === chat);
   let notice = "Only the manager can do this.";
@@ -127,14 +149,26 @@ export async function handleTap(c: ConnectionRow, tap: TgTap) {
     try {
       if (staff) {
         const ctx = await context();
-        const r = await change((store) => (kind === "take" ? staffTake(store, a, tap.from.id, ctx) : staffTap(store, kind, a, Number(b), d === "y", tap.from.id, ctx)));
+        const r = await change((store) => {
+          const both = withWhatsApp(ctx, store, sendWhatsApp, "telegram");
+          if (kind === "skip") return staffSkip(store, a, Number(b), d, tap.from.id, both);
+          if (kind === "eta") return staffLate(store, a, b, Number(d), tap.from.id, both);
+          return kind === "take" ? staffTake(store, a, tap.from.id, both) : staffTap(store, kind, a, Number(b), d === "y", tap.from.id, both);
+        });
         notice = r.notice;
         if (r.line) await editMessage(c.secret, chat, tap.message.message_id, `${escapeHtml(tap.message.text ?? "")}\n\n${r.line}`).catch(() => {});
       } else {
         const ctx = await context(chat);
-        notice = await change((store) => (kind === "invite" ? inviteStaff(store, a, ctx) : kind === "off" ? decideDayOff(store, a, b === "y", ctx) : kind === "trade" ? decideTrade(store, a, b === "y", ctx) : chooseCover(store, a, b, ctx)));
+        notice = await change((store) => {
+          const both = withWhatsApp(ctx, store, sendWhatsApp);
+          // Hands-on demo: the manager who taps Invite staff is the one who hears how it goes.
+          if (kind === "invite" && store.handsOn?.week === a) store.handsOn.chat = chat;
+          if (kind === "fill") return fillShift(store, a, b, both);
+          return kind === "invite" ? inviteStaff(store, a, both) : kind === "order" ? decideOrder(store, a, b, both) : kind === "off" ? decideDayOff(store, a, b === "y", both) : kind === "trade" ? decideTrade(store, a, b === "y", both) : chooseCover(store, a, b, both);
+        });
         // The notice on a tap disappears, so what happened to the invites stays in the chat too.
-        if (kind === "invite") await ctx.io.manager(chat, escapeHtml(notice));
+        // Only when it sent something: "already invited" stays a pop-up, not another message.
+        if (kind === "invite" && !notice.includes("already been invited")) await ctx.io.manager(chat, escapeHtml(notice));
       }
     } catch (e) {
       notice = e instanceof Error ? e.message : String(e);
@@ -144,22 +178,114 @@ export async function handleTap(c: ConnectionRow, tap: TgTap) {
   await answerTap(c.secret, tap.id, notice);
 }
 
+/** "Summary": the last invite round's summary again, in this chat. */
+async function summaryNow(store: Store, ctx: Ctx) {
+  const week = store.latest;
+  if (!week || !(await inviteSummary(store, week, ctx, ctx.chat))) await ctx.io.manager(ctx.chat, "Nobody has been sent this week's shifts yet. Tap Invite staff first.");
+}
+
 /** "Tessa is sick Tuesday", "Swap Tessa on Wednesday", "Who hasn't clocked in?", "Any time off?". False: it's something else, for the other agents. */
 export async function handleManagerMessage(m: TgMessage, text: string): Promise<boolean> {
   const says = parseManager(text, new Date());
   if (!says) return false;
   touch();
   const ctx = await context(String(m.chat.id));
-  await change((store) => (says.do === "sick" ? sickCall(store, says, ctx) : says.do === "swap" ? swapShift(store, says, ctx) : says.do === "clock" ? clockReport(store, ctx) : askTimeOff(store, ctx)));
+  if (says.do === "stock") {
+    await startStockCheck(ctx);
+    return true;
+  }
+  await change((store) => {
+    const both = withWhatsApp(ctx, store, sendWhatsApp);
+    if (says.do === "summary") return summaryNow(store, both);
+    if (says.do === "late") return simulateLate(store, says.who, both);
+    return says.do === "sick" ? sickCall(store, says, both) : says.do === "swap" ? swapShift(store, says, both) : says.do === "clock" ? clockReport(store, both) : says.do === "checklist" ? openingNow(store, both) : askTimeOff(store, both);
+  });
   return true;
 }
+
+/**
+ * "Stock check" from a manager: starts a run of the Auto ordering flow now, the same run its 10 AM schedule starts,
+ * so the agent page shows it node by node. Loaded here, not at the top: the engine imports this file.
+ */
+async function startStockCheck(ctx: Ctx) {
+  await ctx.io.manager(ctx.chat, STOCK_STARTED);
+  void startStockRun();
+}
+export const STOCK_STARTED = "🧺 Starting the stock check. Staff on shift get asked now, and you'll get each order to approve.";
+/** Not awaited by callers inside change(): the run's own steps wait for the store. */
+export async function startStockRun() {
+  try {
+    const [{ skillFlow }, { runFlow }] = await Promise.all([import("./agents"), import("./engine")]);
+    const flow = await skillFlow("auto-ordering");
+    if (!flow) throw new Error("The Auto ordering agent isn't set up.");
+    await runFlow(flow, "telegram", { firedAt: new Date().toISOString(), from: "manager" });
+  } catch (e) {
+    console.warn("[moncafe] stock check failed:", e instanceof Error ? e.message : e);
+  }
+}
+
+/** One node of the Auto ordering flow (server/ordering), run against the Schedule agent's store. */
+export async function orderingNow(key: string, input: Record<string, unknown>, gate: Gate, src?: Source): Promise<StepResult> {
+  touch();
+  const ctx = await context();
+  return change((store) => orderingStep(key, input, store, withWhatsApp(ctx, store, sendWhatsApp), gate, src));
+}
+
+/** Whether a paused node of the Auto ordering flow can go on. Only reads, so the clock can ask on every tick. */
+export async function orderingWaitOver(key: string, input: Record<string, unknown>, since: number): Promise<boolean> {
+  const kind = fileKindOf(key, input);
+  return waitOver(key, input, await readStore(), Date.now(), since, kind && (await readFile(kind)), kind === "staff" ? await getKnowledge() : undefined);
+}
+
+/**
+ * A file or Google Sheet link for the Auto ordering agent, from the KoreFi chat or Telegram. `kind`: what it is; left
+ * out, what the agent last asked for. Checked, then kept: a paused run that waits for it carries on at the next tick.
+ * Throws a FileError (shown to the owner) if it can't be used.
+ */
+export async function receiveFile(f: { kind?: FileKind; name: string; bytes?: Uint8Array; sheetUrl?: string; from: "chat" | "telegram" }): Promise<{ kind: FileKind; summary: string; started: number }> {
+  const store = await readStore();
+  const rows = f.sheetUrl ? await rowsFromSheet(f.sheetUrl) : rowsFromFile(f.bytes ?? new Uint8Array(), f.name);
+  const knowledge = await getKnowledge();
+  // Nobody asked: an agent that starts on a new file may want it. Its columns say which kind it is.
+  const kind = f.kind ?? store.fileAsk?.kind ?? ((await wantsFiles()) ? guessKind(rows, knowledge) : undefined);
+  if (!kind) throw new FileError("No agent is waiting for a file right now.");
+  const { file, summary } = await keepFile({ kind, name: f.name, from: f.from, rows, sheetUrl: f.sheetUrl }, (r) => checkFile(kind, r, new Date(), knowledge));
+  touch();
+  const started = await fileArrived(file, summary);
+  // Asked in Telegram too: say it came, so the owner doesn't send it twice.
+  if (f.from === "chat" && store.fileAsk?.kind === kind) {
+    const c = await telegramConnection("").catch(() => null);
+    const owner = c?.meta.defaultChatId;
+    if (c && owner) await sendMessage(c.secret, String(owner), `✅ Got ${KIND_NAME[kind]} from the KoreFi chat (${escapeHtml(f.name)}): ${escapeHtml(summary)}. The run carries on.`, true).catch(() => {});
+  }
+  return { kind, summary, started };
+}
+
+/** The kind whose columns the rows have (staff list, shifts, order list); a FileError if none fits. */
+function guessKind(rows: Parameters<typeof checkFile>[1], knowledge: Awaited<ReturnType<typeof getKnowledge>>): FileKind {
+  for (const k of ["staff", "shifts", "order-list"] as FileKind[]) {
+    try {
+      checkFile(k, rows, new Date(), knowledge);
+      return k;
+    } catch {
+      // not this kind
+    }
+  }
+  throw new FileError("I couldn't tell what that file is. Send a staff list, today's shifts or an order list.");
+}
+
+/** Whether the Auto ordering agent is waiting for a file (a Telegram document or Sheet link is then for it). */
+export const fileAsked = async () => (await readStore()).fileAsk?.kind;
 
 /** What the owner can do from KoreFi. The same steps as the buttons in Telegram, so both stay in step. */
 export type ScheduleAction = { week: string } & ({ do: "invite" } | { do: "out"; shift: ShiftRef } | { do: "take"; shift: ShiftRef; name: string });
 export async function fromKoreFi(a: ScheduleAction): Promise<string> {
   touch();
   const ctx = await context();
-  return change((store) => (a.do === "invite" ? inviteStaff(store, a.week, ctx) : a.do === "out" ? markOut(store, a.week, a.shift, ctx) : takeShift(store, a.week, a.shift, a.name, ctx)));
+  return change((store) => {
+    const both = withWhatsApp(ctx, store, sendWhatsApp);
+    return a.do === "invite" ? inviteStaff(store, a.week, both) : a.do === "out" ? markOut(store, a.week, a.shift, both) : takeShift(store, a.week, a.shift, a.name, both);
+  });
 }
 
 const playedBy = async () => {
@@ -176,9 +302,103 @@ export async function whoCanTake(week: string, shift: ShiftRef): Promise<CoverOp
 
 /** A real person writing in the staff group. Anything that isn't for the agent is left alone. */
 export async function handleStaffMessage(m: TgMessage) {
-  const says = m.text && m.from && !m.from.is_bot ? parseStaff(m.text, new Date()) : null;
-  if (!says) return;
+  if (!m.text || !m.from || m.from.is_bot) return;
+  const text = m.text;
+  const user = m.from.id;
+  const says = parseStaff(text, new Date());
+  // Someone asked for a stock count or a delivery check: their reply ("whole milk 6", "all here") is for the Ordering agent.
+  const before = await readStore();
+  const name = memberName(before, user);
+  const pending = !!name && pendingReply(before, name, new Date());
+  if (!says && !pending && !(name && waitingOn(before, name))) return;
   touch();
   const ctx = await context();
-  await change((store) => staffSays(store, m.from!.id, says, ctx));
+  await change(async (store) => {
+    const both = withWhatsApp(ctx, store, sendWhatsApp, "telegram");
+    if (name && (await orderingSays(store, name, text, both))) return;
+    // They have a question open (their shifts, a cover ask): read what they wrote in their own words first.
+    if (name && (await staffReply(store, name, text, both).catch((e) => void console.warn("[moncafe] staff reply not read:", e instanceof Error ? e.message : e)))) return;
+    if (says) await staffSays(store, user, says, both);
+  });
+}
+
+/** New WhatsApp messages, read on every tick. Does nothing without the TWILIO_ settings. */
+export async function pollWhatsApp() {
+  if (!whatsappConfigured()) return;
+  const messages = await inboundWhatsApp();
+  const before = (await readStore()).wa;
+  // The first time, only the last few minutes: older messages were never meant for the agent.
+  const since = before?.since ?? Date.now() - 10 * 60_000;
+  const fresh = messages.filter((m) => m.at >= since && !before?.seen.includes(m.sid));
+  if (!fresh.length && before?.since) return;
+  const ctx = fresh.length ? await context() : null;
+  if (fresh.length) touch();
+  await change(async (store) => {
+    const wa = (store.wa ??= emptyWhatsApp());
+    wa.since ??= since;
+    for (const m of fresh.filter((x) => !wa.seen.includes(x.sid))) {
+      // Marked first: a message that fails isn't answered again and again.
+      wa.seen = [...wa.seen, m.sid].slice(-60);
+      await handleWhatsApp(store, m.phone, m.text, ctx!, sendWhatsApp).catch((e) => console.warn("[moncafe] WhatsApp message failed:", e instanceof Error ? e.message : e));
+    }
+  });
+}
+
+// ───────── Schedule agent 2's hands-on demo: the staff bots' private chats ─────────
+
+const staffPolling = new Set<string>();
+
+/**
+ * Reads each staff bot's private chat: pressing Start there makes it the chat that bot's invites and cover asks go to
+ * (meta.dmChatId), and the presenter's taps on them are that staff member's answers (cover botTap).
+ */
+export async function pollStaffBots() {
+  const rows = await db.select<ConnectionRow>("mc_connections", { org: "eq.moncafe", piece: `eq.${STAFF_PIECE}` });
+  for (const r of rows) {
+    const who = DEMO_STAFF.find((d) => d.id === r.meta.plays);
+    if (!who || staffPolling.has(r.id)) continue;
+    staffPolling.add(r.id);
+    try {
+      const updates = await getUpdates(r.secret, Number(r.meta.updateOffset ?? 0) || undefined);
+      if (!updates.length) continue;
+      const meta: Record<string, unknown> = { ...r.meta, updateOffset: updates[updates.length - 1].update_id + 1 };
+      const typed: string[] = [];
+      for (const u of updates) {
+        const m = u.message;
+        if (m?.chat.type !== "private") continue;
+        meta.dmChatId = String(m.chat.id);
+        // Something the presenter wrote for them, in the staff member's own words: read after the chat is saved.
+        if (m.text && !m.text.startsWith("/") && !m.from?.is_bot) {
+          typed.push(m.text);
+          continue;
+        }
+        const name = escapeHtml(who.name.split(" ")[0]);
+        await sendMessage(r.secret, m.chat.id, `You're playing <b>${escapeHtml(who.name)}</b> in the Mon' Cafe demo.\n\n${name}'s shifts and cover asks come here. Tap Yes or No for ${name}, or leave them: KoreFi calls whoever doesn't answer.`, true).catch(() => {});
+      }
+      await db.update("mc_connections", r.id, { meta });
+      for (const text of typed) await staffBotSays(r, who.name, text, String(meta.dmChatId));
+      for (const u of updates) if (u.callback_query) await staffBotTap(r, who.name, u.callback_query).catch((e) => console.warn("[moncafe] staff bot tap failed:", e instanceof Error ? e.message : e));
+    } catch (e) {
+      console.warn(`[moncafe] ${who.name}'s bot poll failed:`, e instanceof Error ? e.message : e);
+    } finally {
+      staffPolling.delete(r.id);
+    }
+  }
+}
+
+/** Words typed in a staff bot's private chat: read as that person's reply. If it isn't about their shifts, the bot says what it's for. */
+async function staffBotSays(r: ConnectionRow, name: string, text: string, chat: string) {
+  touch();
+  const ctx = await context();
+  const done = await change((store) => staffReply(store, name, text, withWhatsApp(ctx, store, sendWhatsApp)).catch((e) => (console.warn("[moncafe] staff reply not read:", e instanceof Error ? e.message : e), false)));
+  if (!done) await sendMessage(r.secret, chat, `Tap Yes or No on ${name.split(" ")[0]}'s shifts, or write what ${name.split(" ")[0]} would say, like “I can't do Tuesday, but Thursday is fine”.`).catch(() => {});
+}
+
+async function staffBotTap(r: ConnectionRow, name: string, tap: TgTap) {
+  if (!tap.message) return void (await answerTap(r.secret, tap.id, "That message is too old."));
+  touch();
+  const ctx = await context();
+  const res = await change((store) => botTap(store, name, tap.data ?? "", withWhatsApp(ctx, store, sendWhatsApp)));
+  if (res.line || res.buttons) await editMessage(r.secret, tap.message.chat.id, tap.message.message_id, `${escapeHtml(tap.message.text ?? "")}${res.line ? `\n\n${res.line}` : ""}`, res.buttons ?? []).catch(() => {});
+  await answerTap(r.secret, tap.id, res.notice);
 }

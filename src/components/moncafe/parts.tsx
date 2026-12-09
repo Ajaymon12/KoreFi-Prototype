@@ -16,6 +16,18 @@ export function TelegramMark({ size = 40 }: { size?: number }) {
   );
 }
 
+export function WhatsAppMark({ size = 40 }: { size?: number }) {
+  const inner = Math.round(size * 0.6);
+  return (
+    <span aria-hidden className="grid shrink-0 place-items-center rounded-circle border border-(--color-border-default) bg-white" style={{ width: size, height: size }}>
+      <svg viewBox="0 0 24 24" width={inner} height={inner} fill="none">
+        <path d="M12 2a10 10 0 0 0-8.6 15.1L2 22l5-1.3A10 10 0 1 0 12 2Z" fill="#25D366" />
+        <path d="M8.9 7.4c.2 0 .5 0 .7.5l.8 1.9c.1.2 0 .4-.1.6l-.5.6c-.1.2-.2.3 0 .6.5.9 1.8 2.2 3.1 2.7.3.1.5.1.6-.1l.7-.9c.2-.2.4-.2.6-.1l1.8.9c.3.1.4.3.4.5 0 .9-.7 1.9-1.7 2-1 .2-2.6.1-4.8-1.2-2.2-1.5-3.7-3.8-3.8-5.1 0-1.4.7-2.3 1.1-2.7.3-.2.8-.2 1.1-.2Z" fill="white" />
+      </svg>
+    </span>
+  );
+}
+
 /** A small spreadsheet grid in Google Sheets green, on the directory's white tile (matches TelegramMark). */
 export function GoogleSheetsMark({ size = 40 }: { size?: number }) {
   const inner = Math.round(size * 0.56);
@@ -72,3 +84,13 @@ export const ago = (iso: string | number) => {
   if (s < 86400) return `${Math.floor(s / 3600)} h ago`;
   return new Date(iso).toLocaleDateString(undefined, { month: "short", day: "numeric" });
 };
+
+/** A scheduling app (7shifts, Homebase, …) in Integrations: a plain lettermark, not the app's own logo. */
+export function SchedulingAppMark({ name, size = 40 }: { name: string; size?: number }) {
+  const letters = name.replace(/[^A-Za-z0-9 ]/g, "").split(" ").map((w) => w[0]).join("").slice(0, 2).toUpperCase();
+  return (
+    <span aria-hidden className="grid shrink-0 place-items-center rounded-circle border border-(--color-border-default) bg-(--color-background-secondary) font-medium text-(--color-text-secondary)" style={{ width: size, height: size, fontSize: Math.round(size * 0.34) }}>
+      {letters}
+    </span>
+  );
+}

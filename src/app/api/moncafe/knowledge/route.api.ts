@@ -1,6 +1,7 @@
 import { handler } from "@/lib/moncafe/server/http";
 import { getKnowledge, saveKnowledge } from "@/lib/moncafe/server/knowledge";
-import { FIELD_MAX, LIMIT_KEYS, LIMITS, NOTE_MAX, NOTES, parseHours, parseTime, ROLE_IDS, SHIFT_KEYS, type Knowledge, type NoteKey } from "@/lib/moncafe/knowledge";
+import { appOf, FIELD_MAX, LIMIT_KEYS, LIMITS, NOTE_MAX, NOTES, parseHours, parseTime, ROLE_IDS, SHIFT_KEYS, type Knowledge, type NoteKey } from "@/lib/moncafe/knowledge";
+import { validTz } from "@/lib/moncafe/time";
 
 export const dynamic = "force-dynamic";
 
@@ -51,6 +52,14 @@ export const PUT = handler(async (req: Request) => {
     const off = LIMIT_KEYS.find((k) => !within(limits?.[k], LIMITS[k].min, LIMITS[k].max));
     if (off) return bad(`${LIMITS[off].label}: use a number from ${LIMITS[off].min} to ${LIMITS[off].max}.`);
     patch.limits = Object.fromEntries(LIMIT_KEYS.map((k) => [k, limits[k]])) as Knowledge["limits"];
+  }
+  if (body.timezone !== undefined) {
+    if (!validTz(body.timezone)) return bad("Pick a time zone from the list.");
+    patch.timezone = body.timezone;
+  }
+  if (body.schedulingApp !== undefined) {
+    if (body.schedulingApp !== "" && !appOf(body.schedulingApp)) return bad("Pick a scheduling app from the list.");
+    patch.schedulingApp = body.schedulingApp;
   }
   return Response.json(await saveKnowledge(patch));
 });

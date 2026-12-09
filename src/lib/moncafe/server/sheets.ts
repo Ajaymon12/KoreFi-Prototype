@@ -18,7 +18,7 @@ function exportUrl(url: string, sheetName?: string): string {
 }
 
 /** A minimal CSV reader: quoted fields, escaped quotes ("" inside a field), CRLF or LF rows. */
-function parseCsv(text: string): string[][] {
+export function parseCsv(text: string): string[][] {
   const rows: string[][] = [];
   let row: string[] = [];
   let field = "";
@@ -67,7 +67,10 @@ export function toIsoDay(v: string | undefined): string | null {
   let m = /^(\d{4})-(\d{2})-(\d{2})/.exec(s);
   if (m) return `${m[1]}-${m[2]}-${m[3]}`;
   m = /^(\d{1,2})\/(\d{1,2})\/(\d{4})$/.exec(s);
-  return m ? `${m[3]}-${m[1].padStart(2, "0")}-${m[2].padStart(2, "0")}` : null;
+  if (m) return `${m[3]}-${m[1].padStart(2, "0")}-${m[2].padStart(2, "0")}`;
+  // An Excel date that came through as its serial number (days since 1899-12-30).
+  m = /^(\d{5})(?:\.\d+)?$/.exec(s);
+  return m ? new Date(Date.UTC(1899, 11, 30) + Number(m[1]) * 86400000).toISOString().slice(0, 10) : null;
 }
 
 const shift = (iso: string, days: number) => new Date(Date.parse(`${iso}T00:00:00Z`) + days * 86400000).toISOString().slice(0, 10);

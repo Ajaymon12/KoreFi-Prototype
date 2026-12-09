@@ -5,13 +5,16 @@ import { handler, view } from "@/lib/moncafe/server/http";
 import { KNOWLEDGE_PIECE } from "@/lib/moncafe/server/knowledge";
 import { INVITES_PIECE, STAFF_PIECE } from "@/lib/moncafe/server/invites";
 import { DEMO_STAFF } from "@/lib/moncafe/demoStaff";
-import type { ConnectionRow } from "@/lib/moncafe/server/engine";
+import { FILES_PIECE } from "@/lib/moncafe/server/files";
+import type { ConnectionRow, FlowRow } from "@/lib/moncafe/server/engine";
 
 export const dynamic = "force-dynamic";
 
 export const GET = handler(async () => {
-  const rows = await db.select<ConnectionRow>("mc_connections", { org: "eq.moncafe", piece: `not.in.(${KNOWLEDGE_PIECE},${INVITES_PIECE})`, order: "created_at.desc" });
-  return Response.json(rows.map(view));
+  const [rows, flows] = await Promise.all([db.select<ConnectionRow>("mc_connections", { org: "eq.moncafe", piece: `not.in.(${KNOWLEDGE_PIECE},${INVITES_PIECE},${FILES_PIECE})`, order: "created_at.desc" }), db.select<FlowRow>("mc_flows", { org: "eq.moncafe" })]);
+  // Which agents read each sheet, so Integrations can say what a disconnect breaks.
+  const defs = flows.map((f) => ({ name: f.name, json: JSON.stringify(f.definition ?? {}) }));
+  return Response.json(rows.map((c) => (c.piece === "google-sheets" ? { ...view(c), usedBy: defs.filter((d) => d.json.includes(`"${c.id}"`)).map((d) => d.name) } : view(c))));
 });
 
 /**

@@ -1,4 +1,5 @@
 import type { ScheduleAction } from "@/lib/moncafe/server/invites";
+import type { RunTime } from "@/lib/moncafe/scheduleAsk";
 import { Coins, ShieldCheck, WandSparkles, type LucideIcon } from "lucide-react";
 import { LAST, WEEKS, totals, type Totals } from "@/components/finance/PnlStory";
 import { TYPICAL } from "@/lib/finance/costSettings";
@@ -123,7 +124,7 @@ export type AgentReply = {
   /** An action card only the owner can answer (Masa's payout week: "ue-9qx4"). */
   action?: "ue-9qx4";
   /** Changes to Mon' Cafe's staff schedule the owner can make from the reply (components/moncafe/ScheduleButtons). */
-  scheduleButtons?: { label: string; action: ScheduleAction }[];
+  scheduleButtons?: { label: string; action: ScheduleAction | { do: "runTime"; time: RunTime } }[];
   /** A small table in the reply (an uploaded file read back). */
   table?: { head: string[]; rows: string[][] };
   /** What the agent needs from the owner, ticked off as each arrives. */
@@ -163,6 +164,13 @@ export type AgentReply = {
   sheet?: boolean;
   /** Documents the agent needs from the owner (labor leakage), each ticked off once its file is in. */
   docs?: DocRequest[];
+  /**
+   * A real file a Mon' Cafe run is paused for (Auto ordering's shifts or order list, server/files). The composer becomes
+   * a drop zone that sends it to the engine; a pasted Google Sheet link works too. `runUrl`: the run on the canvas.
+   */
+  fileAsk?: { kind: "shifts" | "order-list" | "staff"; label: string; runUrl: string; app?: string; /** Asking which scheduling app first: no drop zone yet. */ askApp?: boolean };
+  /** A link under the reply ("Watch the run"). */
+  link?: { label: string; href: string };
 };
 
 export type LaborDoc = "timesheets" | "payroll" | "schedule";
@@ -622,8 +630,10 @@ export const FOLDERS: Folder[] = [
     skills: [
       { id: "labor-forecast", name: "Labor forecast", blurb: "Tells you how many staff to have each day and shift, based on past sales and past staffing.", state: "idle", cadence: "Every Monday, 8:00 AM", access: ["POS", "Payroll"] },
       { id: "labor-leakage", name: "Labor leakage", blurb: "Shows which days or weeks you were overstaffed for your sales, and what the extra hours cost.", state: "idle", cadence: "Every Monday, 8:00 AM", access: ["POS", "Payroll"] },
+      { id: "overtime-watch", name: "Overtime watch", blurb: "Every morning, shows who will go over the weekly hours limit if they work the rest of their shifts, before the overtime is paid.", state: "idle", cadence: "Daily, 8:00 AM", access: ["POS"] },
       { id: "schedule", name: "Schedule generation", blurb: "Suggests a weekly shift schedule from the forecast, your labor target and compliance rules, for your managers to use.", state: "idle", cadence: "Every Thursday, 8:00 AM", access: ["POS", "Payroll"] },
-      { id: "payroll", name: "Payroll disbursement", blurb: "Checks staff pay against approved hours, including leave and overtime, and flags anything that looks off before payday.", state: "idle", cadence: "Every Friday, after the week's payouts", access: ["Payroll", "Bank account"] },
+      { id: "schedule-2", name: "Schedule agent 2", blurb: "Builds next week's schedule from your scheduling app's staff list (or a file you send in chat), invites everyone, calls whoever doesn't reply, and chases cover without overtime.", state: "idle", cadence: "Every Thursday, 8:00 AM", access: ["POS", "Payroll"] },
+      { id: "payroll", name: "Payroll check", blurb: "Checks staff pay against the hours they clocked, including overtime and pay rates, and shows anything that looks off before payday.", state: "idle", cadence: "Every Friday, 8:00 AM", access: ["Payroll", "POS"] },
     ],
   },
   {

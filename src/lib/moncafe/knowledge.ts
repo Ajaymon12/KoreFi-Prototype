@@ -5,7 +5,19 @@ export const NOTES = {
   about: "About",
   menu: "Menu",
   suppliers: "Suppliers",
+  // What the Ordering agent (Auto ordering) orders: one supplier a line, named as in Suppliers, then each item and its usual amount.
+  orderList: "Order list",
+  // The staff guide: what a "how do we do this" question is answered from. Checklists are one task a line.
+  recipes: "Recipes",
+  howTo: "How-tos",
+  opening: "Opening checklist",
+  upkeep: "Monthly upkeep",
+  // The manager's judgment about their people, used when picking who to ask to cover. Never shown to staff or used in
+  // their answers (server/knowledge asText leaves it out).
+  team: "Notes on your team",
 } as const;
+/** Notes that are only for picking cover, never part of what the AI knows when it answers anyone. */
+export const PRIVATE_NOTES: NoteKey[] = ["team"];
 export type NoteKey = keyof typeof NOTES;
 
 /** `name` is the outlet's name in the sales reports, so it isn't editable. Hours read like "6:30 AM–7 PM". */
@@ -37,12 +49,32 @@ export const LIMITS = {
   minRest: { label: "Hours off between shifts", min: 0, max: 24 },
   breakAfter: { label: "Meal break on shifts of (hours)", min: 1, max: 12 },
   breakMinutes: { label: "Meal break (minutes)", min: 0, max: 90 },
+  remindBefore: { label: "Shift reminder (hours before, 0 is off)", min: 0, max: 12 },
+  breakPremiumHours: { label: "Missed meal break costs (hours of pay, 0 is no cost)", min: 0, max: 4 },
 } as const;
 export type LimitKey = keyof typeof LIMITS;
 export const LIMIT_KEYS = Object.keys(LIMITS) as LimitKey[];
 export type Limits = Record<LimitKey, number>;
 
-export type Knowledge = Record<NoteKey, string> & { outlets: OutletInfo[]; managers: Manager[]; shifts: ShiftNeeds; pay: Pay; limits: Limits };
+/**
+ * The app a restaurant schedules staff in. Customers differ (7shifts, Homebase, …); none has a live connection yet, so
+ * the agents read a file, a Google Sheet or the KoreFi schedule instead, and say so. `api`: what its API needs.
+ */
+export const SCHEDULING_APPS = [
+  { id: "7shifts", name: "7shifts", api: "an API access token (Company Settings → Developer Tools; shifts need 7shifts' The Works plan)", export: "its employee and schedule export (CSV or Excel)" },
+  // Only 7shifts' API was looked into; the others say just what's known.
+  { id: "homebase", name: "Homebase", api: "an API connection, not built yet", export: "its staff and schedule export (CSV or Excel)" },
+  { id: "wheniwork", name: "When I Work", api: "an API connection, not built yet", export: "its staff and schedule export (CSV or Excel)" },
+  { id: "deputy", name: "Deputy", api: "an API connection, not built yet", export: "its staff and schedule export (CSV or Excel)" },
+  { id: "sling", name: "Sling", api: "an API connection, not built yet", export: "its staff and schedule export (CSV or Excel)" },
+  { id: "none", name: "No scheduling app", api: "", export: "" },
+] as const;
+export type SchedulingAppId = (typeof SCHEDULING_APPS)[number]["id"];
+export const appOf = (id: unknown) => SCHEDULING_APPS.find((a) => a.id === id);
+/** "7shifts", or "your scheduling app" when it isn't known (or there's none). */
+export const appName = (id: unknown) => (appOf(id) && id !== "none" ? appOf(id)!.name : "your scheduling app");
+
+export type Knowledge = Record<NoteKey, string> & { outlets: OutletInfo[]; managers: Manager[]; shifts: ShiftNeeds; pay: Pay; limits: Limits; /** "": not asked yet. */ schedulingApp: SchedulingAppId | ""; /** IANA zone, e.g. America/Chicago: when schedules fire. */ timezone: string };
 
 /** Per note. Every AI step carries the whole text, so it stays short. */
 export const NOTE_MAX = 3000;

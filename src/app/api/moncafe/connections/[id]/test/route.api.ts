@@ -2,7 +2,7 @@ import { db } from "@/lib/moncafe/server/db";
 import { handler, type Params } from "@/lib/moncafe/server/http";
 import { sendMessage } from "@/lib/moncafe/server/telegram";
 import { fetchSheetRows } from "@/lib/moncafe/server/sheets";
-import type { ConnectionRow } from "@/lib/moncafe/server/engine";
+import { noteSheetRead, type ConnectionRow } from "@/lib/moncafe/server/engine";
 
 export const dynamic = "force-dynamic";
 
@@ -14,6 +14,7 @@ export const POST = handler(async (req: Request, { params }: Params<"id">) => {
 
   if (c.piece === "google-sheets") {
     const rows = await fetchSheetRows(c.meta.sheetUrl as string);
+    await noteSheetRead(c.id, rows.length);
     return Response.json({ ok: true, rows: rows.slice(0, 5), count: rows.length });
   }
 
