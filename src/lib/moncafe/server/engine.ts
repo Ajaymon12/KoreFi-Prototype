@@ -15,13 +15,15 @@ import { getCosts } from "./costs";
 import { buildSchedule, parseHistory, type Schedule, type StaffRecord } from "./schedule";
 import { orderingNow, orderingWaitOver, readStore, saveSchedule } from "./invites";
 import { fileKindOf, ORDERING_STEPS, type Source } from "./ordering";
+import { INVENTORY_STEPS } from "./inventory";
 import { readFile } from "./files";
 import { placeCall, sendWhatsApp, whatsappConfigured } from "./twilio";
 import { toWhatsApp } from "./whatsapp";
 import { forecastFrom, getTimesheets, leakageFrom, payrollFrom, watchOvertime } from "./labor";
 import { DAY, isoDay, lastWeekMonday } from "../time";
 import { askOver, askResult, sendAsk, type AskOut } from "./approvals";
-import { checkWords, onlyIf, passes, toSteps, withoutOnlyIf, type FlowAction, type FlowDefinition, type FlowView, type RunView, type Step, type StepRun } from "../pieces";
+import { accessOf } from "../access";
+import { APPROVER_KEY, APPROVER_MINUTES, checkWords, onlyIf, passes, toSteps, withoutOnlyIf, type FlowAction, type FlowDefinition, type FlowView, type RunView, type Step, type StepGate, type StepRun } from "../pieces";
 import { ancestors, dependsOn } from "../graph";
 
 export type ConnectionRow = { id: string; org: string; piece: string; name: string; secret: string; meta: Record<string, unknown>; created_at: string };
@@ -325,6 +327,8 @@ async function execute(def: FlowDefinition, triggerOut: unknown, upTo?: string, 
   const waited = new Map(before.filter((r) => r.status === "waiting").map((r) => [r.name, r.since ?? Date.now()]));
   // What a waiting step had when it paused (Ask a manager: the question it sent, and any answer tapped since).
   const waitedOut = new Map(before.filter((r) => r.status === "waiting").map((r) => [r.name, r.output]));
+  // A sending step's approver: the question asked and any answer (kept on the step's entry while it waits).
+  const gates = new Map(before.filter((r) => r.status === "waiting" && r.gate).map((r) => [r.name, r.gate!]));
   let error: string | null = null;
   let paused = false;
   const done = () => ({ steps: [...results.values()].sort((x, y) => (order.get(x.name) ?? 0) - (order.get(y.name) ?? 0)), ctx, error, paused });
@@ -334,6 +338,13 @@ async function execute(def: FlowDefinition, triggerOut: unknown, upTo?: string, 
   let pending = actions.filter((a) => (!wanted || wanted.has(a.name)) && !state.has(a.name));
 
   const runOne = async (a: FlowAction) => {
+    const gate: { v?: StepGate } = {};
+    await runStep(a, gate);
+    // Whatever the step did after its approver said Send, its entry keeps who approved it.
+    const r = results.get(a.name);
+    if (r && gate.v) r.gate = gate.v;
+  };
+  const runStep = async (a: FlowAction, gate: { v?: StepGate }) => {
     const t0 = Date.now();
     const eh = a.settings.errorHandlingOptions;
     const tries = eh?.retryOnFailure.value ? 5 : 1;
@@ -346,6 +357,8 @@ async function execute(def: FlowDefinition, triggerOut: unknown, upTo?: string, 
         // "Only run this step if…": a check that fails skips the step and every step that depends on it.
         const cond = onlyIf(input);
         input = withoutOnlyIf(input);
+        const approver = typeof input[APPROVER_KEY] === "string" ? String(input[APPROVER_KEY]).trim() : "";
+        delete input[APPROVER_KEY];
         if (cond && !passes(cond)) {
           const seen = cond.value == null || cond.value === "" ? "empty" : `“${typeof cond.value === "object" ? JSON.stringify(cond.value).slice(0, 60) : String(cond.value)}”`;
           results.set(a.name, { name: a.name, title: a.displayName, status: "skipped", ms: Date.now() - t0, note: `Only runs if the value ${checkWords(cond)}; it was ${seen}.` });
@@ -355,6 +368,25 @@ async function execute(def: FlowDefinition, triggerOut: unknown, upTo?: string, 
         // A formatted Telegram message: fill its text with escaped values so the template's own <b>/<i> survive.
         if (a.settings.actionName === "send_text_message" && (a.settings.input.format ?? "html") === "html") input.text = resolve(a.settings.input.text, ctx, escapeHtml);
         const key = `${a.settings.pieceName}/${a.settings.actionName}`;
+        // Ask first: a sending step with an approver asks them (Send / Skip) before it reaches anyone, and waits.
+        const sends = accessOf({ piece: a.settings.pieceName, op: a.settings.actionName, input: a.settings.input }).sends;
+        if (approver && sends && key !== "approval/ask") {
+          const since = waited.get(a.name) ?? Date.now();
+          const g = gates.get(a.name) ?? (await askToSend(a, input, approver, sends));
+          gate.v = g;
+          if (!askOver(g, { minutes: APPROVER_MINUTES }, since)) {
+            results.set(a.name, { name: a.name, title: a.displayName, status: "waiting", input: redact(input), output: { gateWait: true, fmt: { counts: `Waiting for ${g.to} to approve` } }, ms: Date.now() - t0, since, gate: g });
+            paused = true;
+            return;
+          }
+          if (g.answer !== "Send") {
+            results.set(a.name, { name: a.name, title: a.displayName, status: "skipped", ms: Date.now() - t0, gate: g, note: g.answer ? `${g.by ?? g.to} chose ${g.answer}, so it wasn't sent.` : `${g.to} didn't answer in ${APPROVER_MINUTES / 60} hours, so it wasn't sent.` });
+            state.set(a.name, "skipped");
+            return;
+          }
+          // Approved: from here the step runs as usual (it may still wait on people itself, timed from now).
+          if ((waitedOut.get(a.name) as { gateWait?: boolean } | undefined)?.gateWait) waited.delete(a.name);
+        }
         // Ask a manager: the first time it sends the question; after that it waits for the tap (or the time limit).
         if (key === "approval/ask") {
           const since = waited.get(a.name) ?? Date.now();
@@ -370,9 +402,9 @@ async function execute(def: FlowDefinition, triggerOut: unknown, upTo?: string, 
           state.set(a.name, "done");
           return;
         }
-        // The Auto ordering nodes (server/ordering). A wait node that isn't done pauses the run here, as an
+        // The Auto ordering and Inventory agent nodes (server/ordering, server/inventory). A wait node that isn't done pauses the run here, as an
         // Activepieces waitpoint does; the clock looks at it again (resumeRun) and the run carries on from it.
-        if (ORDERING_STEPS.includes(key)) {
+        if (ORDERING_STEPS.includes(key) || INVENTORY_STEPS.includes(key)) {
           const since = waited.get(a.name) ?? Date.now();
           const r = await orderingNow(key, input, { since, first: !waited.has(a.name) }, await sourceOf(key, input));
           if (!r.done) {
@@ -536,7 +568,7 @@ async function resumeRun(run: RunView & { flow_id: string }) {
     const action = toSteps(def).find((s) => s.name === wait.name);
     if (!action) return;
     const key = `${action.piece}/${action.op}`;
-    const over = key === "approval/ask" ? askOver(wait.output, wait.input, wait.since ?? Date.now()) : await orderingWaitOver(key, wait.input ?? {}, wait.since ?? Date.now());
+    const over = wait.gate && !wait.gate.answer ? askOver(wait.gate, { minutes: APPROVER_MINUTES }, wait.since ?? Date.now()) : key === "approval/ask" ? askOver(wait.output, wait.input, wait.since ?? Date.now()) : await orderingWaitOver(key, wait.input ?? {}, wait.since ?? Date.now());
     if (!over) return;
     const trigger = run.steps.find((s) => s.name === "trigger")?.output;
     await finish(run.id, flow.id, run.trigger, await execute(def, trigger, undefined, flow.id, run.steps));
@@ -555,6 +587,14 @@ export async function testStep(flow: FlowRow, def: FlowDefinition, stepName: str
 async function saveSamples(id: string, ctx: Record<string, unknown>) {
   const f = await db.one<FlowRow>("mc_flows", id);
   if (f) await db.update("mc_flows", id, { state: { ...f.state, samples: { ...(f.state?.samples ?? {}), ...ctx } } });
+}
+
+/** The approver's question: what the step is about to send, and to whom. */
+async function askToSend(a: FlowAction, input: Record<string, unknown>, to: string, sends: string): Promise<StepGate> {
+  const text = [input.text, input.script, input.message].find((v) => typeof v === "string" && v.trim()) as string | undefined;
+  const preview = text ? `\n\n${text.replace(/<[^>]+>/g, "").trim().slice(0, 600)}` : "";
+  const out = await sendAsk({ question: `Approve before it goes out: “${a.displayName}” to ${sends}.${preview}`, choices: "Send, Skip", to, auth: input.auth });
+  return { askId: out.askId, chat: out.chat, to: out.to, messageId: out.messageId, question: out.question, choices: out.choices, answer: null };
 }
 
 /** Runs keep their inputs for debugging, minus anything that could be a secret. */

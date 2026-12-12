@@ -58,6 +58,16 @@ export const PIECES: Piece[] = [
         ],
       },
       {
+        name: "every_month",
+        title: "Every Month",
+        blurb: "Starts the agent once a month, on the day and time you pick. Short months use their last day.",
+        props: [
+          { key: "day_of_the_month", label: "Day of the month (1–31)", type: "number", required: true, default: 1 },
+          { key: "hour", label: "Hour of the day (0–23)", type: "number", required: true, default: 8 },
+          { key: "minute", label: "Minute", type: "number", default: 0 },
+        ],
+      },
+      {
         name: "every_x_minutes",
         title: "Every X Minutes",
         blurb: "Starts the agent every few minutes. Handy for testing.",
@@ -163,6 +173,40 @@ export const PIECES: Piece[] = [
         blurb: "Asks whoever is on shift at the outlet now (else whoever ordered) to check the delivery against the order: “all here”, or what's missing.",
         props: [{ key: "orders", label: "Orders", type: "text", required: true }],
       },
+      // The Inventory agent's messages (server/inventory).
+      {
+        name: "ask_count",
+        title: "Ask for the Count",
+        blurb: "“Count time”: asks one person on shift at each outlet to send the stock count, by voice or text, in the staff chat (and their bot's private chat). Each reply is heard, read and checked as it comes: units, odd numbers, what's still missing.",
+        props: [
+          { key: "on_shift", label: "Who to ask", type: "text", required: true, hint: "Find Who's On Shift's outlets." },
+          { key: "items", label: "Stock items", type: "text", required: true, hint: "Get Stock Items' items." },
+        ],
+      },
+      {
+        name: "tell_no_count",
+        title: "Tell the Manager Who Didn't Finish",
+        blurb: "Only when a count ran out of time: tells the outlet's manager what wasn't counted. Otherwise it sends nothing.",
+        props: [{ key: "counts", label: "Stock counts", type: "text", required: true }],
+      },
+      {
+        name: "ask_stock_list",
+        title: "Set Up the Stock List",
+        blurb: "When Settings → Stock items is empty, asks the outlet's manager in Telegram for what they count and order. They answer however is easiest: a voice note, text, a photo of a supplier invoice, a PDF, an Excel file or a Google Sheet link. KoreFi works out how much to keep on hand from the sales, asks only for what it can't tell (price, supplier), and saves the list when they tap ✅ Looks right. Passes straight on when the list is already there.",
+        props: [
+          { key: "outlet", label: "Outlet", type: "text", default: "Hyde Park", hint: "Whose manager is asked, and whose sales set the keep levels." },
+          { key: "minutes", label: "Wait up to (minutes)", type: "number", default: 60 },
+        ],
+      },
+      {
+        name: "approve_order",
+        title: "Ask the Manager to Approve",
+        blurb: "Sends each outlet's order check to its manager: 👍 Looks good, 🤔 What if the big order is confirmed (shows only what changes), Skip. Then the recap by supplier with Confirm and save drafts / Confirm and email. Pauses the run until every manager has answered.",
+        props: [
+          { key: "plans", label: "Orders", type: "text", required: true, hint: "Build the Supplier Recap's plans." },
+          { key: "minutes", label: "Wait up to (minutes)", type: "number", default: 240 },
+        ],
+      },
     ],
   },
   {
@@ -199,6 +243,26 @@ export const PIECES: Piece[] = [
         title: "Read Past Shifts",
         blurb: "Reads a sheet of past shifts and adds up how often each person covered a shift or didn't turn up. Sick days don't count.",
         props: [sheetConn, { key: "sheet_name", label: "Sheet (tab) name", type: "text", hint: "Blank reads the sheet's first tab. It needs the columns Name and What happened." }],
+      },
+      {
+        name: "update_week_ahead",
+        title: "Update the Week Ahead Tab",
+        blurb: "Rewrites the Week ahead tab of the Daily Inventory Check sheet for one outlet, laid out like the sample: each prep day's booked catering (firm), delivery-app and walk-in forecasts, total, what isn't confirmed yet (highlighted) and the share that's firm. Writes through the KoreFi Sheets writer (MONCAFE_SHEETS_WEBHOOK).",
+        props: [
+          { key: "sheet", label: "Google Sheet link", type: "text", required: true, hint: "The Sheets writer must run as someone who can edit it." },
+          { key: "outlet", label: "Outlet", type: "text", default: "Hyde Park", hint: "The sheet is for one outlet, like the sample's one kitchen." },
+          { key: "demand", label: "Sales forecast", type: "text", required: true, hint: "Get Sales Forecast's demand." },
+        ],
+      },
+      {
+        name: "update_count_sheet",
+        title: "Update the Daily Count and Orders Tabs",
+        blurb: "Rewrites the Daily count tab (each item's count against its buffer, the suggested and the approved cases) and the Orders by supplier tab (delivery time, order-by time, arrival day, total and the email ready to copy), laid out like the sample.",
+        props: [
+          { key: "sheet", label: "Google Sheet link", type: "text", required: true },
+          { key: "outlet", label: "Outlet", type: "text", default: "Hyde Park" },
+          { key: "counts", label: "Today's counts", type: "text", required: true, hint: "Ask for the Count's counts." },
+        ],
       },
     ],
   },
@@ -411,6 +475,45 @@ export const PIECES: Piece[] = [
         title: "Draft Orders",
         blurb: "Reads each reply against the order list (“croissants 20” is the butter croissants). An outlet that didn't reply gets its usual order, for the manager to approve or skip.",
         props: [{ key: "checks", label: "Stock checks", type: "text", required: true }],
+      },
+      // The Inventory agent (server/inventory): count-based ordering from the sales forecast.
+      {
+        name: "get_stock_items",
+        title: "Get Stock Items",
+        blurb: "What staff count: each item's unit, case size, keep level, shelf space, supplier and price (Settings → Stock items), and each supplier's lead time, order days and cut-off (Settings → Suppliers).",
+        props: [],
+      },
+      {
+        name: "get_menu_usage",
+        title: "Get Menu Usage",
+        blurb: "What each menu item uses (Settings → What each menu item uses), turned into each stock item's count unit: a latte's 9 oz of milk is 0.07 gallons.",
+        props: [{ key: "items", label: "Stock items", type: "text", required: true, hint: "Get Stock Items' items." }],
+      },
+      {
+        name: "get_sales_forecast",
+        title: "Get Sales Forecast",
+        blurb: "Each outlet's next two weeks: the same weekdays of the last 4 weeks of sales, turned into stock used. Adds big orders (Settings → Big orders); the ones not confirmed yet become the what-if.",
+        props: [
+          { key: "items", label: "Stock items", type: "text", required: true },
+          { key: "usage", label: "Menu usage", type: "text", required: true, hint: "Get Menu Usage's usage." },
+        ],
+      },
+      {
+        name: "order_maths",
+        title: "Calculate the Order",
+        blurb: "Per item: what's used until the supplier can deliver, then what the order must cover until the delivery after it, plus the keep level, minus the count. Whole cases, capped by shelf space (never below what's needed). Labels each item: order today, too late (buy locally), ordered on another day, low, enough, not counted.",
+        props: [
+          { key: "counts", label: "Stock counts", type: "text", required: true },
+          { key: "items", label: "Stock items", type: "text", required: true },
+          { key: "suppliers", label: "Suppliers", type: "text", required: true },
+          { key: "demand", label: "Sales forecast", type: "text", required: true },
+        ],
+      },
+      {
+        name: "supplier_recap",
+        title: "Build the Supplier Recap",
+        blurb: "Groups each outlet's order by supplier: when it arrives, order by, total, and the lines that go in the email.",
+        props: [{ key: "plans", label: "Orders", type: "text", required: true }],
       },
       // The labor agents (server/labor). Clock-ins are POS data, generated on the real shifts like the rest of the prototype.
       {
@@ -677,6 +780,15 @@ export const PIECES: Piece[] = [
           { key: "minutes", label: "Minutes", type: "number", default: 120, hint: "Until the delivery is due. 2 minutes in the demo." },
         ],
       },
+      {
+        name: "wait_for_count",
+        title: "Wait for the Count",
+        blurb: "Pauses the run until every outlet has counted everything (odd numbers confirmed), or the time runs out.",
+        props: [
+          { key: "counts", label: "Stock counts", type: "text", required: true, hint: "Ask for the Count's counts." },
+          { key: "minutes", label: "Wait up to (minutes)", type: "number", default: 15 },
+        ],
+      },
     ],
   },
   {
@@ -692,6 +804,16 @@ export const PIECES: Piece[] = [
         title: "Send Email",
         blurb: "One email to each supplier with the approved order for each outlet.",
         props: [{ key: "orders", label: "Approved orders", type: "text", required: true }],
+      },
+      {
+        name: "send_order_emails",
+        title: "Email the Suppliers",
+        blurb: "One email per supplier for each approved order, when the manager tapped Confirm and email; otherwise the drafts are saved. In the demo every email goes to the test inbox (MONCAFE_ORDER_EMAIL_TO), never to the supplier.",
+        props: [
+          { key: "approved", label: "Approved orders", type: "text", required: true },
+          { key: "counts", label: "Today's counts", type: "text", hint: "For the dashboard: every outlet asked today." },
+          { key: "nobody", label: "Outlets nobody could count", type: "text" },
+        ],
       },
     ],
   },
@@ -731,19 +853,23 @@ export const opOf = (piece: string, op: string, trigger: boolean) => (trigger ? 
 
 export type ErrorHandling = { retryOnFailure: { value: boolean }; continueOnFailure: { value: boolean } };
 export type StepSettings = { pieceName: string; pieceVersion?: string; input: Record<string, unknown> };
-export type FlowAction = { name: string; displayName: string; type: "PIECE"; valid?: boolean; settings: StepSettings & { actionName: string; errorHandlingOptions?: ErrorHandling }; nextAction?: FlowAction };
-export type FlowTrigger = { name: "trigger"; displayName: string; type: "PIECE_TRIGGER"; valid?: boolean; settings: StepSettings & { triggerName: string }; nextAction?: FlowAction };
+/** `description`: what the step is for, one plain sentence (shown on its card). `group`: the stage it belongs to on
+ *  the canvas ("Build the schedule"); steps of a stage, one after another, fold into one card. */
+export type StepNotes = { description?: string; group?: string };
+export type FlowAction = StepNotes & { name: string; displayName: string; type: "PIECE"; valid?: boolean; settings: StepSettings & { actionName: string; errorHandlingOptions?: ErrorHandling }; nextAction?: FlowAction };
+export type FlowTrigger = StepNotes & { name: "trigger"; displayName: string; type: "PIECE_TRIGGER"; valid?: boolean; settings: StepSettings & { triggerName: string }; nextAction?: FlowAction };
 export type FlowDefinition = { trigger: FlowTrigger };
 
 /** A step as the builder holds it: a flat list, turned back into the linked list on save. */
-export type Step = { name: string; displayName: string; piece: string; op: string; input: Record<string, unknown>; retry?: boolean; continueOnFailure?: boolean };
+export type Step = StepNotes & { name: string; displayName: string; piece: string; op: string; input: Record<string, unknown>; retry?: boolean; continueOnFailure?: boolean };
 
 export function toSteps(def: FlowDefinition): Step[] {
   const out: Step[] = [];
   const t = def.trigger;
-  out.push({ name: "trigger", displayName: t.displayName, piece: t.settings.pieceName, op: t.settings.triggerName, input: t.settings.input });
+  const notes = (x: StepNotes) => ({ ...(x.description && { description: x.description }), ...(x.group && { group: x.group }) });
+  out.push({ name: "trigger", displayName: t.displayName, piece: t.settings.pieceName, op: t.settings.triggerName, input: t.settings.input, ...notes(t) });
   for (let a = t.nextAction; a; a = a.nextAction)
-    out.push({ name: a.name, displayName: a.displayName, piece: a.settings.pieceName, op: a.settings.actionName, input: a.settings.input, retry: !!a.settings.errorHandlingOptions?.retryOnFailure.value, continueOnFailure: !!a.settings.errorHandlingOptions?.continueOnFailure.value });
+    out.push({ name: a.name, displayName: a.displayName, piece: a.settings.pieceName, op: a.settings.actionName, input: a.settings.input, retry: !!a.settings.errorHandlingOptions?.retryOnFailure.value, continueOnFailure: !!a.settings.errorHandlingOptions?.continueOnFailure.value, ...notes(a) });
   return out;
 }
 
@@ -753,18 +879,20 @@ export function fromSteps(steps: Step[]): FlowDefinition {
   const renames = new Map(actions.map((a, i) => [a.name, `step_${i + 1}`]));
   const fix = (input: Record<string, unknown>) => JSON.parse(JSON.stringify(input).replace(/\{\{\s*(step_\d+|new_\d+)/g, (m, n) => m.replace(n, renames.get(n) ?? n))) as Record<string, unknown>;
   let next: FlowAction | undefined;
+  const notes = (x: StepNotes) => ({ ...(x.description?.trim() && { description: x.description.trim() }), ...(x.group?.trim() && { group: x.group.trim() }) });
   for (let i = actions.length - 1; i >= 0; i--) {
     const a = actions[i];
     next = {
       name: `step_${i + 1}`,
       displayName: a.displayName,
+      ...notes(a),
       type: "PIECE",
       valid: missing(a).length === 0,
       settings: { pieceName: a.piece, pieceVersion: pieceOf(a.piece)?.version, actionName: a.op, input: fix(a.input), errorHandlingOptions: { retryOnFailure: { value: !!a.retry }, continueOnFailure: { value: !!a.continueOnFailure } } },
       nextAction: next,
     };
   }
-  return { trigger: { name: "trigger", displayName: t.displayName, type: "PIECE_TRIGGER", valid: missing(t, true).length === 0, settings: { pieceName: t.piece, pieceVersion: pieceOf(t.piece)?.version, triggerName: t.op, input: fix(t.input) }, nextAction: next } };
+  return { trigger: { name: "trigger", displayName: t.displayName, ...notes(t), type: "PIECE_TRIGGER", valid: missing(t, true).length === 0, settings: { pieceName: t.piece, pieceVersion: pieceOf(t.piece)?.version, triggerName: t.op, input: fix(t.input) }, nextAction: next } };
 }
 
 // ───────── Only run this step if… ─────────
@@ -828,7 +956,40 @@ export function missing(s: Step, trigger = false): string[] {
 
 // ───────── Templates ─────────
 
-export type Template = { id: string; name: string; blurb: string; skillId?: string; steps: Step[] };
+/**
+ * The KoreFi agents that had only a mock editor until 2026-12-09 (builder priority #8): each is now a real draft
+ * flow, off until the owner publishes it: its schedule → an AI Agent step with the job → Telegram. Most need data
+ * KoreFi doesn't have yet (payout reports, bank, accounting, inventory, supplier bills, competitors' menus), so the
+ * agent is told to work with what it can look up and to say plainly what's missing.
+ */
+const at8 = (op: "every_week" | "every_month", n: number, hour = 8) => (op === "every_week" ? { day_of_the_week: String(n), hour, minute: 0 } : { day_of_the_month: n, hour, minute: 0 });
+const draftAgent = (skillId: string, name: string, blurb: string, when: { op: "every_week" | "every_month"; n: number; hour?: number; label: string }, job: string, tools: "all" | "sales" | "labor", missing: string): Template => ({
+  id: skillId,
+  skillId,
+  name,
+  blurb,
+  draft: true,
+  steps: [
+    { name: "trigger", displayName: when.label, piece: "schedule", op: when.op, input: at8(when.op, when.n, when.hour) },
+    { name: "step_1", displayName: name, description: `Works it out from KoreFi's own figures, and says what it couldn't check without ${missing}.`, piece: "ai", op: "agent", input: { instructions: `${job}\n\nKoreFi doesn't have ${missing} yet. Use what you can look up, and say in one short line what you couldn't check without it. Never estimate those numbers. Plain text for Telegram, under 120 words.`, tools } },
+    { name: "step_2", displayName: "Send to Telegram", description: "Sends you the result on Telegram.", piece: "telegram-bot", op: "send_text_message", input: { auth: "", chat_id: "", text: "{{step_1['text']}}" } },
+  ],
+});
+const AGENT_DRAFTS: Template[] = [
+  draftAgent("payouts", "Payout reconciliation", "Every Friday: each delivery app's net sales, fees and error charges per outlet for last week → Telegram. Order-by-order matching waits for the apps' payout reports.", { op: "every_week", n: 5, label: "Every Friday at 8 AM" }, "Reconcile last week's delivery-app money: for DoorDash, Uber Eats and Grubhub, give each outlet's net sales, fees and error charges, and point out the outlet and app where fees or error charges take the biggest share.", "sales", "the apps' payout reports or the POS's order-by-order records, so it can't match each order to its payout"),
+  draftAgent("journal-entries", "Auto journal entries", "Every Monday: last week's sales, fees and error charges per outlet and channel, laid out as journal lines for your bookkeeper → Telegram.", { op: "every_week", n: 1, label: "Every Monday at 8 AM" }, "Prepare last week's journal lines for the bookkeeper: per outlet, gross sales, fees and error charges by channel (in store, website, each delivery app), as short lines like “Hyde Park · DoorDash · gross $X · fees $Y”.", "QuickBooks or your chart of accounts", "the account codes"),
+  draftAgent("three-way-recon", "3-way reconciliation", "Every Friday: what the delivery apps should have paid last week, per outlet → Telegram. Checking it against the bank waits for a bank connection.", { op: "every_week", n: 5, hour: 10, label: "Every Friday at 10 AM" }, "Say what each delivery app should have paid Mon' Cafe for last week: per app and outlet, net sales after fees and error charges.", "a bank connection", "whether the money reached the bank"),
+  draftAgent("benchmark", "Store benchmark", "Every Monday: outlets ranked on last week's net sales, fees kept, chargebacks and labor → Telegram.", { op: "every_week", n: 1, label: "Every Monday at 8 AM" }, "Benchmark the outlets on last week: rank them by net sales, show the share of sales lost to fees and error charges, chargebacks per outlet, and the labor checks. Name the best and the weakest outlet and the one measure that separates them.", "all", "food cost per outlet"),
+  draftAgent("budget-actual", "Budget vs actual", "On the 1st: last month's sales and the cost settings against what was planned → Telegram. A full budget comparison waits for your budget and accounting.", { op: "every_month", n: 1, label: "Every month on the 1st at 8 AM" }, "Compare last month with plan: last month's net sales per outlet, and the food and staff cost settings (from get_costs) applied to them.", "sales", "your budget or QuickBooks actuals"),
+  draftAgent("consumption", "Consumption tracking", "Every Monday: last week's best-selling items per outlet and what they use, from your recipes → Telegram. Waste and supplier bills wait for inventory data.", { op: "every_week", n: 1, label: "Every Monday at 8 AM" }, "Track consumption for last week: from the sales and the recipes and menu in the restaurant's settings, list the items that sold most per outlet and the main ingredients they use.", "all", "inventory counts or supplier bills, so it can't measure waste or check bills"),
+  draftAgent("inventory-forecast", "Inventory forecast", "Every Thursday: next week's likely busiest items and the order list's usual amounts → Telegram. Exact quantities wait for inventory counts.", { op: "every_week", n: 4, label: "Every Thursday at 8 AM" }, "Forecast next week's ingredients: from the last 4 weeks of sales, say which outlets and days are busiest, and list the order list's usual amounts from the restaurant's settings for the items that matter most.", "all", "inventory counts, so it can't say how much is on the shelf"),
+  draftAgent("price-variance", "Price discovery", "On the 1st: the suppliers and order list you pay for → Telegram. Price comparisons wait for supplier bills.", { op: "every_month", n: 1, label: "Every month on the 1st at 8 AM" }, "Review what Mon' Cafe buys: list each supplier and the items on the order list from the restaurant's settings, and which items are ordered most.", "all", "supplier bills or other suppliers' prices, so it can't say who charges more"),
+  draftAgent("pricing", "Pricing intelligence", "On the 1st: your menu and which items sell most, per channel → Telegram. Comparing with nearby restaurants waits for their menus.", { op: "every_month", n: 1, label: "Every month on the 1st at 8 AM" }, "Review the menu: from the menu in the restaurant's settings and last month's sales by channel, say which items and channels bring in the most, and where delivery-app fees take the biggest share.", "sales", "nearby restaurants' menus and prices"),
+  draftAgent("promo", "Promo analysis", "On the 1st: last month's delivery-app orders, fees and net sales per app → Telegram. Which promotions paid off waits for promotion data from the apps.", { op: "every_month", n: 1, label: "Every month on the 1st at 8 AM" }, "Review last month's delivery apps: per app, orders, gross and net sales, fees and error charges, and how they compare with the month before.", "sales", "the apps' promotion reports, so it can't say which promotion brought which orders"),
+];
+
+/** `draft`: a KoreFi agent made as a draft, switched off (it needs data KoreFi doesn't have yet); the others start published and on. */
+export type Template = { id: string; name: string; blurb: string; skillId?: string; draft?: boolean; steps: Step[] };
 
 /** The schedule summary sent to the managers, on Telegram and WhatsApp. */
 const SCHEDULE_TEXT_BASE = "🗓 <b>Staff schedule</b>\n<i>{{step_3['fmt']['week']}}</i>\n\n✅ {{step_3['fmt']['filled']}}\n👥 {{step_3['fmt']['staff']}}\n💰 Labor: {{step_3['fmt']['labor']}}\n{{step_3['fmt']['gaps']}}{{step_3['fmt']['busy']}}\n💡 <b>AI insights</b>\n{{step_4['text']}}";
@@ -859,6 +1020,12 @@ export const STAND_IN: Record<string, { tag: string; note: string }> = {
     tag: "7shifts stand-in",
     note: "In the real product this reads today's shifts from 7shifts with your API access token (Company Settings → Developer Tools; the shifts API needs 7shifts' The Works plan). Until it's connected, it reads the same shifts from the KoreFi Schedule agent. Owners who won't share a token can pick Ask me for a file (they send a CSV, Excel file or Sheet link in the KoreFi chat or Telegram) or Google Drive.",
   },
+  stock: {
+    tag: "Inventory stand-in",
+    note: "In the real product, items, case sizes and prices come from your inventory system or supplier catalogs. Until those are connected, KoreFi reads Settings: Stock items and Suppliers. How much is on hand comes from the count staff send; nothing counts stock on its own.",
+  },
+  sales: { tag: "POS stand-in", note: "In the real product this reads item sales from your POS (Square, Toast). Here it uses KoreFi's Mon' Cafe sales data, the same numbers as the Toast sales sheet." },
+  "test inbox": { tag: "Test inbox", note: "Real emails, sent with Resend. In this demo every supplier's email goes to the test inbox in MONCAFE_ORDER_EMAIL_TO, never to the supplier." },
   email: { tag: "Not sent in demo", note: "In the real product this emails each supplier from your Gmail. In this demo nothing is sent: the step shows each email it would send." },
 };
 /** What a step stands in for, given its Source: a real Google Sheet or the KoreFi schedule stands in for nothing. */
@@ -876,24 +1043,38 @@ export function standInOf(s: Pick<Step, "input">) {
   return STAND_IN[String(s.input.stands_in_for ?? "")] ?? null;
 }
 
-const ORDERING_SUMMARY = "🧺 <b>Ordering today</b>\n\n{{step_13['fmt']['summary']}}\n\n👉 Every node of this run: KoreFi → Agents → Auto ordering";
-/** The Auto ordering flow: 15 nodes, trigger included. Each step reads the one before, so they draw in one line. */
-const orderingSteps = (): Step[] => [
-  { name: "trigger", displayName: "Every day at 10 AM", piece: "schedule", op: "every_day", input: { hour: 10, minute: 0 } },
-  { name: "step_1", displayName: "Fetch today's shifts", piece: "scheduling", op: "get_shifts", input: { app: "", source: "api", stands_in_for: "scheduling app" } },
-  { name: "step_2", displayName: "Get the order list", piece: "korefi", op: "get_order_list", input: { source: "korefi", suppliers: "today", stands_in_for: "inventory" } },
-  { name: "step_3", displayName: "Find who's on shift", piece: "korefi", op: "find_on_shift", input: { shifts: "{{step_1['shifts']}}", suppliers: "{{step_2['names']}}" } },
-  { name: "step_4", displayName: "Ask staff what's needed", piece: "telegram-bot", op: "ask_staff", input: { on_shift: "{{step_3['outlets']}}", order_list: "{{step_2['suppliers']}}" } },
-  { name: "step_5", displayName: "Wait for staff replies", piece: "wait", op: "wait_for_replies", input: { checks: "{{step_4['checks']}}", replies_to: "stock", minutes: 1 } },
-  { name: "step_6", displayName: "Tell the manager who didn't reply", piece: "telegram-bot", op: "tell_managers", input: { checks: "{{step_5['checks']}}", about: "no_reply" } },
-  { name: "step_7", displayName: "Draft each outlet's order", piece: "korefi", op: "draft_orders", input: { checks: "{{step_6['checks']}}" } },
-  { name: "step_8", displayName: "Manager approves", piece: "telegram-bot", op: "request_approval", input: { orders: "{{step_7['orders']}}", minutes: 240 } },
-  { name: "step_9", displayName: "Email the order to the supplier", piece: "gmail", op: "send_email", input: { orders: "{{step_8['approved']}}", stands_in_for: "email" } },
-  { name: "step_10", displayName: "Wait until delivery", piece: "wait", op: "delay_for", input: { orders: "{{step_9['orders']}}", minutes: 2 } },
-  { name: "step_11", displayName: "Ask on-shift staff to check the delivery", piece: "telegram-bot", op: "ask_delivery_check", input: { orders: "{{step_10['orders']}}" } },
-  { name: "step_12", displayName: "Wait for delivery replies", piece: "wait", op: "wait_for_replies", input: { checks: "{{step_11['checks']}}", replies_to: "delivery", minutes: 1 } },
-  { name: "step_13", displayName: "Tell the manager what's missing", piece: "telegram-bot", op: "tell_managers", input: { checks: "{{step_12['checks']}}", about: "missing", day: "{{step_4['checks']}}" } },
-  { name: "step_14", displayName: "Send the day's summary to the owner", piece: "telegram-bot", op: "send_text_message", input: { auth: "", chat_id: "", format: "html", text: ORDERING_SUMMARY }, retry: true },
+/** The Daily Inventory Check output sheet: Week ahead, Daily count, Orders by supplier (the Sheets writer must be able to edit it). */
+const INVENTORY_SHEET = "https://docs.google.com/spreadsheets/d/1KbSHmYo9GSIAQgUCAdc9xSlnsfPpJVHjmXqbzJ5eMmw/edit";
+const INVENTORY_SUMMARY = "📦 <b>Stock & orders today</b>\n{{step_14['fmt']['total']}}\n\n{{step_20['fmt']['summary']}}\n\n👉 KoreFi → Dashboards → Stock & orders";
+/**
+ * The Inventory agent: the HolyShred Kitchen Stock Agent's nodes fitted to Mon' Cafe. Staff count by voice or text,
+ * the order comes from the sales forecast, the manager approves (with a what-if), suppliers are emailed, the delivery
+ * is checked; the Daily Inventory Check sheet is rewritten along the way. When there is no stock list yet, the manager is asked for it
+ * in chat first. 22 nodes, trigger included, in one line.
+ */
+const inventorySteps = (): Step[] => [
+  { name: "trigger", displayName: "Every day at 7 AM", piece: "schedule", op: "every_day", input: { hour: 7, minute: 0 } },
+  { name: "step_1", displayName: "Fetch today's shifts", description: "Who is on shift at each outlet today: the people who can be asked to count.", piece: "scheduling", op: "get_shifts", input: { app: "", source: "api", stands_in_for: "scheduling app" } },
+  { name: "step_2", displayName: "Set up the stock list", description: "Only when Settings → Stock items is empty: asks the manager in Telegram (voice, text, a photo of an invoice, a file), works out keep levels from sales, and saves the list when they tap ✅ Looks right.", piece: "telegram-bot", op: "ask_stock_list", input: { outlet: "Hyde Park", minutes: 60 } },
+  { name: "step_3", displayName: "Read stock items and suppliers", description: "Units, case sizes, keep levels, shelf space, prices; each supplier's lead time and order days.", piece: "korefi", op: "get_stock_items", input: { stands_in_for: "stock" } },
+  { name: "step_4", displayName: "Read what each menu item uses", piece: "korefi", op: "get_menu_usage", input: { items: "{{step_3['items']}}" } },
+  { name: "step_5", displayName: "Read sales and big orders", description: "The same weekdays of the last 4 weeks, per outlet, plus big orders coming up.", piece: "korefi", op: "get_sales_forecast", input: { items: "{{step_3['items']}}", usage: "{{step_4['usage']}}", stands_in_for: "sales" } },
+  { name: "step_6", displayName: "Update the Week ahead tab", description: "Daily Inventory Check sheet: the next 7 days' booked catering, delivery-app and walk-in forecasts, and what isn't confirmed yet. Rewritten on every run.", piece: "google-sheets", op: "update_week_ahead", input: { sheet: INVENTORY_SHEET, outlet: "Hyde Park", demand: "{{step_5['demand']}}" }, continueOnFailure: true },
+  { name: "step_7", displayName: "Find who's on shift", piece: "korefi", op: "find_on_shift", input: { shifts: "{{step_1['shifts']}}", suppliers: "{{step_3['names']}}" } },
+  { name: "step_8", displayName: "Ask for the count", piece: "telegram-bot", op: "ask_count", input: { on_shift: "{{step_7['outlets']}}", items: "{{step_3['items']}}" } },
+  { name: "step_9", displayName: "Wait for the count", description: "Each reply: voice to text → read the counts → check units and odd numbers → ask only for what's missing.", piece: "wait", op: "wait_for_count", input: { counts: "{{step_8['counts']}}", minutes: 15 } },
+  { name: "step_10", displayName: "Tell the manager who didn't finish", piece: "telegram-bot", op: "tell_no_count", input: { counts: "{{step_9['counts']}}" } },
+  { name: "step_11", displayName: "Work out the order", piece: "korefi", op: "order_maths", input: { counts: "{{step_10['counts']}}", items: "{{step_3['items']}}", suppliers: "{{step_3['suppliers']}}", demand: "{{step_5['demand']}}" } },
+  { name: "step_12", displayName: "Build the supplier recap", piece: "korefi", op: "supplier_recap", input: { plans: "{{step_11['plans']}}" } },
+  { name: "step_13", displayName: "Manager approves", description: "Looks good · What if the big order is confirmed · Skip, then Confirm and email or save drafts.", piece: "telegram-bot", op: "approve_order", input: { plans: "{{step_12['plans']}}", minutes: 240 } },
+  { name: "step_14", displayName: "Email the suppliers", piece: "gmail", op: "send_order_emails", input: { approved: "{{step_13['approved']}}", counts: "{{step_8['counts']}}", nobody: "{{step_7['nobody']}}", stands_in_for: "test inbox" } },
+  { name: "step_15", displayName: "Update the Daily count and Orders tabs", description: "Daily Inventory Check sheet: today's count against the buffers, suggested and approved cases, and each supplier's order with its email.", piece: "google-sheets", op: "update_count_sheet", input: { sheet: INVENTORY_SHEET, outlet: "Hyde Park", counts: "{{step_8['counts']}}" }, continueOnFailure: true },
+  { name: "step_16", displayName: "Update the Stock & orders dashboard", piece: "korefi", op: "update_dashboard", input: { dashboard: "inventory", pin: "yes", note: "{{step_14['fmt']['total']}}", data: "{{step_14['report']}}" } },
+  { name: "step_17", displayName: "Wait until delivery", piece: "wait", op: "delay_for", input: { orders: "{{step_14['orders']}}", minutes: 2 } },
+  { name: "step_18", displayName: "Ask on-shift staff to check the delivery", piece: "telegram-bot", op: "ask_delivery_check", input: { orders: "{{step_17['orders']}}" } },
+  { name: "step_19", displayName: "Wait for delivery replies", piece: "wait", op: "wait_for_replies", input: { checks: "{{step_18['checks']}}", replies_to: "delivery", minutes: 1 } },
+  { name: "step_20", displayName: "Tell the manager what's missing", piece: "telegram-bot", op: "tell_managers", input: { checks: "{{step_19['checks']}}", about: "missing", day: "{{step_14['orders']}}" } },
+  { name: "step_21", displayName: "Send the day's summary to the owner", piece: "telegram-bot", op: "send_text_message", input: { auth: "", chat_id: "", format: "html", text: INVENTORY_SUMMARY }, retry: true },
 ];
 
 /** The labor agents' first step: the Timesheets sheet, standing in for the POS's clock-ins. */
@@ -1014,17 +1195,17 @@ export const TEMPLATES: Template[] = [
     name: "Schedule agent 2",
     blurb: "Every Thursday: staff and availability from your scheduling app (7shifts, Homebase, …, or a file or Google Sheet you send in the chat) → next week's shifts → Staff schedule dashboard → the manager taps Invite staff → Nora, Tessa and Leo get their shifts → a real phone call to whoever doesn't answer in 2 minutes → cover chased automatically: the next person who can take it without overtime is texted, then called.",
     steps: [
-      { name: "trigger", displayName: "Every Thursday at 8 AM", piece: "schedule", op: "every_week", input: { day_of_the_week: "4", hour: 8, minute: 0 } },
-      { name: "step_1", displayName: "Fetch staff & availability", piece: "scheduling", op: "get_staff", input: { app: "", source: "ask", every_run: "yes", stands_in_for: "scheduling app" } },
-      { name: "step_2", displayName: "Read past shifts", piece: "google-sheets", op: "get_staff_records", input: { auth: "" }, continueOnFailure: true },
-      { name: "step_3", displayName: "Build the schedule", piece: "korefi", op: "build_schedule", input: { staff: "{{step_1['rows']}}", records: "{{step_2['people']}}", week: "next" } },
-      { name: "step_4", displayName: "Find insights", piece: "korefi", op: "find_insights", input: { schedule: "{{step_3}}" } },
-      { name: "step_5", displayName: "Update the Staff schedule dashboard", piece: "korefi", op: "update_dashboard", input: { dashboard: "schedule", pin: "yes", note: "{{step_4['text']}}", data: "{{step_3}}", insights: "{{step_4['items']}}" } },
-      { name: "step_6", displayName: "Send to the manager", piece: "telegram-bot", op: "send_text_message", input: { auth: "", chat_id: "", format: "html", text: SCHEDULE2_TEXT, invite_week: "{{step_3['weekStart']}}", waits_for: "{{step_5['id']}}" }, retry: true },
-      { name: "step_7", displayName: "Chase cover automatically", piece: "korefi", op: "auto_cover", input: { week: "{{step_3['weekStart']}}", call_after: 1, waits_for: "{{step_6['message_id']}}" } },
-      { name: "step_8", displayName: "Wait for the manager to invite staff", piece: "telegram-bot", op: "invite_staff", input: { week: "{{step_7['week']}}", when: "manager", only: "Nora Kim, Tessa Boyd, Leo Grant", manager: "Elena Torres" } },
-      { name: "step_9", displayName: "Wait for staff replies", piece: "wait", op: "wait_for_replies", input: { replies_to: "invites", week: "{{step_8['week']}}", minutes: 2 } },
-      { name: "step_10", displayName: "Call who hasn't replied", piece: "phone", op: "call", input: { to: "{{step_9['no_reply']}}", script: INVITE_CALL }, continueOnFailure: true },
+      { name: "trigger", displayName: "Every Thursday at 8 AM", description: "Next week's schedule is built on Thursday, so staff have it before the weekend.", piece: "schedule", op: "every_week", input: { day_of_the_week: "4", hour: 8, minute: 0 } },
+      { name: "step_1", displayName: "Fetch staff & availability", description: "Who works here and when they can work: asks for the staff file in the chat until a scheduling app is connected.", group: "Get staff & shifts", piece: "scheduling", op: "get_staff", input: { app: "", source: "ask", every_run: "yes", stands_in_for: "scheduling app" } },
+      { name: "step_2", displayName: "Read past shifts", description: "Past weeks' shifts, so regulars keep their usual days and nobody is short of hours.", group: "Get staff & shifts", piece: "google-sheets", op: "get_staff_records", input: { auth: "" }, continueOnFailure: true },
+      { name: "step_3", displayName: "Build the schedule", description: "Fills every outlet's shifts for next week within your hours and labor limits.", group: "Build the schedule", piece: "korefi", op: "build_schedule", input: { staff: "{{step_1['rows']}}", records: "{{step_2['people']}}", week: "next" } },
+      { name: "step_4", displayName: "Find insights", description: "Spots gaps, overtime risk and uneven hours, so you see the problems first.", group: "Build the schedule", piece: "korefi", op: "find_insights", input: { schedule: "{{step_3}}" } },
+      { name: "step_5", displayName: "Update the Staff schedule dashboard", description: "Puts the new week and its insights on your Staff schedule dashboard.", group: "Build the schedule", piece: "korefi", op: "update_dashboard", input: { dashboard: "schedule", pin: "yes", note: "{{step_4['text']}}", data: "{{step_3}}", insights: "{{step_4['items']}}" } },
+      { name: "step_6", displayName: "Send to the manager", description: "The manager gets the week on Telegram with an Invite staff button, so a person checks it before staff see it.", piece: "telegram-bot", op: "send_text_message", input: { auth: "", chat_id: "", format: "html", text: SCHEDULE2_TEXT, invite_week: "{{step_3['weekStart']}}", waits_for: "{{step_5['id']}}" }, retry: true },
+      { name: "step_7", displayName: "Chase cover automatically", description: "When someone can't work a shift, asks the best-placed staff to cover and calls if nobody answers.", group: "Invite staff & chase replies", piece: "korefi", op: "auto_cover", input: { week: "{{step_3['weekStart']}}", call_after: 1, waits_for: "{{step_6['message_id']}}" } },
+      { name: "step_8", displayName: "Wait for the manager to invite staff", description: "Staff get their shifts only after the manager taps Invite staff.", group: "Invite staff & chase replies", piece: "telegram-bot", op: "invite_staff", input: { week: "{{step_7['week']}}", when: "manager", only: "Nora Kim, Tessa Boyd, Leo Grant", manager: "Elena Torres" } },
+      { name: "step_9", displayName: "Wait for staff replies", description: "Gives staff time to answer Yes or No to their shifts.", group: "Invite staff & chase replies", piece: "wait", op: "wait_for_replies", input: { replies_to: "invites", week: "{{step_8['week']}}", minutes: 2 } },
+      { name: "step_10", displayName: "Call who hasn't replied", description: "Anyone still silent gets a phone call, so no shift goes unconfirmed.", group: "Invite staff & chase replies", piece: "phone", op: "call", input: { to: "{{step_9['no_reply']}}", script: INVITE_CALL }, continueOnFailure: true },
     ],
   },
   // Laid out the way Activepieces would build it: one straight line, each node handling every outlet; the wait nodes
@@ -1032,9 +1213,9 @@ export const TEMPLATES: Template[] = [
   {
     id: "auto-ordering",
     skillId: "auto-ordering",
-    name: "Auto ordering",
-    blurb: "Every day at 10 AM: today's shifts (your scheduling app, Google Drive, a file you send, or KoreFi) and the order list → ask who's on shift what's needed → wait for replies → the outlet's manager approves → email the supplier → wait for the delivery → staff check it → the manager hears what's missing → the day's summary. Telegram and WhatsApp. In this demo, suppliers aren't emailed.",
-    steps: orderingSteps(),
+    name: "Inventory agent",
+    blurb: "Every day at 7 AM: staff on shift send the stock count by voice or text → it checks units and odd numbers and asks only for what's missing → works out the order from the last 4 weeks of sales, big orders, lead times and keep levels → the outlet's manager approves (with a what-if) → suppliers are emailed → the Stock & orders dashboard → the delivery is checked. Telegram and WhatsApp.",
+    steps: inventorySteps(),
   },
   {
     id: "labor-leakage",
@@ -1200,6 +1381,7 @@ export const TEMPLATES: Template[] = [
       { name: "step_3", displayName: "Send to Telegram", piece: "telegram-bot", op: "send_text_message", input: { auth: "", chat_id: "", text: "{{step_2['text']}}" } },
     ],
   },
+  ...AGENT_DRAFTS,
   {
     id: "approve-first",
     name: "Sales note, approved first",
@@ -1262,6 +1444,10 @@ export type FlowState = {
   thresholdAt?: number;
   thresholdOver?: boolean;
   thresholdValue?: number | null;
+  /** Steps that send to someone, approved by the owner: step name → fingerprint of the step as approved (lib/moncafe/access). */
+  approved?: Record<string, string>;
+  /** Where the owner dragged each canvas node (Canvas.tsx), kept with the agent so it looks the same everywhere. */
+  layout?: Record<string, { x: number; y: number }>;
 };
 export type ConnectionView = { id: string; piece: string; name: string; meta: { username?: string; defaultChatId?: string; defaultChatTitle?: string; sheetUrl?: string; staffChatId?: string; staffChatTitle?: string; managerChats?: Record<string, { id: string; title: string }>; plays?: string; lastRead?: { at: string; rows: number } }; created_at: string; usedBy?: string[] };
 /** A published version of a flow. `note`: what changed from the one before, worked out on Publish. */
@@ -1296,7 +1482,13 @@ export type FlowView = { id: string; name: string; enabled: boolean; definition:
 /** "waiting": a wait node (Wait for Replies, Request Approval, Delay For) the run is paused on; `since`: when it got there. */
 /** `note`: why a step was skipped when it wasn't an earlier failure (its “Only run this step if” check).
  *  `version`: on the trigger's entry only, the published version the run ran ("draft" for a test run). */
-export type StepRun = { name: string; title: string; status: "succeeded" | "failed" | "skipped" | "waiting"; input?: Record<string, unknown>; output?: unknown; error?: string; ms: number; attempts?: number; since?: number; note?: string; version?: number | "draft" };
+/** `gate`: a sending step's "ask first" (its approver, input `_approve_by`): the question sent and the answer. */
+export type StepGate = { askId: string; chat: string; to: string; messageId: number; question: string; choices: string[]; answer: string | null; by?: string; at?: number };
+export type StepRun = { name: string; title: string; status: "succeeded" | "failed" | "skipped" | "waiting"; input?: Record<string, unknown>; output?: unknown; error?: string; ms: number; attempts?: number; since?: number; note?: string; version?: number | "draft"; gate?: StepGate };
+/** A sending step's approver, kept in its input like the only-if check: "" (none), "owner" or a manager's name. */
+export const APPROVER_KEY = "_approve_by";
+/** How long a step waits for its approver before it goes on without sending. */
+export const APPROVER_MINUTES = 240;
 /** "paused": waiting on a node; the engine's clock carries it on (server/engine resumePausedRuns). */
 export type RunView = { id: string; flow_id: string; status: "running" | "succeeded" | "failed" | "paused"; trigger: string; steps: StepRun[]; error: string | null; started_at: string; finished_at: string | null };
 export type StatusView = { db: boolean; dbError?: string; ai: boolean; model: string; engine: boolean };
@@ -1307,6 +1499,8 @@ const clock = (h: unknown, m: unknown) => {
   return `${hh % 12 || 12}:${String(Number(m) || 0).padStart(2, "0")} ${hh < 12 ? "AM" : "PM"}`;
 };
 /** "Every Thursday, 8:00 AM" · "Daily, 8:00 AM" · "When the bot gets a message", for cards and the agent page. */
+const ordinal = (n: number) => `${n}${n % 10 === 1 && n !== 11 ? "st" : n % 10 === 2 && n !== 12 ? "nd" : n % 10 === 3 && n !== 13 ? "rd" : "th"}`;
+
 const THRESHOLD_NAME: Record<string, string> = { sales_change: "sales vs last week", net_sales: "yesterday's sales", chargebacks_week: "last week's chargebacks", overtime_people: "people in overtime" };
 /** -15 → "-15%", 300 → "$300", 0 → "0": the line in the figure's own unit. */
 export const thresholdText = (metric: unknown, v: unknown) => (metric === "sales_change" ? `${Number(v)}%` : metric === "overtime_people" ? String(Number(v)) : `$${Number(v).toLocaleString("en-US")}`);
@@ -1315,6 +1509,7 @@ export function triggerLabel(def: FlowDefinition): string {
   const s = def.trigger.settings;
   if (s.pieceName === "schedule" && s.triggerName === "every_week") return `Every ${DAY_NAMES[Number(s.input.day_of_the_week ?? 4)]}, ${clock(s.input.hour, s.input.minute)}`;
   if (s.pieceName === "schedule" && s.triggerName === "every_day") return `Daily, ${clock(s.input.hour, s.input.minute)}`;
+  if (s.pieceName === "schedule" && s.triggerName === "every_month") return `Monthly, the ${ordinal(Number(s.input.day_of_the_month ?? 1))}, ${clock(s.input.hour, s.input.minute)}`;
   if (s.pieceName === "schedule") return `Every ${s.input.minutes ?? 5} min`;
   if (s.pieceName === "telegram-bot") return "When the bot gets a message";
   if (s.pieceName === "korefi" && s.triggerName === "new_file") return s.input.kind && s.input.kind !== "any" ? `When ${s.input.kind === "order-list" ? "an order list" : s.input.kind === "staff" ? "a staff list" : "a shifts file"} arrives` : "When a file arrives";
@@ -1330,3 +1525,14 @@ export const sameFlow = (a?: FlowDefinition, b?: FlowDefinition) => !!a && !!b &
 
 /** Not published, or the draft differs from what runs: "You have unpublished changes". */
 export const hasDraftChanges = (f: FlowView) => !sameFlow(f.state?.published, f.definition);
+
+/** For showing a flow: each step's purpose line and stage from the agent's template where the step has none of its
+ *  own (flows made before steps had them). Matched by name and kind, so a replaced step doesn't take the old notes. */
+export function withTemplateNotes(steps: Step[], skillId?: string): Step[] {
+  const t = skillId ? TEMPLATES.find((x) => x.skillId === skillId) : undefined;
+  if (!t) return steps;
+  return steps.map((s) => {
+    const m = t.steps.find((x) => x.name === s.name && x.piece === s.piece && x.op === s.op);
+    return m && (!s.description || !s.group) ? { ...s, description: s.description ?? m.description, group: s.group ?? m.group } : s;
+  });
+}

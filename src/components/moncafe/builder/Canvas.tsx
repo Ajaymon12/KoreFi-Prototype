@@ -10,10 +10,14 @@
 //    colour of the step's kind. A column of 3 or more shows its nodes compact (one line each) until one is selected;
 //  - curved connectors join each step to what it uses;
 //  - a floating toolbar at the bottom adds a step of a kind after the selected one (or at the end).
-// Node positions you drag are kept per agent in this browser (localStorage); what runs when is decided by the data
-// each step uses, so moving a node never changes what the agent does.
+// Node positions you drag are kept with the agent (state.layout, via onLayout), so it looks the same on every device;
+// what runs when is decided by the data each step uses, so moving a node never changes what the agent does.
+// Stages: steps that share a `group` ("Build the schedule"), one after another, fold into one card listing them, so a
+// long agent reads as a few stages; clicking it opens the stage's steps (and a "Fold" chip closes it again). Each
+// card also shows the step's purpose line (`description`).
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { CalendarClock, Check, ChevronDown, CircleAlert, Clock, Copy, Globe, Hand, Hourglass, LayoutGrid, Loader, Mail, Maximize, MessageCircle, MessageSquare, Minus, MousePointer2, Phone, Play, Plus, Settings2, Sheet, Sparkles, Split, Trash2, UserCheck } from "lucide-react";
+import { CalendarClock, Check, ChevronDown, CircleAlert, Clock, Copy, Globe, Hand, Hourglass, LayoutGrid, Loader, Mail, Maximize, MessageCircle, MessageSquare, Minus, MousePointer2, Phone, Play, Plus, Send, Settings2, Sheet, Sparkles, Split, Trash2, UserCheck } from "lucide-react";
+import { accessOf } from "@/lib/moncafe/access";
 import { cn } from "@/lib/utils";
 import { appName } from "@/lib/moncafe/knowledge";
 import { PIECES, checkWords, missing, onlyIf, thresholdText, opOf, pieceOf, standInOf, type Op, type Piece, type Step, type StepRun } from "@/lib/moncafe/pieces";
@@ -68,15 +72,57 @@ type Props = {
   top?: React.ReactNode;
   /** What isn't a step but follows the last one, drawn from its port (FollowUps). It draws its own connectors. */
   after?: React.ReactNode;
+  /** Steps that send to someone and still need the owner's approval (lib/moncafe/access). */
+  pending?: Set<string>;
+  /** Saved node positions (state.layout); without onLayout they're kept in this browser instead. */
+  layout?: Pos;
+  onLayout?: (p: Pos) => void;
 };
 
+/** What the canvas draws: steps, with each folded stage as one item. `real`: the step's index in the flow (for a
+ *  stage, its last step's, so "add after" lands after the stage). */
+type Item = { step: Step; real: number; members?: number[] };
 
-export function Canvas({ storageKey, steps, selected, onSelect, onOpenSettings, onAddOp, onPickAt, onDuplicate, onDelete, onRun, runningStep, nodes, readOnly, top, after }: Props) {
+export function buildView(all: Step[], open: Set<string>, selected: number | null) {
+  // A stage folds only when its steps sit one after another (and it isn't the trigger).
+  const byGroup = new Map<string, number[]>();
+  all.forEach((s, i) => i > 0 && s.group && byGroup.set(s.group, [...(byGroup.get(s.group) ?? []), i]));
+  const stages = [...byGroup].filter(([, m]) => m.length > 1 && m.every((x, k) => k === 0 || x === m[k - 1] + 1));
+  const folded = new Map<number, string>();
+  const openStages: { title: string; members: number[] }[] = [];
+  for (const [g, m] of stages) {
+    if (open.has(g) || (selected !== null && m.includes(selected))) openStages.push({ title: g, members: m });
+    else m.forEach((i) => folded.set(i, g));
+  }
+  const items: Item[] = [];
+  all.forEach((s, i) => {
+    const g = folded.get(i);
+    if (g === undefined) return items.push({ step: s, real: i });
+    const m = byGroup.get(g)!;
+    if (i === m[0]) items.push({ step: { name: `group:${g}`, displayName: g, piece: all[m[0]].piece, op: "__stage", input: {} }, real: m[m.length - 1], members: m });
+  });
+  // Dependencies between what's drawn: a folded stage needs what its steps need, and is needed by what needs them.
+  const real = dependsOn(all);
+  const nameOf = (n: string) => {
+    const i = all.findIndex((s) => s.name === n);
+    return folded.has(i) ? `group:${folded.get(i)}` : n;
+  };
+  const deps = items.map((it) => [...new Set((it.members ?? [it.real]).flatMap((m) => real[m]).map(nameOf))].filter((d) => d !== it.step.name));
+  return { items, deps, openStages };
+}
+
+
+export function Canvas({ storageKey, steps: all, selected, onSelect, onOpenSettings, onAddOp, onPickAt, onDuplicate, onDelete, onRun, runningStep, nodes, readOnly, top, after, pending, layout, onLayout }: Props) {
+  const [openStages, setOpenStages] = useState<Set<string>>(() => new Set());
+  const view = useMemo(() => buildView(all, openStages, selected), [all, openStages, selected]);
+  const steps = useMemo(() => view.items.map((v) => v.step), [view]);
+  const vSelected = selected === null ? null : view.items.findIndex((v) => !v.members && v.real === selected);
   const [zoom, setZoom] = useState(0.85);
   const [pan, setPan] = useState({ x: 0, y: 0 });
   const [hand, setHand] = useState(false);
   const [zoomMenu, setZoomMenu] = useState(false);
   const [pos, setPos] = useState<Pos>(() => {
+    if (layout) return layout;
     try {
       return JSON.parse(localStorage.getItem(storageKey) ?? "{}") as Pos;
     } catch {
@@ -93,13 +139,13 @@ export function Canvas({ storageKey, steps, selected, onSelect, onOpenSettings, 
   // The graph: each step's column, which nodes are compact, and where each sits when you haven't moved it.
   const [heights, setHeights] = useState<Record<string, number>>({});
   const graph = useMemo(() => {
-    const deps = dependsOn(steps);
+    const deps = view.deps;
     const lv = levels(steps, deps);
     const cols: number[][] = [];
     lv.forEach((l, i) => (cols[l] ??= []).push(i));
     return { lv, drawn: drawnDeps(steps, deps, lv), cols: cols.filter(Boolean) };
-  }, [steps]);
-  const compact = useCallback((i: number) => i !== selected && (graph.cols.find((c) => c.includes(i))?.length ?? 0) >= 3, [graph, selected]);
+  }, [steps, view]);
+  const compact = useCallback((i: number) => i !== vSelected && !view.items[i]?.members && (graph.cols.find((c) => c.includes(i))?.length ?? 0) >= 3, [graph, vSelected, view]);
   const autoPos = useMemo(() => {
     const h = (i: number) => heights[keyOf(steps[i], i)] ?? (compact(i) ? 118 : 420);
     const colH = graph.cols.map((c) => c.reduce((n, i) => n + h(i), 0) + VGAP * (c.length - 1));
@@ -130,9 +176,14 @@ export function Canvas({ storageKey, steps, selected, onSelect, onOpenSettings, 
     return () => ro.disconnect();
   }, [steps, selected]);
 
+  // Positions: with the agent (debounced) when the builder saves them, else in this browser.
+  const firstPos = useRef(true);
   useEffect(() => {
-    localStorage.setItem(storageKey, JSON.stringify(pos));
-  }, [pos, storageKey]);
+    if (firstPos.current) return void (firstPos.current = false);
+    if (!onLayout) return localStorage.setItem(storageKey, JSON.stringify(pos));
+    const t = setTimeout(() => onLayout(pos), 800);
+    return () => clearTimeout(t);
+  }, [pos, storageKey, onLayout]);
 
   // ⌘/Ctrl + wheel zooms toward the pointer; plain wheel pans.
   useEffect(() => {
@@ -219,7 +270,10 @@ export function Canvas({ storageKey, steps, selected, onSelect, onOpenSettings, 
     drag.current = null;
     if (d?.kind === "node" && !d.moved) {
       const i = steps.findIndex((s, j) => keyOf(s, j) === d.key);
-      if (i >= 0) onSelect(i);
+      const it = view.items[i];
+      // A folded stage opens; a step opens its settings.
+      if (it?.members) setOpenStages((o) => new Set(o).add(it.step.displayName));
+      else if (it) onSelect(it.real);
     }
   };
 
@@ -236,17 +290,17 @@ export function Canvas({ storageKey, steps, selected, onSelect, onOpenSettings, 
           const x2 = b.x;
           const y2 = b.y + PORT_Y;
           const c = Math.max(60, Math.abs(x2 - x1) / 2);
-          return { key: `${d}-${s.name}`, d: `M ${x1} ${y1} C ${x1 + c} ${y1}, ${x2 - c} ${y2}, ${x2} ${y2}`, hue: HUE[steps[j].piece] ?? "var(--color-border-darker)", mid: { x: (x1 + x2) / 2, y: (y1 + y2) / 2 }, after: j };
+          return { key: `${d}-${s.name}`, d: `M ${x1} ${y1} C ${x1 + c} ${y1}, ${x2 - c} ${y2}, ${x2} ${y2}`, hue: HUE[view.items[j]?.members ? all[view.items[j].real].piece : steps[j].piece] ?? "var(--color-border-darker)", mid: { x: (x1 + x2) / 2, y: (y1 + y2) / 2 }, after: view.items[j]?.real ?? j };
         }),
       ),
-    [steps, graph, idx, at],
+    [steps, graph, idx, at, view, all],
   );
   const hasOut = useMemo(() => new Set(graph.drawn.flat()), [graph]);
   // "Runs at the same time" over each column with more than one node (when its nodes haven't been moved apart).
   const groups = graph.cols
     .map((c) => ({ c, top: Math.min(...c.map((i) => at(steps[i], i).y)), x: at(steps[c[0]], c[0]).x }))
     .filter((g) => g.c.length > 1);
-  const addAfter = selected ?? steps.length - 1;
+  const addAfter = selected ?? all.length - 1;
   // Joined to the step furthest right.
   const end = after && steps.length ? steps.map((s, i) => at(s, i)).reduce((a, b) => (b.x > a.x ? b : a)) : null;
 
@@ -285,11 +339,42 @@ export function Canvas({ storageKey, steps, selected, onSelect, onOpenSettings, 
               <Plus className="size-3.5" />
             </button>
           ))}
-        {steps.map((s, i) => {
+        {view.openStages.map((g) => {
+          const vi = view.items.findIndex((v) => v.real === g.members[0] && !v.members);
+          if (vi < 0) return null;
+          const p = at(steps[vi], vi);
+          return (
+            <button
+              key={`stage-${g.title}`}
+              type="button"
+              title="Fold this stage into one card"
+              onClick={() => {
+                setOpenStages((o) => {
+                  const n = new Set(o);
+                  n.delete(g.title);
+                  return n;
+                });
+                if (selected !== null && g.members.includes(selected)) onSelect(null);
+              }}
+              className="absolute inline-flex items-center gap-1.5 rounded-circle border border-(--color-primary) bg-(--color-background-secondary) px-2.5 py-0.5 text-body-sm font-medium whitespace-nowrap text-(--color-text-primary) hover:bg-(--color-neutral-lightest)"
+              style={{ left: p.x, top: p.y - 76 }}
+            >
+              <ChevronDown className="size-3.5 text-(--color-primary)" aria-hidden />
+              {g.title} · {g.members.length} steps · Fold
+            </button>
+          );
+        })}
+        {view.items.map((it, i) => {
+          const s = it.step;
           const p = at(s, i);
+          const r = it.real;
           return (
             <div key={`${keyOf(s, i)}`} data-node={keyOf(s, i)} data-index={i} className="absolute" style={{ left: p.x, top: p.y, width: W }}>
-              <Node step={s} index={i} last={!hasOut.has(s.name)} compact={compact(i)} selected={selected === i} state={nodes[s.name]} running={runningStep === i} readOnly={readOnly} onRun={() => onRun(i)} onSettings={() => onOpenSettings(i)} onDuplicate={() => onDuplicate(i)} onDelete={() => onDelete(i)} />
+              {it.members ? (
+                <StageNode title={s.displayName} members={it.members.map((m) => ({ step: all[m], index: m, state: nodes[all[m].name], pending: !readOnly && !!pending?.has(all[m].name) }))} last={!hasOut.has(s.name)} />
+              ) : (
+                <Node step={s} index={r} last={!hasOut.has(s.name)} compact={compact(i)} selected={selected === r} state={nodes[s.name]} running={runningStep === r} readOnly={readOnly} needsApproval={!readOnly && !!pending?.has(s.name)} onRun={() => onRun(r)} onSettings={() => onOpenSettings(r)} onDuplicate={() => onDuplicate(r)} onDelete={() => onDelete(r)} />
+              )}
             </div>
           );
         })}
@@ -384,7 +469,7 @@ function Port({ piece, side }: { piece: string; side: "in" | "out" }) {
 
 // ───────── a node ─────────
 
-function Node({ step, index, last, compact, selected, state, running, readOnly, onRun, onSettings, onDuplicate, onDelete }: { step: Step; index: number; last: boolean; compact: boolean; selected: boolean; state?: NodeState; running: boolean; readOnly?: boolean; onRun: () => void; onSettings: () => void; onDuplicate: () => void; onDelete: () => void }) {
+function Node({ step, index, last, compact, selected, state, running, readOnly, needsApproval, onRun, onSettings, onDuplicate, onDelete }: { step: Step; index: number; last: boolean; compact: boolean; selected: boolean; state?: NodeState; running: boolean; readOnly?: boolean; needsApproval?: boolean; onRun: () => void; onSettings: () => void; onDuplicate: () => void; onDelete: () => void }) {
   const isTrigger = index === 0;
   const op = opOf(step.piece, step.op, isTrigger);
   const piece = pieceOf(step.piece);
@@ -392,6 +477,7 @@ function Node({ step, index, last, compact, selected, state, running, readOnly, 
   const hue = HUE[step.piece];
   const toManagers = invites(step);
   const standIn = standInOf(step);
+  const sends = accessOf(step).sends;
   return (
     <div className="group/node">
       <div className="mb-1.5 flex h-5 items-center gap-1.5 px-1 text-body-sm">
@@ -420,10 +506,21 @@ function Node({ step, index, last, compact, selected, state, running, readOnly, 
           )}
         </div>
 
+        {step.description && !compact && <p className="border-b border-(--color-border-default) px-4 py-2 text-body-sm leading-5 text-(--color-text-secondary)">{step.description}</p>}
         {ifLine(step) && (
           <p className="flex items-center gap-1.5 border-b border-(--color-border-default) bg-(--color-neutral-lightest) px-4 py-1.5 text-body-sm text-(--color-text-secondary)" title={state?.note}>
             <Split className="size-3.5 shrink-0" style={{ color: HUE.approval }} aria-hidden />
             <span className="truncate">{ifLine(step)}</span>
+          </p>
+        )}
+        {sends && (
+          <p className="flex items-center gap-1.5 border-b border-(--color-border-default) px-4 py-1.5 text-body-sm text-(--color-text-secondary)">
+            <Send className="size-3.5 shrink-0" aria-hidden />
+            <span className="min-w-0 truncate">
+              To {sends}
+              {String(step.input._approve_by ?? "") && ` · asks ${step.input._approve_by === "owner" ? "you" : String(step.input._approve_by)} first`}
+            </span>
+            {needsApproval && <span className="ml-auto inline-flex h-5 shrink-0 items-center rounded-small bg-(--color-warning-lightest) px-1.5 text-label-sm font-medium whitespace-nowrap text-(--color-text-warning)">Needs approval</span>}
           </p>
         )}
         {compact ? (
@@ -536,6 +633,53 @@ const DASH_NAME: Record<string, string> = { chargebacks: "Chargebacks", pnl: "Da
 const REF_WORDS: Record<string, string> = { no_reply: "whoever didn't reply", manager: "the manager", staff: "the staff", answer: "the answer" };
 
 /** “Only if the answer is “Approve””: a step's check, on its card. */
+/** A folded stage: its name, its steps in order (number, name, how each last went), and "Open". */
+function StageNode({ title, members, last }: { title: string; members: { step: Step; index: number; state?: NodeState; pending: boolean }[]; last: boolean }) {
+  const first = members[0].step;
+  const end = members[members.length - 1].step;
+  const order = ["failed", "waiting", "succeeded", "skipped"] as const;
+  const status = order.find((st) => members.some((m) => m.state?.status === st));
+  const waiting = members.filter((m) => m.pending).length;
+  return (
+    <div className="group/node">
+      <div className="mb-1.5 flex h-5 items-center gap-1.5 px-1 text-body-sm">
+        <span className="font-medium text-(--color-primary)">
+          {members[0].index + 1}–{members[members.length - 1].index + 1}
+        </span>
+        <span className="text-(--color-text-secondary)">Stage</span>
+        <span className="ml-auto text-(--color-text-tertiary)">{members.length} steps</span>
+      </div>
+      <div className="relative cursor-pointer rounded-[16px] border border-(--color-border-default) bg-(--color-background-secondary) shadow-[0_1px_3px_rgb(0_0_0/0.06),4px_4px_0_-1px_var(--color-background-secondary),4px_4px_0_0_var(--color-border-default)] transition-shadow group-hover/node:shadow-[0_4px_14px_rgb(0_0_0/0.07),4px_4px_0_-1px_var(--color-background-secondary),4px_4px_0_0_var(--color-border-default)]">
+        <Port piece={first.piece} side="in" />
+        {!last && <Port piece={end.piece} side="out" />}
+        <div className="flex items-center gap-2.5 border-b border-(--color-border-default) px-4 py-3">
+          <span className="flex shrink-0 -space-x-2">
+            {[...new Set(members.map((m) => m.step.piece))].slice(0, 3).map((p) => (
+              <span key={p} className="rounded-circle ring-2 ring-(--color-background-secondary)">
+                <PieceLogo piece={p} size={24} />
+              </span>
+            ))}
+          </span>
+          <span className="min-w-0 flex-1 truncate text-body-md font-medium text-(--color-text-primary)">{title}</span>
+          {waiting > 0 && <span className="inline-flex h-5 shrink-0 items-center rounded-small bg-(--color-warning-lightest) px-1.5 text-label-sm font-medium whitespace-nowrap text-(--color-text-warning)">Needs approval</span>}
+          {status && <StatusIcon status={status} />}
+        </div>
+        <ol className="space-y-1.5 px-4 py-3">
+          {members.map((m) => (
+            <li key={m.step.name} className="flex items-center gap-2 text-body-sm">
+              <span className="w-5 shrink-0 text-right tabular-nums text-(--color-text-tertiary)">{m.index + 1}</span>
+              <PieceLogo piece={m.step.piece} size={16} />
+              <span className="min-w-0 flex-1 truncate text-(--color-text-primary)">{m.step.displayName}</span>
+              {m.state?.status && <StatusIcon status={m.state.status} ms={m.state.ms} />}
+            </li>
+          ))}
+        </ol>
+        <p className="border-t border-(--color-border-default) px-4 py-2 text-body-sm text-(--color-text-clickable)">Open the {members.length} steps</p>
+      </div>
+    </div>
+  );
+}
+
 function ifLine(step: Step): string | null {
   const c = onlyIf(step.input);
   return c ? `Only if ${who(c.value, "the value")} ${checkWords(c)}` : null;
@@ -654,7 +798,7 @@ function Preview({ step, output }: { step: Step; output: unknown }) {
     return (
       <div className="flex items-baseline gap-2">
         <span className="text-subtitle-lg font-medium tabular-nums text-(--color-text-primary)">{step.op === "every_x_minutes" ? `${step.input.minutes ?? 5} min` : clock(step.input.hour, step.input.minute)}</span>
-        <span className="text-body-sm text-(--color-text-secondary)">{step.op === "every_week" ? DAYS[Number(step.input.day_of_the_week ?? 4)] : step.op === "every_day" ? "every day" : "repeating"}
+        <span className="text-body-sm text-(--color-text-secondary)">{step.op === "every_week" ? DAYS[Number(step.input.day_of_the_week ?? 4)] : step.op === "every_day" ? "every day" : step.op === "every_month" ? `monthly, day ${Number(step.input.day_of_the_month ?? 1)}` : "repeating"}
           {step.op !== "every_x_minutes" && ` · ${tzName(tz)}`}
         </span>
       </div>

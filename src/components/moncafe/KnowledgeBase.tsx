@@ -126,7 +126,7 @@ function RestaurantPanel({ data, save }: PanelProps) {
         <Selector label="Time zone" width="100%" value={tzOr(data.timezone)} onChange={(timezone) => void save({ timezone })} options={TIMEZONES.map((t) => ({ value: t.value, label: t.label }))} />
         <p className="mt-1.5 text-body-sm text-(--color-text-secondary)">Agents that run at set times use this, so “8 AM” is 8 AM at your restaurant.</p>
       </div>
-      <Notes keys={["about", "menu", "suppliers", "orderList"]} data={data} save={save} />
+      <Notes keys={["about", "menu", "suppliers", "stockItems", "usage", "bigOrders"]} data={data} save={save} />
     </>
   );
 }

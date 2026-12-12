@@ -7,6 +7,10 @@ export const NOTES = {
   suppliers: "Suppliers",
   // What the Ordering agent (Auto ordering) orders: one supplier a line, named as in Suppliers, then each item and its usual amount.
   orderList: "Order list",
+  // The Inventory agent (lib/moncafe/inventory reads these): what's counted, what each menu item uses, and big orders coming up.
+  stockItems: "Stock items",
+  usage: "What each menu item uses",
+  bigOrders: "Big orders",
   // The staff guide: what a "how do we do this" question is answered from. Checklists are one task a line.
   recipes: "Recipes",
   howTo: "How-tos",
@@ -74,7 +78,21 @@ export const appOf = (id: unknown) => SCHEDULING_APPS.find((a) => a.id === id);
 /** "7shifts", or "your scheduling app" when it isn't known (or there's none). */
 export const appName = (id: unknown) => (appOf(id) && id !== "none" ? appOf(id)!.name : "your scheduling app");
 
-export type Knowledge = Record<NoteKey, string> & { outlets: OutletInfo[]; managers: Manager[]; shifts: ShiftNeeds; pay: Pay; limits: Limits; /** "": not asked yet. */ schedulingApp: SchedulingAppId | ""; /** IANA zone, e.g. America/Chicago: when schedules fire. */ timezone: string };
+export type Knowledge = Record<NoteKey, string> & { outlets: OutletInfo[]; managers: Manager[]; shifts: ShiftNeeds; pay: Pay; limits: Limits; /** "": not asked yet. */ schedulingApp: SchedulingAppId | ""; /** IANA zone, e.g. America/Chicago: when schedules fire. */ timezone: string; /** The schedule's follow-up messages switched off (FOLLOW_UPS); missing = on. */ followUps: Partial<Record<FollowUpKey, boolean>> };
+
+/** Follow-up messages the Schedule agent sends by itself once the week is out, each one the owner can switch off
+ *  (Workflow canvas → after the schedule). Finding cover, swaps and days off answer someone's request, so they stay on. */
+export const FOLLOW_UPS = {
+  invite_reminders: "Reminders to staff who haven't answered their invite",
+  heads_up: "A heads-up before each shift",
+  opening_checklist: "The opening checklist and its report to the manager",
+  late_ladder: "Late arrivals: text, call, then cover",
+  meal_break: "Meal break reminders",
+  staff_answers: "Answers to staff questions from the Staff guide",
+  upkeep: "Monthly upkeep reminders",
+} as const;
+export type FollowUpKey = keyof typeof FOLLOW_UPS;
+export const followUpOn = (k: Pick<Knowledge, "followUps"> | undefined, key: FollowUpKey) => k?.followUps?.[key] !== false;
 
 /** Per note. Every AI step carries the whole text, so it stays short. */
 export const NOTE_MAX = 3000;

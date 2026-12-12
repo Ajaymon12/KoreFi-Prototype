@@ -8,10 +8,11 @@
 // (Readable.tsx), with the raw data one click away.
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import Link from "next/link";
-import { Check, ChevronLeft, ChevronRight, CircleAlert, Database, Minus, Pencil, Play, Search, ShieldCheck, Split, X } from "lucide-react";
+import { Check, ChevronLeft, ChevronRight, CircleAlert, Database, LayoutDashboard, Minus, Pencil, Play, Search, Send, ShieldCheck, Split, UserCheck, X } from "lucide-react";
+import { AGENT_GROUPS, accessOf, agentGroups } from "@/lib/moncafe/access";
 import { cn } from "@/lib/utils";
 import { fieldClass } from "@/components/ui/TextField";
-import { ONLY_IF, PIECES, checkNeedsCompare, defaultsFor, missing, onlyIf, opOf, standInOf, withoutOnlyIf, type ConnectionView, type Prop, type Step, type StepRun } from "@/lib/moncafe/pieces";
+import { APPROVER_KEY, APPROVER_MINUTES, ONLY_IF, PIECES, checkNeedsCompare, defaultsFor, missing, onlyIf, opOf, standInOf, withoutOnlyIf, type ConnectionView, type Prop, type Step, type StepRun } from "@/lib/moncafe/pieces";
 import { ago } from "../parts";
 import { mc, sampleFileUrl, useMc, useTimezone, type AgentFileKind } from "@/lib/moncafe/client";
 import { tzName } from "@/lib/moncafe/time";
@@ -35,9 +36,11 @@ type Props = {
   result?: StepRun | null;
   /** Viewing a run: every step's entry in it, to trace this step's figures to the steps they came from. */
   runSteps?: StepRun[];
+  /** For a step that sends to someone: approved as it is, or needs approval on Publish. */
+  approval?: "approved" | "pending";
 };
 
-export function StepPanel({ flowId, steps, index, conns, samples, onChange, onNav, onClose, onTest, testing, tested, result, runSteps }: Props) {
+export function StepPanel({ flowId, steps, index, conns, samples, onChange, onNav, onClose, onTest, testing, tested, result, runSteps, approval }: Props) {
   const step = steps[index];
   const isTrigger = index === 0;
   const op = opOf(step.piece, step.op, isTrigger);
@@ -48,6 +51,8 @@ export function StepPanel({ flowId, steps, index, conns, samples, onChange, onNa
   const replacing = useRef<string | null>(null);
   const [advanced, setAdvanced] = useAdvanced();
   const tz = useTimezone();
+  const knowledge = useMc(() => mc.knowledge(), "step-panel");
+  const managers = (knowledge.data?.managers ?? []).map((m) => m.name).filter(Boolean);
   const choices = useMemo(() => PIECES.flatMap((p) => (isTrigger ? p.triggers : p.actions).map((o) => ({ value: `${p.name}/${o.name}`, label: `${p.title} · ${o.title}`, piece: p.name, op: o }))), [isTrigger]);
   const gaps = missing(step, isTrigger);
   const set = (key: string, v: unknown) => onChange({ ...step, input: { ...step.input, [key]: v } });
@@ -121,6 +126,21 @@ export function StepPanel({ flowId, steps, index, conns, samples, onChange, onNa
             {standInOf(step) && <StandInNote text={standInOf(step)!.note} className="text-body-md" />}
             {(step.input.source === "ask" || step.input.source === "upload") && FILE_KIND[`${step.piece}/${step.op}`] && <AskedFile kind={FILE_KIND[`${step.piece}/${step.op}`]} />}
             {op && <p className="rounded-large bg-(--color-neutral-lightest) px-3 py-2.5 text-body-md leading-6 text-(--color-text-secondary)">{plainBlurb(op.blurb)}</p>}
+            <AccessBox step={step} approval={approval} managers={managers} onApprover={(v) => set(APPROVER_KEY, v || undefined)} />
+
+            <Labelled label="What this step is for" hint="One plain sentence, shown on the step's card.">
+              <textarea rows={2} className={cn(fieldClass, "h-auto py-2")} value={step.description ?? ""} placeholder="e.g. So the manager checks the week before staff see it." onChange={(e) => onChange({ ...step, description: e.target.value || undefined })} />
+            </Labelled>
+            {!isTrigger && (
+              <Labelled label="Stage" hint="Steps in a row with the same stage fold into one card on the canvas.">
+                <input list="mc-stages" className={fieldClass} value={step.group ?? ""} placeholder="e.g. Build the schedule" onChange={(e) => onChange({ ...step, group: e.target.value || undefined })} />
+                <datalist id="mc-stages">
+                  {[...new Set(steps.map((s) => s.group).filter(Boolean))].map((g) => (
+                    <option key={g} value={g} />
+                  ))}
+                </datalist>
+              </Labelled>
+            )}
 
             <Labelled label={isTrigger ? "Starts when" : "What it does"} required>
               <select
@@ -148,9 +168,13 @@ export function StepPanel({ flowId, steps, index, conns, samples, onChange, onNa
                 </Link>
               </p>
             )}
-            {op?.props.map((p) => (
+            {op?.props.map((p) =>
+              step.piece === "ai" && step.op === "agent" && p.key === "tools" ? (
+                <AgentData key={p.key} value={step.input.tools} onChange={(v) => set("tools", v)} />
+              ) : (
               <Field key={p.key} prop={p} piece={step.piece} value={step.input[p.key]} conns={conns} invalid={gaps.includes(p.label)} onChange={(v) => set(p.key, v)} onFocus={() => ((replacing.current = null), setActive(p.key))} onPick={() => ((replacing.current = p.key), setActive(p.key))} plain={!advanced} bind={(el) => (fields.current[p.key] = el)} replyRef={steps[0].piece === "telegram-bot" && !isTrigger ? "{{trigger['message']['chat']['id']}}" : null} steps={steps} />
-            ))}
+              ),
+            )}
 
             {op?.props.some((p) => ["text", "long_text", "chat"].includes(p.type)) && (
               <Switchy label="Show data as code" note="Advanced: data from earlier steps shows as {{step_N['key']}}, the way the engine reads it." on={advanced} onChange={setAdvanced} />
@@ -207,6 +231,85 @@ export function StepPanel({ flowId, steps, index, conns, samples, onChange, onNa
         </>
       )}
     </aside>
+  );
+}
+
+/** An AI Agent step's data, switched on or off by group (lib/moncafe/access AGENT_GROUPS). */
+function AgentData({ value, onChange }: { value: unknown; onChange: (v: string) => void }) {
+  const on = agentGroups(value);
+  const set = (id: string, v: boolean) => {
+    const next = AGENT_GROUPS.map((g) => g.id).filter((g) => (g === id ? v : on.includes(g)));
+    if (next.length) onChange(next.join(","));
+  };
+  return (
+    <Labelled label="What it can look at" hint="Switch off what this agent doesn't need. At least one stays on.">
+      <ul className="divide-y divide-(--color-border-default) rounded-large border border-(--color-border-default)">
+        {AGENT_GROUPS.map((g) => (
+          <li key={g.id} className="flex items-center gap-2 px-3 py-2 text-body-md text-(--color-text-primary)">
+            <span className="min-w-0 flex-1">{g.label}</span>
+            <Toggle on={on.includes(g.id)} disabled={on.length === 1 && on.includes(g.id)} onChange={(v) => set(g.id, v)} label={g.label} />
+          </li>
+        ))}
+      </ul>
+    </Labelled>
+  );
+}
+
+/** What the step can see and who it reaches (lib/moncafe/access). Sending steps need the owner's approval at
+ *  Publish, and can also ask someone each time before they send (APPROVER_KEY). */
+function AccessBox({ step, approval, managers, onApprover }: { step: Step; approval?: "approved" | "pending"; managers: string[]; onApprover: (v: string) => void }) {
+  const a = accessOf(step);
+  if (!a.reads.length && !a.sends && !a.updates) return null;
+  return (
+    <section aria-label="Data access" className="space-y-1.5 rounded-large border border-(--color-border-default) px-3 py-2.5 text-body-sm text-(--color-text-secondary)">
+      {a.reads.length > 0 && (
+        <p className="flex items-start gap-1.5">
+          <Database className="mt-0.5 size-3.5 shrink-0" aria-hidden />
+          <span>
+            <span className="font-medium text-(--color-text-primary)">Can read: </span>
+            {a.reads.join(", ")}
+          </span>
+        </p>
+      )}
+      {a.updates && (
+        <p className="flex items-start gap-1.5">
+          <LayoutDashboard className="mt-0.5 size-3.5 shrink-0" aria-hidden />
+          <span>
+            <span className="font-medium text-(--color-text-primary)">Updates: </span>
+            {a.updates}
+          </span>
+        </p>
+      )}
+      {a.sends && (
+        <p className="flex items-start gap-1.5">
+          <Send className="mt-0.5 size-3.5 shrink-0" aria-hidden />
+          <span className="min-w-0 flex-1">
+            <span className="font-medium text-(--color-text-primary)">Sends to: </span>
+            {a.sends}
+            <span className={cn("mt-1 flex items-center gap-1", approval === "approved" ? "text-(--color-text-success)" : "text-(--color-text-warning)")}>
+              {approval === "approved" ? <ShieldCheck className="size-3.5" aria-hidden /> : <CircleAlert className="size-3.5" aria-hidden />}
+              {approval === "approved" ? "Approved by you" : "You approve this when you publish. Changing the step asks again"}
+            </span>
+          </span>
+        </p>
+      )}
+      {a.sends && !(step.piece === "approval" && step.op === "ask") && (
+        <label className="flex items-center gap-2 pt-1">
+          <UserCheck className="size-3.5 shrink-0" aria-hidden />
+          <span className="shrink-0 font-medium text-(--color-text-primary)">Each time, ask first:</span>
+          <select className={cn(fieldClass, "h-8 min-w-0 flex-1 py-0 text-body-sm")} value={String(step.input[APPROVER_KEY] ?? "")} onChange={(e) => onApprover(e.target.value)}>
+            <option value="">Nobody</option>
+            <option value="owner">You (Telegram)</option>
+            {managers.map((m) => (
+              <option key={m} value={m}>
+                {m}
+              </option>
+            ))}
+          </select>
+        </label>
+      )}
+      {a.sends && String(step.input[APPROVER_KEY] ?? "") && <p className="pl-5">They get Send / Skip on Telegram before it goes out. No answer in {APPROVER_MINUTES / 60} hours: it isn&apos;t sent.</p>}
+    </section>
   );
 }
 

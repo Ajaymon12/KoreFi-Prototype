@@ -1,0 +1,16 @@
+interface:
+  display_name: "Landing Page"
+  short_description: "Forge conversion-focused SaaS pages in Figma"
+  icon_small: "./assets/icon.svg"
+  icon_large: "./assets/icon.svg"
+  brand_color: "#B45309"
+  default_prompt: "Use $landing-page to turn my SaaS content, product screens, brand guidance, and Figma link into an editable responsive landing page."
+
+dependencies:
+  tools:
+    - type: "mcp"
+      value: "figma"
+      description: "A connected Figma MCP with file read and write capabilities"
+
+policy:
+  allow_implicit_invocation: true

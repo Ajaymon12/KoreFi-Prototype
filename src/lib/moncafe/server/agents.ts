@@ -3,6 +3,7 @@
 
 import { db } from "./db";
 import { fillSheetConnections, type FlowRow } from "./engine";
+import { approvalsFor } from "../access";
 import { TEMPLATES, fromSteps, toSteps, type FlowDefinition, type Step } from "../pieces";
 
 /**
@@ -29,6 +30,12 @@ function upgrade(skill: string | undefined, saved: Step[], swap = true): Step[] 
   if (!t) return steps;
   // Auto ordering was 3 nodes (one Check Stock did the rest in the chat) until 2026-12-08: it becomes the 15-node flow.
   if (skill === "auto-ordering" && steps.some((s) => s.piece === "korefi" && s.op === "check_stock")) return structuredClone(t.steps);
+  // …and on 2026-12-11 the Inventory agent replaced it (count by voice, order from the sales forecast, real emails).
+  if (skill === "auto-ordering" && !steps.some((s) => s.op === "order_maths")) return structuredClone(t.steps);
+  // …and that day it gained the Daily Inventory Check sheet (Week ahead, Daily count, Orders by supplier, as the sample).
+  if (skill === "auto-ordering" && !steps.some((s) => s.op === "update_count_sheet")) return structuredClone(t.steps);
+  // …and the stock list set up in chat when Settings has none (asked of the manager in Telegram).
+  if (skill === "auto-ordering" && !steps.some((s) => s.op === "ask_stock_list")) return structuredClone(t.steps);
   // Schedule agent 2 invited everyone by itself until 2026-12-08's demo feedback: now the manager taps Invite staff.
   if (skill === "schedule-2" && !steps.some((s) => s.op === "invite_staff" && s.input.when === "manager" && s.input.manager)) return structuredClone(t.steps);
   const step = swap && SHEET_CLOCKINS.has(skill!) ? t.steps.find((s) => s.name === "step_1") : undefined;
@@ -59,8 +66,14 @@ async function withSheets(f: FlowRow): Promise<FlowRow> {
   };
   const definition = await fill(f.definition);
   const published = await fill(f.state?.published);
-  if (definition === f.definition && published === f.state?.published) return f;
-  return db.update<FlowRow>("mc_flows", f.id, { definition, state: { ...f.state, published } });
+  // Auto ordering became the Inventory agent (2026-12-11, the owner's call): its new name, and its sending steps
+  // approved as the template has them, like a newly installed agent.
+  const renamed = f.state?.skillId === "auto-ordering" && f.name === "Auto ordering";
+  // The sheet nodes (2026-12-11) are approved as the template has them too, so the live agent doesn't wait on them.
+  const weekAdded = f.state?.skillId === "auto-ordering" && !!f.state?.published && !toSteps(f.state.published).some((s) => s.op === "ask_stock_list");
+  if (definition === f.definition && published === f.state?.published && !renamed) return f;
+  const swapped = (renamed || weekAdded) && published;
+  return db.update<FlowRow>("mc_flows", f.id, { definition, ...(renamed && { name: "Inventory agent" }), state: { ...f.state, published, ...(swapped && { approved: approvalsFor(published) }) } });
 }
 
 const asks = ((globalThis as unknown as { __moncafeSkillAsks?: Map<string, Promise<FlowRow | null>> }).__moncafeSkillAsks ??= new Map());
@@ -84,5 +97,7 @@ async function findOrCreate(skill: string): Promise<FlowRow | null> {
   if (!t) return null;
   const definition = fromSteps(await fillSheetConnections(t.steps));
   const now = new Date().toISOString();
-  return db.insert<FlowRow>("mc_flows", { org: "moncafe", name: t.name, enabled: true, definition, state: { skillId: skill, published: definition, publishedAt: now, lastScheduledAt: Date.now() } });
+  // A draft agent (one needing data KoreFi doesn't have yet) starts off, for the owner to look over and publish.
+  if (t.draft) return db.insert<FlowRow>("mc_flows", { org: "moncafe", name: t.name, enabled: false, definition, state: { skillId: skill } });
+  return db.insert<FlowRow>("mc_flows", { org: "moncafe", name: t.name, enabled: true, definition, state: { skillId: skill, published: definition, publishedAt: now, lastScheduledAt: Date.now(), approved: approvalsFor(definition) } });
 }

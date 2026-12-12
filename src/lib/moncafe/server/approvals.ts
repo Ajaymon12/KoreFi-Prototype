@@ -92,11 +92,13 @@ export async function handleAskTap(c: ConnectionRow, tap: TgTap): Promise<boolea
   const [kind, id, n] = (tap.data ?? "").split(":");
   if (kind !== "ask") return false;
   const runs = await db.select<RunView>("mc_runs", { status: "eq.paused", order: "started_at.desc" });
-  let found: { run: RunView; step: StepRun; out: AskOut } | null = null;
+  // A question from Ask a manager (the step's output), or a sending step's approver (its gate).
+  let found: { run: RunView; step: StepRun; out: AskOut; gate: boolean } | null = null;
   for (const run of runs)
     for (const step of run.steps) {
       const out = step.output as AskOut | undefined;
-      if (step.status === "waiting" && out?.askId === id) found = { run, step, out };
+      if (step.status === "waiting" && out?.askId === id) found = { run, step, out, gate: false };
+      if (step.status === "waiting" && step.gate?.askId === id) found = { run, step, out: { ...step.gate, fmt: { counts: "" } }, gate: true };
     }
   const chat = String(tap.message?.chat.id ?? "");
   if (!found) {
@@ -114,7 +116,7 @@ export async function handleAskTap(c: ConnectionRow, tap: TgTap): Promise<boolea
   const answer = found.out.choices[Number(n)] ?? "";
   const by = tap.from.first_name || found.out.to;
   const out: AskOut = { ...found.out, answer, by, at: Date.now(), fmt: { counts: `${by} chose ${answer}` } };
-  const steps = found.run.steps.map((s) => (s === found!.step ? { ...s, output: out } : s));
+  const steps = found.run.steps.map((s) => (s === found!.step ? (found!.gate ? { ...s, gate: { ...s.gate!, answer, by, at: out.at } } : { ...s, output: out }) : s));
   await db.update("mc_runs", found.run.id, { steps });
   await editMessage(c.secret, chat, found.out.messageId, `❓ ${escapeHtml(found.out.question)}\n\n✅ <b>${escapeHtml(answer)}</b> · ${escapeHtml(by)}`).catch(() => {});
   await answerTap(c.secret, tap.id, `Got it: ${answer}`);

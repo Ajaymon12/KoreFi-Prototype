@@ -209,9 +209,10 @@ export function useAgentCards(): Card[] {
         const next = w?.triggers.find(isSchedule);
         const meta = last ? `Last run ${fmtDay(last.at)}${next ? ` · ${next}` : ""}` : f.label;
         if (isFlowCard(account.id, s.id)) {
-          // Live from the start: opening it creates the flow published and on (api/moncafe/agents).
+          // Opening it creates the flow (api/moncafe/agents): published and on, or a draft for agents still waiting on data.
           const flow = flows?.find((x) => x.state?.skillId === s.id);
-          return { id: s.id, title: s.name, blurb: s.blurb.replace(/email/gi, "Telegram"), kind: flow ? flowKind(flow) : "live", agent: f.agent, team: f.label, hue: f.hue, meta: flow ? flowMeta(flow) : templateMeta(s.id) };
+          const draft = TEMPLATES.find((t) => t.skillId === s.id)?.draft;
+          return { id: s.id, title: s.name, blurb: s.blurb.replace(/email/gi, "Telegram"), kind: flow ? flowKind(flow) : draft ? "draft" : "live", agent: f.agent, team: f.label, hue: f.hue, meta: flow ? flowMeta(flow) : templateMeta(s.id) };
         }
         return { id: s.id, title: w?.title ?? s.name, blurb: w?.overview ?? s.blurb, kind, agent: f.agent, team: f.label, hue: f.hue, meta };
       }),
@@ -222,7 +223,8 @@ export function useAgentCards(): Card[] {
     const drafts: Card[] = [
       ...created.map((w): Card => ({ id: w.id, title: w.title, blurb: w.overview, kind: "draft", agent: w.agent, hue: w.hue, meta: "Edited just now" })),
       // Masa Kitchen (the leadership demo account) has no sample drafts; agents the owner writes still show.
-      ...(account.id === "masa" ? [] : DRAFTS).map((d): Card => {
+      // Mon' Cafe's agents are all real flows (one builder), so the mock sample drafts aren't shown there.
+      ...(account.id === "masa" || account.id === "moncafe" ? [] : DRAFTS).map((d): Card => {
         const w = getWorkflow(d.id);
         return { id: d.id, title: w?.title ?? d.title, blurb: w?.overview ?? d.blurb, kind: "draft", meta: `${d.updated ? d.updated.replace(/^Last updated /, "Edited ") : "Not started"}` };
       }),

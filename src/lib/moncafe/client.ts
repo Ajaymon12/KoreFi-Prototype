@@ -95,14 +95,15 @@ export const mc = {
   flows: () => api<FlowView[]>("/flows"),
   flow: (id: string) => api<FlowView>(`/flows/${id}`),
   createFlow: (templateId: string) => api<FlowView>("/flows", { method: "POST", json: { templateId } }),
-  saveFlow: (id: string, patch: { name?: string; enabled?: boolean; definition?: FlowDefinition }) => api<FlowView>(`/flows/${id}`, { method: "PUT", json: patch }),
+  saveFlow: (id: string, patch: { name?: string; enabled?: boolean; definition?: FlowDefinition; layout?: Record<string, { x: number; y: number }> }) => api<FlowView>(`/flows/${id}`, { method: "PUT", json: patch }),
   deleteFlow: (id: string) => api<void>(`/flows/${id}`, { method: "DELETE" }),
   /** The flow's private web address (trigger: When a Web Request Arrives). */
   hookPath: (id: string) => api<{ path: string }>(`/flows/${id}/hook`),
   runFlow: (id: string) => api<RunView>(`/flows/${id}/run`, { method: "POST" }),
   /** A published version back into the draft (Versions → Restore). */
   restoreVersion: (id: string, n: number) => api<FlowView>(`/flows/${id}/versions`, { method: "POST", json: { n } }),
-  publish: (id: string) => api<FlowView>(`/flows/${id}/publish`, { method: "POST" }),
+  /** `approve`: the sending steps the owner approved in the publish dialog (lib/moncafe/access). */
+  publish: (id: string, approve: string[] = []) => api<FlowView>(`/flows/${id}/publish`, { method: "POST", json: { approve } }),
   testStep: (id: string, definition: FlowDefinition, step: string) => api<{ step: StepRun; samples: Record<string, unknown> }>(`/flows/${id}/test-step`, { method: "POST", json: { definition, step } }),
   /** Food and staff cost settings (the Daily P&L agent's; Telegram sets them too). */
   costs: () => api<CostsView>("/costs"),

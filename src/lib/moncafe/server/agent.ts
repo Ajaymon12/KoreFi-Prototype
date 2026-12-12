@@ -13,7 +13,7 @@ import { db } from "./db";
 import { figuresIn, numbersIn, sameFigure } from "../figures";
 import { tzOr } from "../time";
 import type { FlowRow } from "./engine";
-import { fromSteps, toSteps, triggerLabel, type Step } from "../pieces";
+import { APPROVER_KEY, TEMPLATES, fromSteps, missing, toSteps, triggerLabel, type Step } from "../pieces";
 
 type Tool = ToolSpec & { group: "sales" | "labor" | "base"; run: (args: Record<string, unknown>) => Promise<unknown> };
 
@@ -67,6 +67,14 @@ export const TOOLSETS: Record<string, { label: string; groups: Tool["group"][] }
   labor: { label: "Labor and staff", groups: ["labor", "base"] },
 };
 
+/** The tool groups an AI Agent step may use: a preset ("all", "sales", "labor") or the owner's own pick ("sales,base"). */
+export function toolGroups(v: unknown): Tool["group"][] {
+  const s = String(v ?? "all");
+  if (TOOLSETS[s]) return TOOLSETS[s].groups;
+  const picked = s.split(",").map((x) => x.trim()).filter((x): x is Tool["group"] => x === "sales" || x === "labor" || x === "base");
+  return picked.length ? [...new Set(picked)] : TOOLSETS.all.groups;
+}
+
 const RULES = `You are a KoreFi agent working for a restaurant owner.
 - Look up every figure with the tools before you write it. Never guess or invent a number.
 - Quote numbers exactly as the tools give them (prefer the ready-made text in "fmt" fields). Don't do your own arithmetic; if a figure you need isn't in the tool results, say it isn't available.
@@ -81,7 +89,7 @@ export type AgentToolRun = { tool: string; args: Record<string, unknown>; ms: nu
 export type AgentResult = { text: string; model: string; tools: AgentToolRun[]; numbers: { checked: number; unverified: string[] } };
 
 export async function runAgent(opts: { instructions: string; data?: string; toolset?: string; model?: string }): Promise<AgentResult> {
-  const groups = (TOOLSETS[opts.toolset ?? "all"] ?? TOOLSETS.all).groups;
+  const groups = toolGroups(opts.toolset);
   const r = await loop({
     system: await withKnowledge(RULES),
     messages: [{ role: "user", content: opts.data?.trim() ? `${opts.instructions}\n\nData from earlier steps:\n${opts.data}` : opts.instructions }],
@@ -147,8 +155,9 @@ const SCHEDULE_PARAM = {
   type: "object",
   description: "When it runs, in the restaurant's time zone.",
   properties: {
-    repeat: { type: "string", enum: ["daily", "weekly"] },
+    repeat: { type: "string", enum: ["daily", "weekly", "monthly"] },
     day: { type: "string", enum: DAY_NAMES, description: "For weekly." },
+    day_of_month: { type: "integer", minimum: 1, maximum: 31, description: "For monthly." },
     hour: { type: "integer", minimum: 0, maximum: 23 },
     minute: { type: "integer", minimum: 0, maximum: 59 },
   },
@@ -162,11 +171,58 @@ export function scheduleTrigger(a: Record<string, unknown>): Step {
   const hour = Math.min(23, Math.max(0, Math.round(Number(a.hour) || 0)));
   const minute = Math.min(59, Math.max(0, Math.round(Number(a.minute) || 0)));
   const day = DAY_NAMES.indexOf(String(a.day ?? ""));
+  if (a.repeat === "monthly") {
+    const dom = Math.min(31, Math.max(1, Math.round(Number(a.day_of_month) || 1)));
+    return { name: "trigger", displayName: `Every month on day ${dom} at ${clock(hour, minute)}`, piece: "schedule", op: "every_month", input: { day_of_the_month: dom, hour, minute } };
+  }
   if (a.repeat === "weekly") {
     const d = day < 0 ? 1 : day;
     return { name: "trigger", displayName: `Every ${DAY_NAMES[d]} at ${clock(hour, minute)}`, piece: "schedule", op: "every_week", input: { day_of_the_week: String(d), hour, minute } };
   }
   return { name: "trigger", displayName: `Every day at ${clock(hour, minute)}`, piece: "schedule", op: "every_day", input: { hour, minute } };
+}
+
+/** Ready-made agents the chat may copy (with its own schedule): not the drafts, not the blank one. */
+const COPYABLE = TEMPLATES.filter((t) => !t.draft && t.id !== "blank");
+
+/** The steps the chat may write itself, in order: AI Agent jobs and the messages that send their result. */
+type ChatStep = { kind?: string; name?: string; description?: string; stage?: string; instructions?: string; data?: unknown; text?: string; to?: string; approver?: string };
+const STEP_PARAM = {
+  type: "object",
+  properties: {
+    kind: { type: "string", enum: ["agent", "telegram", "whatsapp"], description: "agent: an AI Agent that does one job with KoreFi's data. telegram: send to the owner's Telegram. whatsapp: send to the manager on WhatsApp." },
+    name: { type: "string", description: "Short step name, e.g. Rank the outlets." },
+    description: { type: "string", description: "One plain sentence: what this step is for (shown on its card)." },
+    stage: { type: "string", description: "The stage it belongs to, e.g. Look at the numbers. Steps in a row with the same stage fold into one card. Use stages for 4+ steps." },
+    instructions: { type: "string", description: "agent: the job, in plain English." },
+    data: { type: "array", items: { type: "string", enum: ["sales", "labor", "base"] }, description: "agent: what it may look at: sales (sales, chargebacks, costs), labor (labor, staff), base (Settings). Only what the job needs." },
+    text: { type: "string", description: "telegram/whatsapp: the message. Leave empty to send the latest agent step's answer." },
+    approver: { type: "string", description: "telegram/whatsapp: who must tap Send each time before it goes out: owner or a manager's name. Leave empty for no check." },
+  },
+  required: ["kind", "name"],
+};
+
+/** A flow the chat wrote step by step: each agent step reads the one before it; a message sends the latest answer. */
+export function chatSteps(trigger: Step, list: ChatStep[]): Step[] {
+  const out: Step[] = [trigger];
+  let answer: string | null = null;
+  for (const c of list.slice(0, 8)) {
+    const name = `step_${out.length}`;
+    const notes = { ...(c.description && { description: String(c.description).slice(0, 200) }), ...(c.stage && { group: String(c.stage).slice(0, 60) }) };
+    const approver = String(c.approver ?? "").trim();
+    const text = String(c.text ?? "").trim() || (answer ? `{{${answer}['text']}}` : "");
+    if (c.kind === "agent") {
+      const data = Array.isArray(c.data) ? c.data.map(String).filter((x) => ["sales", "labor", "base"].includes(x)) : [];
+      out.push({ name, displayName: String(c.name || "Do the job").slice(0, 80), piece: "ai", op: "agent", input: { instructions: String(c.instructions ?? ""), tools: data.length ? [...new Set(data)].join(",") : "all", ...(answer && { data: `{{${answer}['text']}}` }) }, ...notes });
+      answer = name;
+    } else if (c.kind === "telegram") out.push({ name, displayName: String(c.name || "Send to Telegram").slice(0, 80), piece: "telegram-bot", op: "send_text_message", input: { auth: "", chat_id: "", text, ...(approver && { [APPROVER_KEY]: approver }) }, ...notes });
+    else if (c.kind === "whatsapp") out.push({ name, displayName: String(c.name || "Send to the manager").slice(0, 80), piece: "whatsapp", op: "send_message", input: { to: String(c.to || "manager"), text, ...(approver && { [APPROVER_KEY]: approver }) }, ...notes });
+    else throw new Error(`Unknown step kind “${String(c.kind)}”: use agent, telegram or whatsapp.`);
+  }
+  if (!out.some((s) => s.piece === "ai")) throw new Error("A flow needs at least one agent step.");
+  const gaps = out.flatMap((s, i) => missing(s, i === 0).map((m) => `${s.displayName}: ${m}`));
+  if (gaps.length) throw new Error(`Fill these in: ${gaps.join("; ")}.`);
+  return out;
 }
 
 /** A new flow from chat: schedule → AI Agent → Telegram (or no message). Saved off; the owner turns it on. */
@@ -199,22 +255,36 @@ const CHAT_TOOLS: ChatTool[] = [
   {
     name: "draft_flow",
     description:
-      "Build a new flow that runs on a schedule: an AI Agent step does the job with KoreFi's data, then (optionally) sends the result to the owner's Telegram. It is saved switched OFF as a draft; the owner reviews and turns it on. Write `instructions` as the job for that agent, in plain English (what to look up, what to report, how short).",
+      "Build a new flow, saved switched OFF as a draft for the owner to review and turn on. Three ways: (1) `steps`: write it step by step (AI Agent jobs, then messages to Telegram or the manager's WhatsApp), each with a one-sentence description, and stages for 4+ steps; (2) `from_template`: copy one of KoreFi's ready-made agents, with its own schedule; (3) simple: `instructions` for one AI Agent whose answer goes to Telegram. Write instructions in plain English (what to look up, what to report, how short).",
     parameters: {
       type: "object",
       properties: {
         name: { type: "string", description: "Short flow name, e.g. Monday chargebacks." },
-        step_name: { type: "string", description: "Short name for the agent step, e.g. Sum up last week's chargebacks." },
-        instructions: { type: "string" },
-        toolset: { type: "string", enum: Object.keys(TOOLSETS) },
         schedule: SCHEDULE_PARAM,
+        steps: { type: "array", items: STEP_PARAM, maxItems: 8, description: "The flow's steps after the schedule, in order." },
+        from_template: { type: "string", enum: COPYABLE.map((t) => t.id), description: `Copy a ready-made agent: ${COPYABLE.map((t) => `${t.id} (${t.name})`).join(", ")}.` },
+        step_name: { type: "string", description: "Simple flow: short name for the agent step." },
+        instructions: { type: "string", description: "Simple flow: the agent's job." },
+        toolset: { type: "string", enum: Object.keys(TOOLSETS) },
         send_to: { type: "string", enum: ["telegram", "none"] },
       },
-      required: ["name", "instructions", "schedule"],
+      required: ["name", "schedule"],
     },
     run: async (a) => {
-      if (!String(a.instructions ?? "").trim()) throw new Error("The flow needs instructions.");
-      const definition = fromSteps(draftSteps(a));
+      const schedule = (a.schedule ?? {}) as Record<string, unknown>;
+      let steps: Step[];
+      if (a.from_template) {
+        const t = COPYABLE.find((x) => x.id === a.from_template);
+        if (!t) throw new Error("There's no ready-made agent with that id.");
+        const { fillSheetConnections } = await import("./engine");
+        steps = await fillSheetConnections(t.steps.map((s) => ({ ...s, input: { ...s.input } })));
+        if (steps[0].piece === "schedule" && a.schedule) steps[0] = scheduleTrigger(schedule);
+      } else if (Array.isArray(a.steps) && a.steps.length) steps = chatSteps(scheduleTrigger(schedule), a.steps as ChatStep[]);
+      else {
+        if (!String(a.instructions ?? "").trim()) throw new Error("The flow needs instructions, steps or a template.");
+        steps = draftSteps(a);
+      }
+      const definition = fromSteps(steps);
       const row = await db.insert<FlowRow>("mc_flows", { org: "moncafe", name: String(a.name || "New flow").slice(0, 80), enabled: false, definition, state: { fromChat: true } });
       return { id: row.id, name: row.name, on: false, runs: triggerLabel(definition), link: flowLink(row.id) };
     },
@@ -237,7 +307,7 @@ const CHAT_TOOLS: ChatTool[] = [
 ];
 
 const CHAT_RULES = `${RULES}
-- You also build automations ("flows"). When the owner asks for something on a schedule ("every Monday send me…"), build it with draft_flow. Never choose the day or time yourself: if the owner didn't say the time (and the day, for weekly), first ask with ask_owner, e.g. "When should it run?" with choices like "Monday 8 AM", "Monday 9 AM", "Friday 5 PM". Ask one question at a time, 2–4 short choices, at most 2 questions per flow. Without a stated destination, send it to Telegram. Drafts are saved OFF: say so, and that they can review it and turn it on.
+- You also build automations ("flows"). When the owner asks for something on a schedule ("every Monday send me…"), build it with draft_flow. One job and a Telegram message: the simple form. Several jobs, or sending to the manager, or "check with me first": write "steps" (each with a one-sentence description; stages for 4+ steps; an approver on messages when the owner wants to check them first). Something a ready-made agent already does: "from_template". Never choose the day or time yourself: if the owner didn't say the time (and the day, for weekly), first ask with ask_owner, e.g. "When should it run?" with choices like "Monday 8 AM", "Monday 9 AM", "Friday 5 PM". Ask one question at a time, 2–4 short choices, at most 2 questions per flow. Without a stated destination, send it to Telegram. Drafts are saved OFF: say so, and that they can review it and turn it on.
 - To change when an existing flow runs, find it with list_flows, then change_flow_schedule.
 - Reply in 1–4 short sentences.`;
 

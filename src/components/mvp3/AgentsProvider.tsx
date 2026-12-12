@@ -191,6 +191,8 @@ function seedDashboards(account: Account): Dashboard[] {
           { id: "dash-payroll", title: "Payroll check", workflow: "payroll", agent: "operations" as const, config: DEFAULT_CONFIG, pinned: false, updated: "Fri 8:00 AM", automation: { schedule: "Every Friday, 8:00 AM", email: false, dashboard: true, telegram: true } },
         ]
       : []),
+    // Its Inventory agent keeps this one (components/moncafe/InventoryDashboard): each outlet's count and order.
+    ...(account.id === "moncafe" ? [{ id: "dash-inventory", title: "Stock & orders", workflow: "auto-ordering", agent: "operations" as const, config: DEFAULT_CONFIG, pinned: false, updated: "Daily 7:00 AM", automation: { schedule: "Daily, 7:00 AM", email: false, dashboard: true, telegram: true } }] : []),
     ...(account.id === "moncafe" ? [{ id: "dash-schedule", title: "Staff schedule", workflow: "schedule", agent: "operations" as const, config: DEFAULT_CONFIG, pinned: false, updated: "Thu 8:00 AM", automation: { schedule: thu, email: false, dashboard: true, telegram: true } }] : []),
   ];
 }

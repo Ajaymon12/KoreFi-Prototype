@@ -19,7 +19,7 @@
 
 import type { Insight } from "./insights";
 import type { DemoStaffId } from "../demoStaff";
-import { ROLES, timeText, type Knowledge } from "../knowledge";
+import { ROLES, followUpOn, timeText, type FollowUpKey, type Knowledge } from "../knowledge";
 import { DAY, isoDay } from "../time";
 import { noShows, startOf } from "./clockins";
 import { localDay, type StaffSays } from "./phrases";
@@ -29,6 +29,8 @@ import { MAX_RIDE_MILES, rideBetween } from "./travel";
 import type { WhatsApp } from "./whatsapp";
 import type { FileKind } from "./files";
 import type { OrderJob, StockCheck } from "./ordering";
+import type { CountJob, StockCount } from "./inventory";
+import type { StockSetup } from "./stocksetup";
 import { canWork, dayText, hoursOf, mondayOf, reliability, shiftText, type Person, type Schedule, type Shift } from "./schedule";
 import { escapeHtml, type Button } from "./telegram";
 
@@ -39,7 +41,7 @@ type Why = "declined" | "cancelled" | "sick" | "no-show" | "day off" | "swap";
 export type Problem = { id: string; chat: string; week: string; shift: Shift; who: string; why: Why; tried: string[]; asked?: string; state: "open" | "asked" | "call" | "covered" | "manual"; messageId?: number; text?: string; options: string[]; /** Auto-chase: `asked` didn't reply and was phoned. */ called?: boolean; /** Auto-chase: what happened so far, one line each, on its one message. */ log?: string[]; /** The manager's notes applied to who to ask (server/judgment), worked out once. */ judged?: Judgment; /** Auto-chase this one whatever week it is (a simulated late arrival). */ chase?: boolean; /** What the person said when they couldn't work it (their reason, when else they're free), as HTML lines for the manager. */ note?: string };
 /** `problem`: a Problem's id, a Trade's for "take", or a Checklist's for "open-…". `date`: the day, for "soon", "break", "open" and "upkeep". */
 /** The stock-… and deliver-… jobs are the Ordering agent's (server/ordering), run by server/invites. */
-export type Job = { at: number; do: "reply" | "cancel" | "cover" | "remind" | "late" | "clock" | "ask-off" | "soon" | "break" | "ask-swap" | "take" | "open" | "open-check" | "open-reply" | "upkeep" | "late-ask" | "late-call" | "late-out" | "late-in" | OrderJob; person: string; week: string; problem?: string; date?: string; outlet?: string };
+export type Job = { at: number; do: "reply" | "cancel" | "cover" | "remind" | "late" | "clock" | "ask-off" | "soon" | "break" | "ask-swap" | "take" | "open" | "open-check" | "open-reply" | "upkeep" | "late-ask" | "late-call" | "late-out" | "late-in" | OrderJob | CountJob; person: string; week: string; problem?: string; date?: string; outlet?: string; /** A scripted count reply's stage (server/inventory). */ step?: number };
 /** The opening checklist sent to whoever opens an outlet. `missed`: the task numbers they said weren't done. */
 export type Checklist = { id: string; outlet: string; date: string; person: string; state: "sent" | "done"; missed: number[] };
 /** Someone offering their shift to a colleague: `offered` in the staff group, `approve` once `taker` said yes, then the manager decides. */
@@ -53,7 +55,7 @@ export type DayOff = { id: string; chat: string; person: string; date: string; s
  */
 export type Late = { id: string; week: string; shift: Shift; person: string; chat: string; state: "asked" | "called" | "eta" | "here" | "out"; at: number; speed: number; sim?: boolean; eta?: number; log: string[]; messageId?: number };
 /** `members`: real people who joined in the staff group, and their Telegram id. `stock`: the Ordering agent's stock checks (server/ordering). */
-export type Store = { dayOffs: DayOff[]; members: Record<string, number>; latest: string | null; weeks: Record<string, SavedWeek>; out: { person: string; date: string }[]; problems: Problem[]; queue: Job[]; trades: Trade[]; nextId: number; wa?: WhatsApp; checklists?: Checklist[]; stock?: StockCheck[]; /** A file the Auto ordering agent asked the owner for (server/ordering), until it comes. */ fileAsk?: { kind: FileKind; at: number }; /** Schedule agent 2: cover is chased without the manager (ask the next person, call, move on), for `week`. `callAfter`: ms. */ autoChase?: { week: string; callAfter: number }; /** Schedule agent 2: when staff said they could work other shifts. Cover looks at these people first, whatever their Staff sheet days and hours say. */ free?: (Free & { person: string; week: string })[]; /** Late-arrival ladder (Schedule agent 2): people whose shift started without them, and what's been done. */ lates?: Late[]; /** How late each person was, by day: minutes, or null for a no-show. Kept across weeks: it's their record, not sick days. */ lateness?: Record<string, { date: string; minutes: number | null }[]>; /** Who was just asked "which shift?" or "any other shift?", and when: their next free-text reply is about that. */ followUp?: Record<string, number>; /** Schedule agent 2's demo, for `week`: the staff bots never answer by themselves. Invites (to `only`) and cover asks go to each bot's private chat with buttons, which the presenter taps. */ handsOn?: { week: string; only: string[]; /** The chat that tapped Invite staff: the demo's manager messages go there. */ chat?: string } };
+export type Store = { dayOffs: DayOff[]; members: Record<string, number>; latest: string | null; weeks: Record<string, SavedWeek>; out: { person: string; date: string }[]; problems: Problem[]; queue: Job[]; trades: Trade[]; nextId: number; wa?: WhatsApp; checklists?: Checklist[]; stock?: StockCheck[]; /** The Inventory agent's stock counts (server/inventory). */ inventory?: StockCount[]; /** The Inventory agent asking the manager for the stock list in chat (server/stocksetup). */ stockSetup?: StockSetup; /** A file the Auto ordering agent asked the owner for (server/ordering), until it comes. */ fileAsk?: { kind: FileKind; at: number }; /** Schedule agent 2: cover is chased without the manager (ask the next person, call, move on), for `week`. `callAfter`: ms. */ autoChase?: { week: string; callAfter: number }; /** Schedule agent 2: when staff said they could work other shifts. Cover looks at these people first, whatever their Staff sheet days and hours say. */ free?: (Free & { person: string; week: string })[]; /** Late-arrival ladder (Schedule agent 2): people whose shift started without them, and what's been done. */ lates?: Late[]; /** How late each person was, by day: minutes, or null for a no-show. Kept across weeks: it's their record, not sick days. */ lateness?: Record<string, { date: string; minutes: number | null }[]>; /** Who was just asked "which shift?" or "any other shift?", and when: their next free-text reply is about that. */ followUp?: Record<string, number>; /** Schedule agent 2's demo, for `week`: the staff bots never answer by themselves. Invites (to `only`) and cover asks go to each bot's private chat with buttons, which the presenter taps. */ handsOn?: { week: string; only: string[]; /** The chat that tapped Invite staff: the demo's manager messages go there. */ chat?: string } };
 /** Schedule agent 2's hands-on demo is on for this week: no scripted bot replies. */
 export const handsOn = (store: Store, week: string) => store.handsOn?.week === week;
 /** Of `names`, who has been sent this week's shifts. */
@@ -565,7 +567,14 @@ async function give(store: Store, p: Problem, shift: Shift, name: string, ctx: C
 }
 
 /** Something that's due: a scripted reply, a reminder, or someone who hasn't clocked in. */
+/** The follow-up a job belongs to, when the owner can switch it off (FOLLOW_UPS). */
+const JOB_FOLLOW_UP: Partial<Record<Job["do"], FollowUpKey>> = { soon: "heads_up", break: "meal_break", open: "opening_checklist", "open-check": "opening_checklist", "open-reply": "opening_checklist", upkeep: "upkeep", clock: "late_ladder", "late-ask": "late_ladder" };
+
 export async function runJob(store: Store, j: Job, ctx: Ctx) {
+  // Switched off on the canvas: a reminder still leads to the manager's "hasn't replied"; the rest are dropped.
+  if (j.do === "remind" && !followUpOn(ctx.knowledge, "invite_reminders")) return void store.queue.push({ at: ctx.now.getTime() + REMIND, do: "late", person: j.person, week: j.week });
+  const off = JOB_FOLLOW_UP[j.do];
+  if (off && !followUpOn(ctx.knowledge, off)) return;
   // Hands-on demo: the presenter answers for the bots, so nothing scripted happens.
   const script = handsOn(store, j.week) ? undefined : ctx.bots.get(j.person);
   if (j.do === "ask-off") {

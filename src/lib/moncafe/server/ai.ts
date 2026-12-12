@@ -74,6 +74,25 @@ export async function chatWithTools({ messages, tools, model }: { messages: Chat
  * Speech to text with Gemini's native API (it takes Telegram's OGG/Opus voice notes as they are). Needs a Gemini key:
  * the OpenAI-compatible endpoint other providers offer doesn't take audio the same way.
  */
+/** Gemini reads a file (a photo, a PDF) with `prompt`. Text out. */
+export async function askWithFile({ prompt, instructions, bytes, mimeType }: { prompt: string; instructions?: string; bytes: Buffer; mimeType: string }): Promise<string> {
+  if (!aiConfigured()) throw new AiError("Reading photos and PDFs needs AI_API_KEY (a Gemini key) in .env.local.");
+  if (provider() !== "Gemini") throw new AiError("Reading photos and PDFs needs Gemini: set AI_BASE_URL to Gemini's and use a Gemini key.");
+  const res = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${aiModel()}:generateContent`, {
+    method: "POST",
+    cache: "no-store",
+    headers: { "Content-Type": "application/json", "x-goog-api-key": env("API_KEY") },
+    body: JSON.stringify({
+      ...(instructions ? { system_instruction: { parts: [{ text: instructions }] } } : {}),
+      contents: [{ parts: [{ text: prompt }, { inline_data: { mime_type: mimeType, data: bytes.toString("base64") } }] }],
+    }),
+  });
+  const body = await res.text();
+  if (!res.ok) throw new AiError(`Gemini ${res.status} while reading the file. ${body.slice(0, 200)}`);
+  const data = JSON.parse(body) as { candidates?: { content?: { parts?: { text?: string }[] } }[] };
+  return (data.candidates?.[0]?.content?.parts?.map((p) => p.text ?? "").join("") ?? "").trim();
+}
+
 export async function transcribe(audio: Buffer, mimeType: string): Promise<string> {
   if (!aiConfigured()) throw new AiError("Voice needs AI_API_KEY (a Gemini key) in .env.local.");
   if (provider() !== "Gemini") throw new AiError("Voice messages need Gemini: set AI_BASE_URL to Gemini's and use a Gemini key.");

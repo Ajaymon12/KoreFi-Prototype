@@ -6,13 +6,13 @@ import { db, dbConfigured } from "./db";
 import { handleAskTap } from "./approvals";
 import { checkThresholds, wantsFiles } from "./events";
 import { getKnowledge } from "./knowledge";
-import { atZoned, DEFAULT_TZ, tzOr, zoned } from "../time";
+import { DEFAULT_TZ, lastDue, tzOr } from "../time";
 import { resumePausedRuns, runFlow, runsSettled, type ConnectionRow, type FlowRow } from "./engine";
 import { chatTitle, downloadFile, escapeHtml, getUpdates, sendChatAction, sendMessage, type TgMessage } from "./telegram";
 import { transcribe } from "./ai";
 import { parseCostCommand, runCostCommand } from "./costs";
-import { KIND_NAME, sheetLinkIn } from "./files";
-import { busyWithSchedule, fileAsked, receiveFile, handleManagerMessage, handleStaffMessage, handleTap, managerChats, pollStaffBots, pollWhatsApp, runDueReplies } from "./invites";
+import { KIND_NAME, rowsFromFile, rowsFromSheet, sheetLinkIn } from "./files";
+import { busyWithSchedule, fileAsked, receiveFile, handleManagerMessage, stockSetupWaiting, takeStockSetup, handleStaffMessage, handleTap, managerChats, pollStaffBots, pollWhatsApp, runDueReplies } from "./invites";
 
 const TICK = 10_000;
 /** While a manager is inviting staff or finding cover. */
@@ -97,7 +97,7 @@ export function dueAt(flow: FlowRow, now: Date, tz: string): number | null {
     const every = Math.max(1, Number(s.input.minutes) || 5) * 60_000;
     return now.getTime() - last >= every ? now.getTime() : null;
   }
-  if (s.triggerName === "every_day" || s.triggerName === "every_week") {
+  if (s.triggerName === "every_day" || s.triggerName === "every_week" || s.triggerName === "every_month") {
     const t = lastDue(s.triggerName, s.input, now, tz);
     // Never before it was published: a flow switched on at 9 doesn't make up 8 o'clock's run.
     const since = Math.max(last, Date.parse(flow.state?.publishedAt ?? "") || 0);
@@ -107,22 +107,10 @@ export function dueAt(flow: FlowRow, now: Date, tz: string): number | null {
 }
 
 /** The latest time at or before `now` the schedule was due, in `tz` (today's, or an earlier day's). */
-function lastDue(op: string, input: Record<string, unknown>, now: Date, tz: string): number | null {
-  const hour = Number(input.hour) || 0;
-  const minute = Number(input.minute) || 0;
-  for (let back = 0; back <= 7; back++) {
-    const day = zoned(new Date(now.getTime() - back * 86_400_000), tz);
-    if (op === "every_week" && day.weekday !== Number(input.day_of_the_week ?? 4)) continue;
-    const t = atZoned(day.year, day.month, day.day, hour, minute, tz);
-    if (t <= now.getTime()) return t;
-  }
-  return null;
-}
-
 async function runDueSchedules(flows: FlowRow[]) {
   const now = new Date();
   // Read only when a daily or weekly schedule needs it (this runs every tick).
-  const timed = flows.some((f) => ["every_day", "every_week"].includes(live(f)!.trigger.settings.triggerName));
+  const timed = flows.some((f) => ["every_day", "every_week", "every_month"].includes(live(f)!.trigger.settings.triggerName));
   const tz = timed ? tzOr((await getKnowledge().catch(() => null))?.timezone) : DEFAULT_TZ;
   for (const f of flows) {
     const t = dueAt(f, now, tz);
@@ -148,6 +136,24 @@ async function takeFile(c: ConnectionRow, m: TgMessage, link?: string): Promise<
     return `✅ Got ${KIND_NAME[r.kind]}: ${escapeHtml(r.summary)}. ${r.started ? `Started ${r.started === 1 ? "the agent that" : `${r.started} agents that`} works on it.` : "The run carries on."}`;
   } catch (e) {
     return `⚠️ I couldn't use that. ${escapeHtml(e instanceof Error ? e.message : String(e))}`;
+  }
+}
+
+/** A file, photo or Sheet link for the Inventory agent's stock list (server/stocksetup). */
+async function takeStockMedia(c: ConnectionRow, m: TgMessage, chat: string, link?: string) {
+  try {
+    const caption = m.caption ?? (link ? m.text : undefined);
+    if (m.photo?.length) {
+      const f = await downloadFile(c.secret, m.photo[m.photo.length - 1].file_id);
+      await takeStockSetup(chat, { file: { bytes: f.bytes, mimeType: "image/jpeg", name: "photo.jpg" }, caption });
+    } else if (m.document) {
+      const name = m.document.file_name ?? "file";
+      const f = await downloadFile(c.secret, m.document.file_id);
+      if (/\.(xlsx|xlsm|xls|csv)$/i.test(name)) await takeStockSetup(chat, { rows: rowsFromFile(new Uint8Array(f.bytes), name), caption });
+      else await takeStockSetup(chat, { file: { bytes: f.bytes, mimeType: m.document.mime_type || (/\.pdf$/i.test(name) ? "application/pdf" : "image/jpeg"), name }, caption });
+    } else if (link) await takeStockSetup(chat, { rows: await rowsFromSheet(link), caption });
+  } catch (e) {
+    await sendMessage(c.secret, m.chat.id, `⚠️ I couldn't use that. ${escapeHtml(e instanceof Error ? e.message : String(e))}`, true).catch(() => {});
   }
 }
 
@@ -194,6 +200,17 @@ export async function pollConnection(c: ConnectionRow, busy: Set<string> = g.__m
       const chat = String(m.chat.id);
       // The staff group is for shifts. Agents don't answer there: staff would see the restaurant's figures.
       if (c.meta.staffChatId && chat === String(c.meta.staffChatId)) {
+        // A voice note in the group may be a stock count (Inventory agent): heard here, read as text.
+        const said = m.voice ?? m.audio;
+        if (said && !m.transcript && !m.from?.is_bot) {
+          void sendChatAction(c.secret, m.chat.id, "typing");
+          try {
+            const file = await downloadFile(c.secret, said.file_id);
+            m.transcript = (await transcribe(file.bytes, said.mime_type || (file.path.endsWith(".oga") || file.path.endsWith(".ogg") ? "audio/ogg" : "audio/mpeg"))).trim() || undefined;
+          } catch (e) {
+            console.warn("[moncafe] staff voice note not heard:", e instanceof Error ? e.message : e);
+          }
+        }
         await handleStaffMessage(m).catch((e) => console.warn("[moncafe] staff message failed:", e instanceof Error ? e.message : e));
         continue;
       }
@@ -202,6 +219,11 @@ export async function pollConnection(c: ConnectionRow, busy: Set<string> = g.__m
       if (!owner && !Object.values(managerChats(c)).some((x) => x.id === chat)) continue;
       // A file or Google Sheet link the Auto ordering agent asked for (server/files): a paused run waits for it.
       const link = m.text ? sheetLinkIn(m.text) : undefined;
+      // The Inventory agent waiting for the stock list: a photo of an invoice, a PDF, an Excel / CSV file or a Sheet link.
+      if ((m.document || link || m.photo?.length) && (await stockSetupWaiting(chat))) {
+        await takeStockMedia(c, m, chat, link);
+        continue;
+      }
       // …or one a running agent starts on ("When a file arrives", server/events).
       if ((m.document || link) && ((await fileAsked()) || (await wantsFiles()))) {
         await sendMessage(c.secret, m.chat.id, await takeFile(c, m, link), true).catch((e) => console.warn("[moncafe] file reply failed:", e));

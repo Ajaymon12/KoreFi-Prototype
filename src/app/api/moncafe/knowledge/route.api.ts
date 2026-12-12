@@ -1,6 +1,6 @@
 import { handler } from "@/lib/moncafe/server/http";
 import { getKnowledge, saveKnowledge } from "@/lib/moncafe/server/knowledge";
-import { appOf, FIELD_MAX, LIMIT_KEYS, LIMITS, NOTE_MAX, NOTES, parseHours, parseTime, ROLE_IDS, SHIFT_KEYS, type Knowledge, type NoteKey } from "@/lib/moncafe/knowledge";
+import { appOf, FIELD_MAX, FOLLOW_UPS, LIMIT_KEYS, LIMITS, NOTE_MAX, NOTES, parseHours, parseTime, ROLE_IDS, SHIFT_KEYS, type Knowledge, type NoteKey } from "@/lib/moncafe/knowledge";
 import { validTz } from "@/lib/moncafe/time";
 
 export const dynamic = "force-dynamic";
@@ -56,6 +56,11 @@ export const PUT = handler(async (req: Request) => {
   if (body.timezone !== undefined) {
     if (!validTz(body.timezone)) return bad("Pick a time zone from the list.");
     patch.timezone = body.timezone;
+  }
+  if (body.followUps !== undefined) {
+    const f = body.followUps as Record<string, unknown>;
+    if (!f || typeof f !== "object" || Object.entries(f).some(([k, v]) => !(k in FOLLOW_UPS) || typeof v !== "boolean")) return bad("Unknown follow-up message.");
+    patch.followUps = { ...current.followUps, ...(f as Knowledge["followUps"]) };
   }
   if (body.schedulingApp !== undefined) {
     if (body.schedulingApp !== "" && !appOf(body.schedulingApp)) return bad("Pick a scheduling app from the list.");

@@ -85,3 +85,35 @@ export function atZoned(year: number, month: number, day: number, hour: number, 
   }
   return t;
 }
+
+/** Whether a daily / weekly / monthly schedule runs on that calendar day (the 31st in a 30-day month runs on the 30th). */
+function runsOn(op: string, input: Record<string, unknown>, day: ReturnType<typeof zoned>) {
+  if (op === "every_week") return day.weekday === Number(input.day_of_the_week ?? 4);
+  if (op === "every_month") {
+    const last = new Date(Date.UTC(day.year, day.month, 0)).getUTCDate();
+    return day.day === Math.min(Math.max(1, Number(input.day_of_the_month) || 1), last);
+  }
+  return op === "every_day";
+}
+
+/** The latest time a daily / weekly / monthly schedule was due, at or before `now` (looks back 31 days). */
+export function lastDue(op: string, input: Record<string, unknown>, now: Date, tz: string): number | null {
+  for (let back = 0; back <= 31; back++) {
+    const day = zoned(new Date(now.getTime() - back * DAY), tz);
+    if (!runsOn(op, input, day)) continue;
+    const t = atZoned(day.year, day.month, day.day, Number(input.hour) || 0, Number(input.minute) || 0, tz);
+    if (t <= now.getTime()) return t;
+  }
+  return null;
+}
+
+/** The next time a daily / weekly / monthly schedule is due, after `now` (looks ahead 31 days). */
+export function nextDue(op: string, input: Record<string, unknown>, now: Date, tz: string): number | null {
+  for (let ahead = 0; ahead <= 31; ahead++) {
+    const day = zoned(new Date(now.getTime() + ahead * DAY), tz);
+    if (!runsOn(op, input, day)) continue;
+    const t = atZoned(day.year, day.month, day.day, Number(input.hour) || 0, Number(input.minute) || 0, tz);
+    if (t > now.getTime()) return t;
+  }
+  return null;
+}

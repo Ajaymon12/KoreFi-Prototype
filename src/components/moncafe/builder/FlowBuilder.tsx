@@ -8,20 +8,19 @@
 // on the canvas (from the Runs tab).
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
-import { ChevronDown, Info, Loader, Pencil, Play, Trash2, X } from "lucide-react";
-import { Badge } from "@astryxdesign/core/Badge";
+import { ChevronDown, Info, Loader, Pencil, Trash2, X } from "lucide-react";
 import { Button } from "@astryxdesign/core/Button";
-import { Switch } from "@astryxdesign/core/Switch";
 import { Toast } from "@/components/ui/Toast";
 import { mc, useMc } from "@/lib/moncafe/client";
-import { defaultsFor, fromSteps, missing, sameFlow, toSteps, type FlowView, type Op, type Piece, type RunView, type Step } from "@/lib/moncafe/pieces";
+import { defaultsFor, fromSteps, sameFlow, withTemplateNotes, toSteps, type FlowView, type Op, type Piece, type RunView, type Step } from "@/lib/moncafe/pieces";
 import { SetupNotice, ago } from "../parts";
 import { AgentHeader } from "../AgentHeader";
 import { FollowUps } from "./FollowUps";
 import { Canvas, type NodeState } from "./Canvas";
 import { PiecePicker } from "./PiecePicker";
 import { StepPanel } from "./StepPanel";
-import { Versions } from "./Versions";
+import { AgentActions, AgentStatus } from "./AgentActions";
+import { pendingApproval } from "@/lib/moncafe/access";
 import { FileWaitNotice, fileWaitOf, useFileChat } from "../FileWaitNotice";
 
 type Props = { flowId: string; agentId: string; title?: string; runId?: string | null };
@@ -52,7 +51,6 @@ function Builder({ initial, agentId, title, runId }: { initial: FlowView; agentI
   const [panel, setPanel] = useState(false);
   const [picker, setPicker] = useState<Picker>(null);
   const [saving, setSaving] = useState(false);
-  const [busy, setBusy] = useState<"publish" | "test" | null>(null);
   const [testing, setTesting] = useState<number | null>(null);
   const [tested, setTested] = useState<Tested>({});
   const [samples, setSamples] = useState<Record<string, unknown>>(initial.state?.samples ?? {});
@@ -108,9 +106,12 @@ function Builder({ initial, agentId, title, runId }: { initial: FlowView; agentI
   }, [steps, name, id]);
 
   const draft = fromSteps(steps);
+  // Purpose lines and stages from the agent's template, for steps saved before they had their own (display only).
+  const shown = useMemo(() => withTemplateNotes(steps, flow.state?.skillId), [steps, flow.state?.skillId]);
+  const saveLayout = useCallback((layout: Record<string, { x: number; y: number }>) => void mc.saveFlow(id, { layout }).catch(() => {}), [id]);
   const unpublished = !sameFlow(flow.state?.published, draft);
-  const incomplete = steps.filter((s, i) => missing(s, i === 0).length).length;
-  const live = !!flow.state?.published && flow.enabled;
+  // Steps that send to someone and aren't approved as they are now (Canvas tag, step panel).
+  const pendingNames = new Set(pendingApproval(flow.state, draft).map((s) => s.name));
 
   const edit = (fn: (s: Step[]) => Step[]) => {
     setViewing(null);
@@ -138,56 +139,23 @@ function Builder({ initial, agentId, title, runId }: { initial: FlowView; agentI
   const flush = async () => setFlow(await mc.saveFlow(id, { name, definition: fromSteps(steps) }));
   const fail = (e: unknown) => setToast(e instanceof Error ? e.message : String(e));
 
-  const publish = async () => {
-    setBusy("publish");
-    try {
-      await flush();
-      setFlow(await mc.publish(id));
-      setToast("Published. This version runs on its own now");
-    } catch (e) {
-      fail(e);
-    } finally {
-      setBusy(null);
-    }
+  const onRestored = (f: FlowView, n: number) => {
+    setViewing(null);
+    setFlow(f);
+    setSteps(toSteps(f.definition));
+    select(null);
+    setToast(`Version ${n} is your draft now. Publish to run it`);
   };
-  const restore = async (n: number) => {
-    try {
-      const f = await mc.restoreVersion(id, n);
-      setViewing(null);
-      setFlow(f);
-      setSteps(toSteps(f.definition));
-      select(null);
-      setToast(`Version ${n} is your draft now. Publish to run it`);
-    } catch (e) {
-      fail(e);
-    }
+  const onRan = (r: RunView) => {
+    runs.setData((l) => [r, ...(l ?? [])]);
+    // Paused for the owner's file: straight to the chat that asks for it.
+    if (fileChat(r)) return;
+    setTested({});
+    setViewing(r);
+    setSamples(Object.fromEntries(r.steps.filter((s) => s.output !== undefined).map((s) => [s.name, s.output])));
+    setToast(r.status === "succeeded" ? "Run worked. Each step shows what it made" : r.status === "paused" ? `Run is waiting at “${r.steps.find((s) => s.status === "waiting")?.title}”. The canvas updates as people answer` : `Run stopped: ${r.error}`);
   };
-  const toggle = async () => {
-    try {
-      setFlow(await mc.saveFlow(id, { enabled: !flow.enabled }));
-      setToast(flow.enabled ? "Paused. It won't run on its own" : "On. It runs on its own again");
-    } catch (e) {
-      fail(e);
-    }
-  };
-  const testFlow = async () => {
-    setBusy("test");
-    try {
-      await flush();
-      const r = await mc.runFlow(id);
-      runs.setData((l) => [r, ...(l ?? [])]);
-      // Paused for the owner's file: straight to the chat that asks for it.
-      if (fileChat(r)) return;
-      setTested({});
-      setViewing(r);
-      setSamples(Object.fromEntries(r.steps.filter((s) => s.output !== undefined).map((s) => [s.name, s.output])));
-      setToast(r.status === "succeeded" ? "Test run worked. Each step shows what it made" : r.status === "paused" ? `Test run is waiting at “${r.steps.find((s) => s.status === "waiting")?.title}”. The canvas updates as people answer` : `Test run stopped: ${r.error}`);
-    } catch (e) {
-      fail(e);
-    } finally {
-      setBusy(null);
-    }
-  };
+
   const runStep = useCallback(
     async (i: number) => {
       const stepName = i === 0 ? "trigger" : `step_${i}`;
@@ -277,32 +245,17 @@ function Builder({ initial, agentId, title, runId }: { initial: FlowView; agentI
         tab="workflow"
         runs={runs.data?.length}
         title={nameControl}
-        status={
-          <span className="flex items-center gap-2">
-            {unpublished ? <Badge variant="warning" label={flow.state?.published ? "Changes not live" : "Not set up yet"} /> : live ? <Badge variant="success" label="Running" /> : <Badge variant="neutral" label="Paused" />}
-            <span className="text-body-sm text-(--color-text-tertiary)">{saving ? "Saving…" : "Saved"}</span>
-          </span>
-        }
-        actions={
-          <>
-            {!unpublished && (
-              <span className="mr-1 flex items-center gap-2 text-body-sm text-(--color-text-secondary)">
-                <Switch size="sm" label="Runs on its own" isLabelHidden value={flow.enabled} onChange={toggle} />
-                Runs on its own
-              </span>
-            )}
-            <Versions versions={flow.state?.versions ?? []} live={flow.state?.published} draft={draft} onRestore={restore} />
-            <Button size="sm" label={busy === "test" ? "Running…" : "Test run"} isDisabled={busy === "test"} icon={busy === "test" ? <Loader className="size-4 animate-spin" aria-hidden /> : <Play className="size-4" aria-hidden />} onClick={testFlow} />
-            <Button size="sm" variant="primary" label={busy === "publish" ? "Publishing…" : "Publish"} isDisabled={!unpublished || busy === "publish" || incomplete > 0} tooltip={!unpublished ? "Everything here is live" : incomplete ? `Finish ${incomplete} step${incomplete > 1 ? "s" : ""} first` : "Make this version the one that runs"} onClick={publish} />
-          </>
-        }
+        status={<AgentStatus flow={flow} draft={draft} saving={saving} />}
+        actions={<AgentActions flow={flow} draft={draft} setFlow={setFlow} save={flush} onRan={onRan} onRestored={onRestored} toast={setToast} />}
       />
 
       <div id="agent-panel" role="tabpanel" className="flex min-h-0 flex-1">
         <div className="relative min-w-0 flex-1">
           <Canvas
             storageKey={`korefi.moncafe.canvas.v2.${id}`}
-            steps={steps}
+            steps={shown}
+            layout={initial.state?.layout}
+            onLayout={saveLayout}
             selected={panel ? stepIndex : null}
             onSelect={select}
             onOpenSettings={select}
@@ -316,6 +269,7 @@ function Builder({ initial, agentId, title, runId }: { initial: FlowView; agentI
             onRun={runStep}
             runningStep={testing}
             nodes={nodes}
+            pending={pendingNames}
             readOnly={!!viewing}
             after={steps.some((s) => s.op === "build_schedule") ? <FollowUps /> : undefined}
             top={
@@ -343,7 +297,7 @@ function Builder({ initial, agentId, title, runId }: { initial: FlowView; agentI
           <StepPanel
             key={`${stepIndex}-${steps[stepIndex].piece}-${steps[stepIndex].op}-${viewing?.id ?? ""}`}
             flowId={initial.id}
-            steps={steps}
+            steps={shown}
             index={stepIndex}
             conns={conns.data ?? []}
             samples={samples}
@@ -355,6 +309,7 @@ function Builder({ initial, agentId, title, runId }: { initial: FlowView; agentI
             tested={tested[steps[stepIndex].name] ?? null}
             result={viewing ? runResult ?? { name: "", title: "", status: "skipped", ms: 0 } : null}
             runSteps={viewing?.steps}
+            approval={pendingNames.has(steps[stepIndex].name) ? "pending" : "approved"}
           />
         )}
       </div>

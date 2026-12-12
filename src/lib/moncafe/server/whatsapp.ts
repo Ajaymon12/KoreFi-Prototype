@@ -7,8 +7,10 @@
 
 import { askTimeOff, chooseCover, clockReport, decideDayOff, decideTrade, fillShift, inviteStaff, inviteSummary, memberName, simulateLate, staffLate, openingNow, sickCall, staffReply, staffSays, staffSkip, staffTake, staffTap, swapShift, type Ctx, type Store } from "./cover";
 import { decideOrder, orderingSays } from "./ordering";
+import { inventorySays } from "./inventory";
 import { parseManager, parseStaff } from "./phrases";
 import type { Button } from "./telegram";
+import type { ChatTurn } from "./agent";
 
 /** `ids`: phones that have written. `buttons`: what each number means, per phone. */
 export type WhatsApp = { ids: number[]; manager?: number; buttons: Record<string, Record<string, string>>; next: number; since?: number; seen: string[] };
@@ -95,7 +97,7 @@ export async function handleWhatsApp(store: Store, phone: number, text: string, 
   if (/^manager$/i.test(t)) {
     if (wa.manager && !boss) return reply("Someone else is already the manager.");
     wa.manager = phone;
-    return reply("👍 You'll get the manager's messages here.\n\nWrite “invite” to send staff their shifts, or things like “Tessa is sick Tuesday”, “Who hasn't clocked in?”, “Send the opening checklist” and “Stock check”.");
+    return reply("👍 You'll get the manager's messages here.\n\nWrite “invite” to send staff their shifts, or things like “Tessa is sick Tuesday”, “Who hasn't clocked in?”, “Send the opening checklist” and “Stock check”.\n\nOr ask KoreFi anything, like “Which outlet had the most chargebacks last week?”");
   }
 
   if (/^\d{1,2}$/.test(t)) {
@@ -117,7 +119,7 @@ export async function handleWhatsApp(store: Store, phone: number, text: string, 
     if (says?.do === "stock") {
       // A run of the Auto ordering flow. Loaded here: invites imports this file.
       void import("./invites").then((m) => m.startStockRun());
-      return reply("🧺 Starting the stock check. Staff on shift get asked now, and you'll get each order to approve.");
+      return reply("☀️ Starting the stock count. Staff on shift get asked now, and you'll get the order check to approve.");
     }
     if (says?.do === "summary") return void (store.latest && (await inviteSummary(store, store.latest, ctx, ctx.chat)) ? 0 : await reply("Nobody has been sent this week's shifts yet. Write “invite” first."));
     if (says?.do === "late") return simulateLate(store, says.who, ctx);
@@ -125,9 +127,45 @@ export async function handleWhatsApp(store: Store, phone: number, text: string, 
   }
   // A reply to a stock count or a delivery check goes to the Ordering agent first.
   const name = memberName(store, phone);
+  if (name && (await inventorySays(store, name, t, ctx))) return;
   if (name && (await orderingSays(store, name, t, ctx))) return;
   if (name && (await staffReply(store, name, t, ctx).catch(() => false))) return;
   const says = parseStaff(t, ctx.now);
+  // The manager (the owner, in the demo) asks KoreFi anything else, as in the KoreFi chat: chargebacks, sales,
+  // costs, or "from now on…", which drafts the flow change, switched off.
+  if (boss && (!says || says.do === "ask") && (await askKoreFi(phone, t, reply))) return;
   if (says) return staffSays(store, phone, says, ctx);
   return reply(HELP);
 }
+
+/** The last few turns per phone, so a follow-up ("and last month?") makes sense. Kept in memory: a restart forgets. */
+const talk = new Map<number, ChatTurn[]>();
+
+/** One question to the KoreFi chat agent, answered on WhatsApp. False when the AI isn't set up. */
+async function askKoreFi(phone: number, text: string, reply: (html: string) => Promise<void>): Promise<boolean> {
+  const { aiConfigured } = await import("./ai");
+  if (!aiConfigured()) return false;
+  // Loaded here, as invites is: agent's imports lead back to this file.
+  const { chatAgent } = await import("./agent");
+  const history = talk.get(phone) ?? [];
+  try {
+    const r = await chatAgent(text, history);
+    const flow = r.flow ? `\n\n📝 ${r.flow.on ? "Updated" : "Saved as a draft, switched off"}: *${r.flow.name}* (${r.flow.runs}). ${r.flow.on ? "" : "Turn it on in KoreFi → Agents when it looks right."}` : "";
+    const choices = r.choices?.length ? `\n\n${r.choices.map((c) => `• ${c}`).join("\n")}` : "";
+    talk.set(phone, [...history, { role: "user" as const, text }, { role: "assistant" as const, text: r.text }].slice(-8));
+    await reply(`${escapeHtml(mdToWhatsApp(r.text))}${flow.trim() ? escapeHtml(flow) : ""}${escapeHtml(choices)}`);
+  } catch (e) {
+    console.warn("[moncafe] WhatsApp question not answered:", e instanceof Error ? e.message : e);
+    await reply("Sorry, I couldn't answer that just now. Try again in a minute.");
+  }
+  return true;
+}
+
+/** The chat writes **bold**; WhatsApp bolds with *one star*. Headings and bullets become plain lines. */
+const mdToWhatsApp = (s: string) =>
+  s
+    .replace(/\*\*(.+?)\*\*/g, "*$1*")
+    .replace(/^#+\s*/gm, "")
+    .replace(/^\s*[-*]\s+/gm, "• ");
+
+const escapeHtml = (s: string) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
