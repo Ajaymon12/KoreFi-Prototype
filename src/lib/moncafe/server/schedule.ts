@@ -13,10 +13,12 @@ type Row = Record<string, string>;
 export type StaffRecord = { asked: number; yes: number; noShows: number };
 /** `off`: days off a manager approved. `days`: 0 = Sunday. `from`/`to`: minutes after midnight they're available. */
 /** `secondJob`: never asked to cover a shift (they're still scheduled within their days and hours). `phone`: for calling them. */
-export type Person = { name: string; outlet: string; role: RoleId; days: number[]; from: number; to: number; maxHours: number; off?: string[]; record?: StaffRecord; secondJob?: boolean; phone?: string };
+/** `hours`: when the sheet gives each day its own hours (Mon…Sun columns): by day (0 = Sunday); a day left out is a day off. */
+export type Person = { name: string; outlet: string; role: RoleId; days: number[]; from: number; to: number; maxHours: number; off?: string[]; record?: StaffRecord; secondJob?: boolean; phone?: string; hours?: Partial<Record<number, [number, number]>> };
 export type Part = "morning" | "afternoon";
 /** `status` starts when the staff are invited. "out": they can't work it and cover is being found. */
-export type Shift = { date: string; outlet: string; part: Part; role: RoleId; start: number; end: number; person: string | null; status?: "waiting" | "confirmed" | "out"; coverFor?: string };
+/** `ride`: dollars for the ride there and back, when someone from another outlet covers it. */
+export type Shift = { date: string; outlet: string; part: Part; role: RoleId; start: number; end: number; person: string | null; status?: "waiting" | "confirmed" | "out"; coverFor?: string; ride?: number };
 type Slot = Pick<Shift, "date" | "outlet" | "role" | "start" | "end">;
 
 export const hoursOf = (s: Pick<Shift, "start" | "end">) => (s.end - s.start) / 60;
@@ -30,6 +32,8 @@ export const shiftText = (s: Pick<Shift, "date" | "start" | "end">) => `${dayTex
 /** Whether someone can take a shift, given the shifts they already have (any week). */
 export function canWork(p: Person, s: Slot, theirs: Pick<Shift, "date" | "start" | "end">[], limits: Limits): boolean {
   if (p.role !== s.role || p.off?.includes(s.date) || !p.days.includes(dow(s.date)) || s.start < p.from || s.end > p.to) return false;
+  const day = p.hours?.[dow(s.date)];
+  if (p.hours && (!day || s.start < day[0] || s.end > day[1])) return false;
   const week = theirs.filter((t) => mondayOf(t.date) === mondayOf(s.date));
   if (week.some((t) => t.date === s.date) || week.length + 1 > limits.maxDays) return false;
   if (week.reduce((h, t) => h + hoursOf(t), hoursOf(s)) > Math.min(p.maxHours, limits.maxHours)) return false;
@@ -63,6 +67,8 @@ export function parseDays(text: string): number[] | null {
 }
 
 const COLUMNS = ["Name", "Outlet", "Role", "Days", "From", "To", "Max hours"];
+/** Optional: each day's own hours, Monday first. */
+const DAY_COLUMNS = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
 
 /** The sheet's people, and the rows that couldn't be read (said in the schedule, not dropped silently). */
 export function parseStaff(rows: unknown, outlets: string[]): { people: Person[]; problems: string[] } {
@@ -86,7 +92,19 @@ export function parseStaff(rows: unknown, outlets: string[]): { people: Person[]
     // Optional columns, so an older sheet still reads.
     const secondJob = /^(?:y|yes|true|1|x)$/i.test(String(r["Second job"] ?? "").trim());
     const phone = String(r.Phone ?? "").trim();
-    people.push({ name, outlet: outlet!, role: role!, days: days!, from: from!, to: to!, maxHours, ...(secondJob && { secondJob }), ...(phone && { phone }) });
+    // Optional Mon…Sun columns: each day's own hours ("6 AM–2 PM"); empty is a day off. Days, From and To still apply.
+    // A row with all of them empty (other outlets, in the same sheet) goes by Days, From and To alone.
+    let hours: Person["hours"];
+    if (DAY_COLUMNS.some((d) => String(r[d] ?? "").trim())) {
+      hours = {};
+      for (const [j, d] of DAY_COLUMNS.entries()) {
+        const cell = String(r[d] ?? "").trim();
+        const h = !cell ? null : /^all(?: day)?$/i.test(cell) ? ([0, 1440] as [number, number]) : parseHours(cell);
+        if (cell && !h) return void problems.push(`Row ${i + 2} (${name}): can't read ${d} “${cell}”`);
+        if (h) hours[(j + 1) % 7] = h;
+      }
+    }
+    people.push({ name, outlet: outlet!, role: role!, days: days!, from: from!, to: to!, maxHours, ...(secondJob && { secondJob }), ...(phone && { phone }), ...(hours && { hours }) });
   });
   if (!people.length) throw new Error(`No one in the Staff sheet could be read. ${problems[0]}.`);
   return { people, problems };

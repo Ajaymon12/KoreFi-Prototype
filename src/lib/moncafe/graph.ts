@@ -11,7 +11,7 @@ const REF = /\{\{\s*(trigger|step_\d+|new_\d+)/g;
 
 function isReader(s: Step): boolean {
   const k = `${s.piece}/${s.op}`;
-  if (k === "google-sheets/get_rows" || k === "google-sheets/get_staff_records" || k === "korefi/get_sales" || k === "korefi/get_chargebacks") return true;
+  if (k === "google-sheets/get_rows" || k === "google-sheets/get_staff_records" || k === "korefi/get_sales" || k === "korefi/get_chargebacks" || k === "korefi/get_timesheets") return true;
   return k === "http/send_request" && String(s.input.method ?? "GET").toUpperCase() === "GET";
 }
 

@@ -3,9 +3,9 @@
 // page is, from the same parts (finance/reportParts): the filter bar, three cards, then one grid table. Its lines are the
 // outlets, under their manager, and each opens into its people. Click a shift to change who works it: the same steps as
 // the buttons managers get in Telegram. The agent's note isn't shown: replies change the schedule after it's written.
-import { Fragment, useEffect, useState } from "react";
+import { Fragment, useCallback, useEffect, useState } from "react";
 import Link from "next/link";
-import { CalendarDays, Sparkles, Store as StoreIcon } from "lucide-react";
+import { CalendarDays, Check, Circle, Loader2, Sparkles, Store as StoreIcon } from "lucide-react";
 import { Button } from "@astryxdesign/core/Button";
 import { Selector } from "@astryxdesign/core/Selector";
 import { Skeleton } from "@astryxdesign/core/Skeleton";
@@ -16,11 +16,12 @@ import { Note } from "@/components/mvp3/pageParts";
 import { PageHeader } from "@/components/shell/PageHeader";
 import { NO_FILTER, setPill } from "@/lib/finance/outletFilter";
 import { mc, SCHEDULE_CHANGED, useMc } from "@/lib/moncafe/client";
-import { ROLE_IDS, ROLES } from "@/lib/moncafe/knowledge";
+import { ROLE_IDS, ROLES, timeText } from "@/lib/moncafe/knowledge";
 import { MONCAFE_STORES } from "@/lib/moncafe/outlets";
 import { scheduleFilter } from "@/lib/moncafe/scheduleAsk";
 import type { SeenShift as Shift, WeekView } from "@/lib/moncafe/server/weeks";
 import type { Dashboard } from "@/lib/mvp3/dashboards";
+import type { RunView } from "@/lib/moncafe/pieces";
 import { cn } from "@/lib/utils";
 import { InviteDialog, ShiftDialog } from "./ScheduleDialogs";
 import { dayName, shiftTimes } from "./scheduleText";
@@ -155,6 +156,84 @@ function Cards({ w, outlets, shifts, hours, onCover, onView }: { w: WeekView; ou
               ))}
             </ul>
           </div>
+        )}
+      </div>
+    </CardTray>
+  );
+}
+
+// ───────────────────────── Today ─────────────────────────
+
+type Late = NonNullable<WeekView["lates"]>[number];
+
+/** What's happening with one late arrival, in a few words, and whether it needs the manager. */
+function lateStatus(l: Late, s: Shift | undefined): { text: string; tone: string; cover?: Shift } {
+  const firstName = (n: string) => n.split(" ")[0];
+  if (l.state === "here") return { text: `In, ${l.minutes} min late`, tone: "text-(--color-text-success)" };
+  if (l.state === "eta") return { text: `On the way, about ${l.eta} min`, tone: "text-(--color-text-secondary)" };
+  if (l.state === "asked") return { text: "Not in yet. Texted them", tone: "text-(--color-text-secondary)" };
+  if (l.state === "called") return { text: "No reply. Called them", tone: "text-(--color-text-secondary)" };
+  const what = l.noShow ? "No-show" : "Can't come";
+  if (s?.coverFor === l.person) return { text: `${what}. ${firstName(s.person!)} is covering`, tone: "text-(--color-text-success)" };
+  if (l.asked) return { text: `${what}. Asked ${firstName(l.asked)}`, tone: "text-(--color-text-secondary)" };
+  return { text: `${what}. Needs someone`, tone: "text-(--color-text-danger)", cover: s?.status === "out" ? s : undefined };
+}
+
+/**
+ * Today, as shifts start: how many people are in, and each late arrival as the agent deals with it (texted, called,
+ * on the way, in, a no-show and who covers). Only the exceptions are listed. Updates as the page reloads.
+ */
+function Today({ w, outlets, onCover }: { w: WeekView; outlets: Outlet[]; onCover: (s: Shift) => void }) {
+  const today = w.today;
+  const here = (o: string) => outlets.some((x) => x.name === o);
+  const shifts = w.shifts.filter((s) => s.date === today && here(s.outlet) && s.person);
+  if (!today || !shifts.length) return null;
+  const d = new Date();
+  const now = d.getHours() * 60 + d.getMinutes();
+  const lates = (w.lates ?? []).filter((l) => here(l.outlet));
+  const started = shifts.filter((s) => s.start <= now && s.status !== "out");
+  const notIn = lates.filter((l) => l.state === "asked" || l.state === "called" || l.state === "eta").length;
+  const out = lates.filter((l) => l.state === "out").length;
+  const next = shifts.filter((s) => s.start > now).sort((a, b) => a.start - b.start)[0];
+  const rows = [...lates].reverse();
+  const shown = rows.slice(0, 5);
+  return (
+    <CardTray label="Today: who's in">
+      <div className={cn(reportCard.card, "gap-3")}>
+        <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1">
+          <div className="space-y-1">
+            <p className={title}>Today</p>
+            <p className={sub}>
+              {started.length ? `${started.length - notIn} of ${started.length} in so far` : "No shifts have started yet"}
+              {notIn > 0 && ` · ${notIn} running late`}
+              {out > 0 && <span className="text-(--color-text-danger)">{` · ${out} not coming`}</span>}
+              {next && ` · next start ${timeText(next.start)}`}
+            </p>
+          </div>
+          <p className={sub}>Late arrivals are texted at 5 minutes and called at 15.</p>
+        </div>
+        {shown.length > 0 ? (
+          <ul className="divide-y divide-(--color-border-default)">
+            {shown.map((l) => {
+              const s = w.shifts.find((x) => x.date === l.date && x.outlet === l.outlet && x.start === l.start && (x.person === l.person || x.coverFor === l.person));
+              const st = lateStatus(l, s);
+              return (
+                <li key={`${l.person}|${l.start}`} className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 py-2 text-body-sm first:pt-0 last:pb-0">
+                  <div className="min-w-[150px] flex-1">
+                    <div className="font-medium text-(--color-text-primary)">{l.person}</div>
+                    <div className="text-(--color-text-secondary)">
+                      {l.outlet} · {timeText(l.start)} shift
+                    </div>
+                  </div>
+                  <span className={cn("shrink-0", st.tone)}>{st.text}</span>
+                  {st.cover && <Button size="sm" className="shrink-0" label="Find cover" onClick={() => onCover(st.cover!)} />}
+                </li>
+              );
+            })}
+            {rows.length > shown.length && <li className="pt-2 text-body-sm text-(--color-text-secondary)">{rows.length - shown.length} more</li>}
+          </ul>
+        ) : (
+          started.length > 0 && <p className="text-body-sm text-(--color-text-secondary)">Everyone whose shift has started is in.</p>
         )}
       </div>
     </CardTray>
@@ -331,14 +410,87 @@ function ScheduleTable({ w, outlets, query, open, setOpen, onShift, scrolled }: 
 
 // ───────────────────────── Page ─────────────────────────
 
-type Props = { d: Dashboard; actions?: React.ReactNode; /** What the chat beside it asked to see. */ view?: string | null };
+type Props = {
+  d: Dashboard;
+  actions?: React.ReactNode;
+  /** What the chat beside it asked to see. */
+  view?: string | null;
+  /** A run building the schedule from a staff list the chat asked for (Schedule agent 2): until it has updated this
+   *  dashboard, the last schedule isn't shown, only what the run is waiting for and doing. */
+  building?: string;
+};
 
 export function ScheduleDashboard(props: Props) {
   const [initial] = useState(() => storesOf(scheduleFilter(props.view).outlets));
+  const [built, setBuilt] = useState(false);
+  const onBuilt = useCallback(() => setBuilt(true), []);
+  if (props.building && !built) return <Building {...props} runId={props.building} onBuilt={onBuilt} />;
   return (
     <OutletUniverse stores={UNIVERSE} initial={initial}>
       <Schedule {...props} />
     </OutletUniverse>
+  );
+}
+
+/** The nodes that make this dashboard, in Schedule agent 2's flow (lib/moncafe/pieces, template schedule-2). */
+const BUILD_STEPS = [
+  { step: "step_1", todo: "Waiting for your staff list", done: "Got your staff list" },
+  { step: "step_3", todo: "Build next week's schedule", done: "Built next week's schedule" },
+  { step: "step_4", todo: "Find insights", done: "Found insights" },
+  { step: "step_5", todo: "Update this dashboard", done: "Updated this dashboard" },
+];
+
+function Building({ d, actions, runId, onBuilt }: Props & { runId: string; onBuilt: () => void }) {
+  const [run, setRun] = useState<RunView | undefined>();
+  useEffect(() => {
+    let alive = true;
+    const read = () =>
+      mc.run(runId).then(
+        (r) => {
+          if (!alive) return;
+          setRun(r);
+          // The run is gone, failed, or has updated the dashboard: show the dashboard.
+          if (!r || r.status === "failed" || r.steps.some((s) => s.name === "step_5" && s.status === "succeeded")) onBuilt();
+        },
+        () => alive && onBuilt(),
+      );
+    void read();
+    const t = setInterval(read, 2_000);
+    return () => {
+      alive = false;
+      clearInterval(t);
+    };
+  }, [runId, onBuilt]);
+  const status = (step: string) => run?.steps.find((s) => s.name === step)?.status;
+  const current = BUILD_STEPS.find((b) => status(b.step) !== "succeeded")?.step;
+  const asking = current === "step_1";
+  return (
+    <>
+      <PageHeader
+        title={d.title}
+        actions={<div className="flex items-center gap-1.5">{actions}</div>}
+      />
+      <div className="flex flex-1 items-center justify-center p-8">
+        <div className="w-full max-w-[420px]">
+          <h2 className="text-subtitle-md font-medium text-(--color-text-primary)">{asking ? "No schedule yet" : "Building the schedule"}</h2>
+          <p className="mt-1 text-body-md text-(--color-text-secondary)">
+            {asking ? "Next week's schedule appears here once your staff list comes in. Send it in the chat or on Telegram." : "From the staff list you sent. It appears here in a few seconds."}
+          </p>
+          <ol className="mt-6 space-y-3">
+            {BUILD_STEPS.map((b) => {
+              const ok = status(b.step) === "succeeded";
+              const now = b.step === current;
+              return (
+                <li key={b.step} className={cn("flex items-center gap-3 text-body-md", ok || now ? "text-(--color-text-primary)" : "text-(--color-text-tertiary)")}>
+                  {ok ? <Check className="size-4 text-(--color-text-success)" aria-hidden /> : now ? <Loader2 className="size-4 motion-safe:animate-spin text-(--color-text-secondary)" aria-hidden /> : <Circle className="size-4" aria-hidden />}
+                  {ok ? b.done : b.todo}
+                </li>
+              );
+            })}
+          </ol>
+        </div>
+      </div>
+    </>
   );
 }
 
@@ -371,7 +523,15 @@ function Schedule({ d, actions, view }: Props) {
   const { scrolled, table, onScroll } = useScrolled();
   // Replies arrive while the page is open.
   useEffect(() => {
-    const t = setInterval(() => document.visibilityState === "visible" && reload(), 10_000);
+    // Every 3 s for the first 5 minutes (a run filling it in beside the chat: Schedule agent 2), then every 10 s.
+    const opened = Date.now();
+    let last = 0;
+    const t = setInterval(() => {
+      const every = Date.now() - opened < 5 * 60_000 ? 3_000 : 10_000;
+      if (document.visibilityState !== "visible" || Date.now() - last < every) return;
+      last = Date.now();
+      reload();
+    }, 3_000);
     window.addEventListener(SCHEDULE_CHANGED, reload);
     return () => {
       clearInterval(t);
@@ -428,6 +588,11 @@ function Schedule({ d, actions, view }: Props) {
               <div className="sticky left-0 px-4 py-3">
                 <Cards w={w} outlets={outlets} shifts={shifts} hours={picked ? null : data.hours} onCover={setShift} onView={viewOutlet} />
               </div>
+              {!w.past && (
+                <div className="sticky left-0 px-4 pb-3 empty:hidden">
+                  <Today w={w} outlets={outlets} onCover={setShift} />
+                </div>
+              )}
               <section ref={table} aria-label="People working each day, by outlet">
                 <ScheduleTable w={w} outlets={outlets} query={query} open={open} setOpen={setOpen} onShift={setShift} scrolled={scrolled} />
               </section>

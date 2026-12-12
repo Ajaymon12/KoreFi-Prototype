@@ -23,7 +23,7 @@ export function ScheduleButtons({ buttons }: { buttons: NonNullable<AgentReply["
             onClick={() => {
               setBusy(b.label);
               setError(null);
-              mc.changeSchedule(b.action)
+              (b.action.do === "runTime" ? mc.setScheduleRunTime(b.action.time) : mc.changeSchedule(b.action))
                 .then(setResult, (e: Error) => setError(e.message))
                 .finally(() => setBusy(null));
             }}

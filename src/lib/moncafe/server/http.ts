@@ -3,6 +3,7 @@ import { DbError, dbConfigured } from "./db";
 import { TelegramError } from "./telegram";
 import { AiError } from "./ai";
 import { SheetError } from "./sheets";
+import { FileError } from "./files";
 import type { ConnectionRow } from "./engine";
 import type { ConnectionView } from "../pieces";
 
@@ -17,10 +18,10 @@ export function guard(req: Request): Response | null {
 }
 
 export function fail(e: unknown): Response {
-  const known = e instanceof DbError || e instanceof TelegramError || e instanceof AiError || e instanceof SheetError;
+  const known = e instanceof DbError || e instanceof TelegramError || e instanceof AiError || e instanceof SheetError || e instanceof FileError;
   const message = e instanceof Error ? e.message : String(e);
   if (!known) console.error("[moncafe]", e);
-  return Response.json({ error: message }, { status: e instanceof TelegramError || e instanceof SheetError ? 400 : 500 });
+  return Response.json({ error: message }, { status: e instanceof TelegramError || e instanceof SheetError || e instanceof FileError ? 400 : 500 });
 }
 
 /** Wraps a handler with the localhost/setup guard and error → JSON. */
@@ -41,7 +42,7 @@ export const view = (c: ConnectionRow): ConnectionView => ({
   piece: c.piece,
   name: c.name,
   created_at: c.created_at,
-  meta: { username: c.meta.username as string | undefined, defaultChatId: c.meta.defaultChatId as string | undefined, defaultChatTitle: c.meta.defaultChatTitle as string | undefined, sheetUrl: c.meta.sheetUrl as string | undefined, staffChatId: c.meta.staffChatId as string | undefined, staffChatTitle: c.meta.staffChatTitle as string | undefined, managerChats: c.meta.managerChats as ConnectionView["meta"]["managerChats"], plays: c.meta.plays as string | undefined },
+  meta: { username: c.meta.username as string | undefined, defaultChatId: c.meta.defaultChatId as string | undefined, defaultChatTitle: c.meta.defaultChatTitle as string | undefined, sheetUrl: c.meta.sheetUrl as string | undefined, staffChatId: c.meta.staffChatId as string | undefined, staffChatTitle: c.meta.staffChatTitle as string | undefined, managerChats: c.meta.managerChats as ConnectionView["meta"]["managerChats"], plays: c.meta.plays as string | undefined, lastRead: c.meta.lastRead as ConnectionView["meta"]["lastRead"] },
 });
 
 export type Params<K extends string> = { params: Promise<Record<K, string>> };

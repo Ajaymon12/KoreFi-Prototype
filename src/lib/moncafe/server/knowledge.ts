@@ -3,18 +3,33 @@
 // API leaves that row out.
 
 import { db, dbConfigured } from "./db";
+import { DEFAULT_TZ, tzName, tzOr } from "../time";
 import { MONCAFE_OUTLETS } from "./data";
 import type { ConnectionRow } from "./engine";
-import { NOTES, ROLE_IDS, ROLES, SHIFT_KEYS, SHIFTS, type Knowledge, type NoteKey } from "../knowledge";
+import { NOTES, PRIVATE_NOTES, ROLE_IDS, ROLES, SHIFT_KEYS, SHIFTS, type Knowledge, type NoteKey } from "../knowledge";
 
 export const KNOWLEDGE_PIECE = "knowledge-base";
 
 /** Demo content, like the rest of Mon' Cafe's data, until it's edited in Settings. The menu is the one in its sales. */
 const NORTH = ["Carol Stream", "Damen & Chicago", "Montrose & N Elston", "Gurnee", "Oak Park"];
 const STARTER: Knowledge = {
+  schedulingApp: "",
+  timezone: DEFAULT_TZ,
+  followUps: {},
   about: "Neighborhood cafes in and around Chicago serving coffee, bakery, breakfast and lunch. Sells in store, on its website, and on DoorDash, Uber Eats and Grubhub.",
   menu: "Coffee and tea: latte, oat latte, americano, cappuccino, cold brew, matcha latte\nBakery: butter croissant, almond croissant, pain au chocolat\nBreakfast: avocado toast, breakfast burrito, egg & cheese croissant\nLunch: turkey pesto panini, caprese sandwich, chicken club, quinoa bowl",
-  suppliers: "Milk and dairy: order by 2 PM for next-morning delivery\nCoffee beans: order Monday, delivered Wednesday\nBakery: delivered daily at 5:30 AM",
+  suppliers: "Milk and dairy: order by 2 PM for next-morning delivery\nCoffee beans: order Monday and Thursday by noon, delivered in 2 days\nBakery: order by 1 PM, delivered daily at 5:30 AM\nProduce: order by 3 PM, delivered next morning",
+  stockItems:
+    "Whole milk: gallon, case of 4, keep 10, shelf 32, Milk and dairy, $18 a case\nOat milk: carton (32 oz), case of 6, keep 6, shelf 24, Milk and dairy, $21 a case\nEspresso beans: bag (5 lb), keep 2, shelf 8, Coffee beans, $62 a bag\nMatcha: tin (1 lb), keep 1, shelf 4, Coffee beans, $38 a tin\nButter croissants: each, case of 24, keep 12, shelf 72, Bakery, $26 a case\nAlmond croissants: each, case of 12, keep 6, shelf 36, Bakery, $19 a case\nAvocados: each, case of 48, keep 12, shelf 60, Produce, $58 a case",
+  usage:
+    "Latte: whole milk 9 oz, espresso beans 18 g\nIced latte: whole milk 8 oz, espresso beans 18 g\nCappuccino: whole milk 6 oz, espresso beans 18 g\nMocha: whole milk 8 oz, espresso beans 18 g\nChai latte: whole milk 8 oz\nMatcha latte: whole milk 9 oz, matcha 4 g\nOat latte: oat milk 9 oz, espresso beans 18 g\nEspresso: espresso beans 18 g\nAmericano: espresso beans 18 g\nCold brew: espresso beans 25 g\nButter croissant: butter croissants 1\nEgg & cheese croissant: butter croissants 1\nAlmond croissant: almond croissants 1\nAvocado toast: avocados 0.5",
+  bigOrders: "Fri, Hyde Park: 40 lattes, 30 butter croissants, 20 almond croissants. Office breakfast for Northwind, not confirmed",
+  orderList: "Milk and dairy: whole milk 8 gal, oat milk 6 cartons, cream 2 qt\nCoffee beans: house espresso 10 lb, decaf 2 lb\nBakery: butter croissants 24, almond croissants 12, pain au chocolat 12, sourdough 4 loaves, ciabatta 10",
+  recipes: "Latte (12 oz): 2 espresso shots, 9 oz steamed milk, thin foam\nOat latte: same as a latte, with oat milk\nMatcha latte (12 oz): 2 tsp matcha whisked in 2 oz hot water, then 9 oz steamed milk\nCold brew: 1 part concentrate to 1 part water over ice\nAvocado toast: 2 slices sourdough, half an avocado, lemon, chili flakes, salt\nBreakfast burrito: 2 eggs, cheddar, potatoes, salsa, 12-inch tortilla\nTurkey pesto panini: turkey, pesto, mozzarella, tomato on ciabatta, press 4 minutes",
+  howTo: "Dial in espresso: 18 g in, 36 g out, in 25 to 30 seconds\nDate labels: label everything you open or prep with the date. Prepped food is thrown out after 3 days, opened milk after 5\nAllergens: almond croissant and pesto contain nuts. Use a clean pitcher for oat milk\nRefunds: the shift lead approves any refund over $15\nMachine or fridge broken: tell the shift lead, who calls the manager",
+  opening: "Turn on the espresso machine and grinder\nCheck fridges read 41°F or below\nCheck the bakery delivery against the order\nDial in espresso\nFill milk, cups and lids\nSet out the pastry case\nCount the cash drawer\nUnlock the door and switch on the sign",
+  team: "Roy Zhou is my go-to closer. Ask him first for afternoon cover.\nJasmine Chen: don't ask her for Sundays, that's family day.\nNora Kim always says yes, so don't lean on her: ask others first if she already has 4 shifts that week.\nOmar Hayes rarely picks up the phone. Ask him last.\nPrefer our own Hyde Park people, but borrowing from 87th & Stoney is fine: it's close.",
+  upkeep: "1st: change the water filter if the indicator is on\n5th: deep clean the walk-in fridge\n10th: descale the espresso machine\n15th: clean the ice machine\n20th: clean the hood and vents\n25th: check fire extinguishers and first aid kit",
   shifts: {
     changeover: "2 PM",
     needs: {
@@ -25,7 +40,7 @@ const STARTER: Knowledge = {
     },
   },
   pay: { lead: 21, barista: 17.5, kitchen: 18.5 },
-  limits: { maxHours: 40, maxDays: 6, minRest: 12, breakAfter: 7.5, breakMinutes: 20 },
+  limits: { maxHours: 40, maxDays: 6, minRest: 12, breakAfter: 7.5, breakMinutes: 20, remindBefore: 3, breakPremiumHours: 1 },
   managers: [
     { id: "m1", name: "Elena Torres", works: "Mon–Fri" },
     { id: "m2", name: "Marcus Reed", works: "Tue–Sat" },
@@ -36,9 +51,27 @@ const STARTER: Knowledge = {
 const row = async () => (await db.select<ConnectionRow>("mc_connections", { org: "eq.moncafe", piece: `eq.${KNOWLEDGE_PIECE}`, order: "created_at.asc", limit: "1" }))[0] as ConnectionRow | undefined;
 
 /** The saved parts over the starter ones. Keys it no longer has (an older version's notes) are left behind. */
-const withStarter = (saved?: Record<string, unknown>) => Object.fromEntries(Object.entries(STARTER).map(([k, v]) => [k, saved?.[k] ?? v])) as Knowledge;
+const withStarter = (saved?: Record<string, unknown>) => {
+  const k = Object.fromEntries(Object.entries(STARTER).map(([key, v]) => [key, saved?.[key] ?? v])) as Knowledge;
+  // A rule added since they were saved.
+  return { ...k, limits: { ...STARTER.limits, ...k.limits } };
+};
 
-export const getKnowledge = async (): Promise<Knowledge> => withStarter((await row())?.meta);
+/**
+ * The engine's "local time" is the restaurant's: shift timing in cover, ordering and labor reads the clock with
+ * getHours() / getDay(), so the server process keeps its time zone set to Settings → Restaurant. Set whenever the
+ * knowledge is read or saved (every tick reads it), so a hosted server in UTC still says 8 AM in Chicago.
+ */
+export function setRestaurantClock(tz: unknown) {
+  const want = tzOr(tz);
+  if (process.env.TZ !== want) process.env.TZ = want;
+}
+
+export const getKnowledge = async (): Promise<Knowledge> => {
+  const k = withStarter((await row())?.meta);
+  setRestaurantClock(k.timezone);
+  return k;
+};
 
 /** Saves the parts given and keeps the rest. */
 export async function saveKnowledge(patch: Partial<Knowledge>): Promise<Knowledge> {
@@ -46,17 +79,19 @@ export async function saveKnowledge(patch: Partial<Knowledge>): Promise<Knowledg
   const meta = { ...withStarter(existing?.meta), ...patch };
   if (existing) await db.update("mc_connections", existing.id, { meta });
   else await db.insert("mc_connections", { org: "moncafe", piece: KNOWLEDGE_PIECE, name: "Knowledge base", secret: "", meta });
+  setRestaurantClock(meta.timezone);
   return meta;
 }
 
 function asText(k: Knowledge) {
   const manager = new Map(k.managers.map((m) => [m.id, m.name]));
   return [
-    ...(Object.keys(NOTES) as NoteKey[]).filter((n) => k[n].trim()).map((n) => `${NOTES[n]}:\n${k[n].trim()}`),
+    `Time zone: ${k.timezone} (${tzName(k.timezone)}). Times and schedules are in this time zone.`,
+    ...(Object.keys(NOTES) as NoteKey[]).filter((n) => k[n].trim() && !PRIVATE_NOTES.includes(n)).map((n) => `${NOTES[n]}:\n${k[n].trim()}`),
     `Managers:\n${k.managers.map((m) => `${m.name}${m.works ? `, works ${m.works}` : ""}`).join("\n")}`,
     `Outlets:\n${k.outlets.map((o) => `${o.name}: weekdays ${o.weekdays || "not set"}, weekends ${o.weekends || "not set"}, manager ${manager.get(o.managerId) ?? "not set"}`).join("\n")}`,
     `Staff needed per shift (the changeover is at ${k.shifts.changeover}):\n${SHIFT_KEYS.map((s) => `${SHIFTS[s]}: ${ROLE_IDS.filter((r) => k.shifts.needs[s][r]).map((r) => `${k.shifts.needs[s][r]} ${ROLES[r].toLowerCase()}`).join(", ")}`).join("\n")}`,
-    `Schedule rules: at most ${k.limits.maxHours} hours and ${k.limits.maxDays} days a week each, at least ${k.limits.minRest} hours off between shifts, a ${k.limits.breakMinutes}-minute meal break on shifts of ${k.limits.breakAfter} hours or longer.`,
+    `Schedule rules: at most ${k.limits.maxHours} hours and ${k.limits.maxDays} days a week each, at least ${k.limits.minRest} hours off between shifts, a ${k.limits.breakMinutes}-minute meal break on shifts of ${k.limits.breakAfter} hours or longer.${k.limits.remindBefore ? ` Staff are reminded ${k.limits.remindBefore} hours before a shift (the evening before for early ones).` : ""}`,
   ].join("\n\n");
 }
 

@@ -2,20 +2,26 @@
 // The step settings panel: the step's logo and name (pencil to rename),
 // previous / next step and close; then the trigger/action and its fields; "Error handling" for actions; and
 // "Test Step" pinned at the bottom with the output underneath. Focusing a field opens the Data Selector beside
-// the panel, which inserts earlier steps' data as {{step_N['key']}}.
+// the panel, which inserts earlier steps' data. Fields show that data in words (⟦Week · step 9⟧, or a chip when
+// it's all the field holds); "Show data as code" (Advanced) shows the {{step_N['key']}} underneath.
 // Viewing a run, the panel shows what the step worked from and what it came back with, in plain English
 // (Readable.tsx), with the raw data one click away.
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import Link from "next/link";
-import { Check, ChevronLeft, ChevronRight, CircleAlert, Database, Minus, Pencil, Play, Search, ShieldCheck, X } from "lucide-react";
+import { Check, ChevronLeft, ChevronRight, CircleAlert, Database, LayoutDashboard, Minus, Pencil, Play, Search, Send, ShieldCheck, Split, UserCheck, X } from "lucide-react";
+import { AGENT_GROUPS, accessOf, agentGroups } from "@/lib/moncafe/access";
 import { cn } from "@/lib/utils";
 import { fieldClass } from "@/components/ui/TextField";
-import { PIECES, defaultsFor, missing, opOf, type ConnectionView, type Prop, type Step, type StepRun } from "@/lib/moncafe/pieces";
+import { APPROVER_KEY, APPROVER_MINUTES, ONLY_IF, PIECES, checkNeedsCompare, defaultsFor, missing, onlyIf, opOf, standInOf, withoutOnlyIf, type ConnectionView, type Prop, type Step, type StepRun } from "@/lib/moncafe/pieces";
 import { ago } from "../parts";
-import { AP, PieceLogo, Toggle } from "./ui";
-import { Readable, plainBlurb, plainRefs } from "./Readable";
+import { mc, sampleFileUrl, useMc, useTimezone, type AgentFileKind } from "@/lib/moncafe/client";
+import { tzName } from "@/lib/moncafe/time";
+import { shownText, traceFigures, type Source } from "@/lib/moncafe/figures";
+import { AP, PieceLogo, StandInNote, Toggle } from "./ui";
+import { Readable, deleteLabelBefore, fromPlain, humanize, plainBlurb, plainRefs, refParts, refSteps, toPlain } from "./Readable";
 
 type Props = {
+  flowId: string;
   steps: Step[];
   index: number;
   conns: ConnectionView[];
@@ -28,15 +34,25 @@ type Props = {
   tested?: { output?: unknown; error?: string; at: number } | null;
   /** Viewing a run: read-only input and output. */
   result?: StepRun | null;
+  /** Viewing a run: every step's entry in it, to trace this step's figures to the steps they came from. */
+  runSteps?: StepRun[];
+  /** For a step that sends to someone: approved as it is, or needs approval on Publish. */
+  approval?: "approved" | "pending";
 };
 
-export function StepPanel({ steps, index, conns, samples, onChange, onNav, onClose, onTest, testing, tested, result }: Props) {
+export function StepPanel({ flowId, steps, index, conns, samples, onChange, onNav, onClose, onTest, testing, tested, result, runSteps, approval }: Props) {
   const step = steps[index];
   const isTrigger = index === 0;
   const op = opOf(step.piece, step.op, isTrigger);
   const [renaming, setRenaming] = useState(false);
   const [active, setActive] = useState<string | null>(null);
   const fields = useRef<Record<string, HTMLTextAreaElement | HTMLInputElement | null>>({});
+  // A chip's Change: the next pick replaces the field's data instead of going in at the cursor.
+  const replacing = useRef<string | null>(null);
+  const [advanced, setAdvanced] = useAdvanced();
+  const tz = useTimezone();
+  const knowledge = useMc(() => mc.knowledge(), "step-panel");
+  const managers = (knowledge.data?.managers ?? []).map((m) => m.name).filter(Boolean);
   const choices = useMemo(() => PIECES.flatMap((p) => (isTrigger ? p.triggers : p.actions).map((o) => ({ value: `${p.name}/${o.name}`, label: `${p.title} · ${o.title}`, piece: p.name, op: o }))), [isTrigger]);
   const gaps = missing(step, isTrigger);
   const set = (key: string, v: unknown) => onChange({ ...step, input: { ...step.input, [key]: v } });
@@ -57,12 +73,19 @@ export function StepPanel({ steps, index, conns, samples, onChange, onNav, onClo
     if (!active) return;
     const el = fields.current[active];
     const cur = String(step.input[active] ?? "");
-    const at = el?.selectionStart ?? cur.length;
+    if (replacing.current === active) {
+      replacing.current = null;
+      return set(active, token);
+    }
+    // In words, the cursor counts the words' characters: the pick goes in there, then the code goes back.
+    const { text: shown, map } = advanced ? { text: cur, map: {} } : toPlain(cur, steps);
+    const at = el?.selectionStart ?? shown.length;
     const end = el?.selectionEnd ?? at;
-    set(active, cur.slice(0, at) + token + cur.slice(end));
+    set(active, fromPlain(shown.slice(0, at) + token + shown.slice(end), map));
+    const added = advanced ? token.length : toPlain(token, steps).text.length;
     requestAnimationFrame(() => {
       el?.focus();
-      el?.setSelectionRange(at + token.length, at + token.length);
+      el?.setSelectionRange(at + added, at + added);
     });
   };
 
@@ -96,11 +119,28 @@ export function StepPanel({ steps, index, conns, samples, onChange, onNav, onClo
       </header>
 
       {result ? (
-        <RunResult result={result} steps={steps} props={op?.props} />
+        <RunResult result={result} steps={steps} props={op?.props} runSteps={runSteps ?? []} index={index} onNav={onNav} />
       ) : (
         <>
           <div className="min-h-0 flex-1 space-y-5 overflow-y-auto p-4">
+            {standInOf(step) && <StandInNote text={standInOf(step)!.note} className="text-body-md" />}
+            {(step.input.source === "ask" || step.input.source === "upload") && FILE_KIND[`${step.piece}/${step.op}`] && <AskedFile kind={FILE_KIND[`${step.piece}/${step.op}`]} />}
             {op && <p className="rounded-large bg-(--color-neutral-lightest) px-3 py-2.5 text-body-md leading-6 text-(--color-text-secondary)">{plainBlurb(op.blurb)}</p>}
+            <AccessBox step={step} approval={approval} managers={managers} onApprover={(v) => set(APPROVER_KEY, v || undefined)} />
+
+            <Labelled label="What this step is for" hint="One plain sentence, shown on the step's card.">
+              <textarea rows={2} className={cn(fieldClass, "h-auto py-2")} value={step.description ?? ""} placeholder="e.g. So the manager checks the week before staff see it." onChange={(e) => onChange({ ...step, description: e.target.value || undefined })} />
+            </Labelled>
+            {!isTrigger && (
+              <Labelled label="Stage" hint="Steps in a row with the same stage fold into one card on the canvas.">
+                <input list="mc-stages" className={fieldClass} value={step.group ?? ""} placeholder="e.g. Build the schedule" onChange={(e) => onChange({ ...step, group: e.target.value || undefined })} />
+                <datalist id="mc-stages">
+                  {[...new Set(steps.map((s) => s.group).filter(Boolean))].map((g) => (
+                    <option key={g} value={g} />
+                  ))}
+                </datalist>
+              </Labelled>
+            )}
 
             <Labelled label={isTrigger ? "Starts when" : "What it does"} required>
               <select
@@ -119,9 +159,44 @@ export function StepPanel({ steps, index, conns, samples, onChange, onNav, onClo
               </select>
             </Labelled>
 
-            {op?.props.map((p) => (
-              <Field key={p.key} prop={p} piece={step.piece} value={step.input[p.key]} conns={conns} invalid={gaps.includes(p.label)} onChange={(v) => set(p.key, v)} onFocus={() => setActive(p.key)} bind={(el) => (fields.current[p.key] = el)} replyRef={steps[0].piece === "telegram-bot" && !isTrigger ? "{{trigger['message']['chat']['id']}}" : null} steps={steps} />
-            ))}
+            {isTrigger && step.piece === "http" && step.op === "webhook" && <HookAddress flowId={flowId} />}
+            {isTrigger && step.piece === "schedule" && step.op !== "every_x_minutes" && (
+              <p className="text-body-sm text-(--color-text-secondary)">
+                Times are {tzName(tz)}.{" "}
+                <Link href="/settings?section=restaurant" className="text-(--color-text-clickable) underline-offset-2 hover:underline">
+                  Change the time zone
+                </Link>
+              </p>
+            )}
+            {op?.props.map((p) =>
+              step.piece === "ai" && step.op === "agent" && p.key === "tools" ? (
+                <AgentData key={p.key} value={step.input.tools} onChange={(v) => set("tools", v)} />
+              ) : (
+              <Field key={p.key} prop={p} piece={step.piece} value={step.input[p.key]} conns={conns} invalid={gaps.includes(p.label)} onChange={(v) => set(p.key, v)} onFocus={() => ((replacing.current = null), setActive(p.key))} onPick={() => ((replacing.current = p.key), setActive(p.key))} plain={!advanced} bind={(el) => (fields.current[p.key] = el)} replyRef={steps[0].piece === "telegram-bot" && !isTrigger ? "{{trigger['message']['chat']['id']}}" : null} steps={steps} />
+              ),
+            )}
+
+            {op?.props.some((p) => ["text", "long_text", "chat"].includes(p.type)) && (
+              <Switchy label="Show data as code" note="Advanced: data from earlier steps shows as {{step_N['key']}}, the way the engine reads it." on={advanced} onChange={setAdvanced} />
+            )}
+
+            {!isTrigger && (
+              <section className="space-y-3 border-t border-(--color-border-default) pt-4">
+                <h3 className="flex items-center gap-1.5 text-body-md font-medium text-(--color-text-secondary)">
+                  <Split className="size-4" aria-hidden /> Only run this step if…
+                </h3>
+                <Switchy
+                  label="Check something first"
+                  note="Skips this step, and every step that uses it, unless the check passes. Two steps with opposite checks make an if / else (e.g. the manager's answer is Approve, or isn't)."
+                  on={!!onlyIf(step.input)}
+                  onChange={(v) => onChange({ ...step, input: v ? { ...step.input, _if_value: "", _if_check: "is", _if_compare: "" } : withoutOnlyIf(step.input) })}
+                />
+                {onlyIf(step.input) &&
+                  ONLY_IF.filter((p) => p.key !== "_if_compare" || checkNeedsCompare(String(step.input._if_check))).map((p) => (
+                    <Field key={p.key} prop={p} piece={step.piece} value={step.input[p.key]} conns={conns} invalid={p.key === "_if_value" && !String(step.input._if_value ?? "").trim()} onChange={(v) => set(p.key, v)} onFocus={() => ((replacing.current = null), setActive(p.key))} onPick={() => ((replacing.current = p.key), setActive(p.key))} plain={!advanced} bind={(el) => (fields.current[p.key] = el)} replyRef={null} steps={steps} />
+                  ))}
+              </section>
+            )}
 
             {!isTrigger && (
               <section className="space-y-3 border-t border-(--color-border-default) pt-4">
@@ -159,6 +234,85 @@ export function StepPanel({ steps, index, conns, samples, onChange, onNav, onClo
   );
 }
 
+/** An AI Agent step's data, switched on or off by group (lib/moncafe/access AGENT_GROUPS). */
+function AgentData({ value, onChange }: { value: unknown; onChange: (v: string) => void }) {
+  const on = agentGroups(value);
+  const set = (id: string, v: boolean) => {
+    const next = AGENT_GROUPS.map((g) => g.id).filter((g) => (g === id ? v : on.includes(g)));
+    if (next.length) onChange(next.join(","));
+  };
+  return (
+    <Labelled label="What it can look at" hint="Switch off what this agent doesn't need. At least one stays on.">
+      <ul className="divide-y divide-(--color-border-default) rounded-large border border-(--color-border-default)">
+        {AGENT_GROUPS.map((g) => (
+          <li key={g.id} className="flex items-center gap-2 px-3 py-2 text-body-md text-(--color-text-primary)">
+            <span className="min-w-0 flex-1">{g.label}</span>
+            <Toggle on={on.includes(g.id)} disabled={on.length === 1 && on.includes(g.id)} onChange={(v) => set(g.id, v)} label={g.label} />
+          </li>
+        ))}
+      </ul>
+    </Labelled>
+  );
+}
+
+/** What the step can see and who it reaches (lib/moncafe/access). Sending steps need the owner's approval at
+ *  Publish, and can also ask someone each time before they send (APPROVER_KEY). */
+function AccessBox({ step, approval, managers, onApprover }: { step: Step; approval?: "approved" | "pending"; managers: string[]; onApprover: (v: string) => void }) {
+  const a = accessOf(step);
+  if (!a.reads.length && !a.sends && !a.updates) return null;
+  return (
+    <section aria-label="Data access" className="space-y-1.5 rounded-large border border-(--color-border-default) px-3 py-2.5 text-body-sm text-(--color-text-secondary)">
+      {a.reads.length > 0 && (
+        <p className="flex items-start gap-1.5">
+          <Database className="mt-0.5 size-3.5 shrink-0" aria-hidden />
+          <span>
+            <span className="font-medium text-(--color-text-primary)">Can read: </span>
+            {a.reads.join(", ")}
+          </span>
+        </p>
+      )}
+      {a.updates && (
+        <p className="flex items-start gap-1.5">
+          <LayoutDashboard className="mt-0.5 size-3.5 shrink-0" aria-hidden />
+          <span>
+            <span className="font-medium text-(--color-text-primary)">Updates: </span>
+            {a.updates}
+          </span>
+        </p>
+      )}
+      {a.sends && (
+        <p className="flex items-start gap-1.5">
+          <Send className="mt-0.5 size-3.5 shrink-0" aria-hidden />
+          <span className="min-w-0 flex-1">
+            <span className="font-medium text-(--color-text-primary)">Sends to: </span>
+            {a.sends}
+            <span className={cn("mt-1 flex items-center gap-1", approval === "approved" ? "text-(--color-text-success)" : "text-(--color-text-warning)")}>
+              {approval === "approved" ? <ShieldCheck className="size-3.5" aria-hidden /> : <CircleAlert className="size-3.5" aria-hidden />}
+              {approval === "approved" ? "Approved by you" : "You approve this when you publish. Changing the step asks again"}
+            </span>
+          </span>
+        </p>
+      )}
+      {a.sends && !(step.piece === "approval" && step.op === "ask") && (
+        <label className="flex items-center gap-2 pt-1">
+          <UserCheck className="size-3.5 shrink-0" aria-hidden />
+          <span className="shrink-0 font-medium text-(--color-text-primary)">Each time, ask first:</span>
+          <select className={cn(fieldClass, "h-8 min-w-0 flex-1 py-0 text-body-sm")} value={String(step.input[APPROVER_KEY] ?? "")} onChange={(e) => onApprover(e.target.value)}>
+            <option value="">Nobody</option>
+            <option value="owner">You (Telegram)</option>
+            {managers.map((m) => (
+              <option key={m} value={m}>
+                {m}
+              </option>
+            ))}
+          </select>
+        </label>
+      )}
+      {a.sends && String(step.input[APPROVER_KEY] ?? "") && <p className="pl-5">They get Send / Skip on Telegram before it goes out. No answer in {APPROVER_MINUTES / 60} hours: it isn&apos;t sent.</p>}
+    </section>
+  );
+}
+
 function Labelled({ label, required, invalid, hint, children }: { label: string; required?: boolean; invalid?: boolean; hint?: React.ReactNode; children: React.ReactNode }) {
   return (
     <label className="flex flex-col gap-1.5">
@@ -184,7 +338,7 @@ function Switchy({ label, note, on, onChange }: { label: string; note: string; o
   );
 }
 
-function Field({ prop, piece, value, conns, invalid, onChange, onFocus, bind, replyRef, steps }: { prop: Prop; piece: string; value: unknown; conns: ConnectionView[]; invalid: boolean; onChange: (v: unknown) => void; onFocus: () => void; bind: (el: HTMLTextAreaElement | HTMLInputElement | null) => void; replyRef: string | null; steps: Step[] }) {
+function Field({ prop, piece, value, conns, invalid, onChange, onFocus, onPick, plain, bind, replyRef, steps }: { prop: Prop; piece: string; value: unknown; conns: ConnectionView[]; invalid: boolean; onChange: (v: unknown) => void; onFocus: () => void; onPick: () => void; plain: boolean; bind: (el: HTMLTextAreaElement | HTMLInputElement | null) => void; replyRef: string | null; steps: Step[] }) {
   const v = value == null ? "" : String(value);
   const cls = cn(fieldClass, invalid && "border-(--color-danger-default)");
   if (prop.type === "connection") {
@@ -237,21 +391,63 @@ function Field({ prop, piece, value, conns, invalid, onChange, onFocus, bind, re
       </Labelled>
     );
   const def = conns.find((c) => c.piece === "telegram-bot")?.meta;
+  const only = plain && /^\s*\{\{[^{}]*\}\}\s*$/.test(v) ? refParts(v.trim(), steps) : null;
+  const { text: shown, map } = plain ? toPlain(v, steps) : { text: v, map: {} };
+  const from = plain && !only ? refSteps(v, steps) : [];
+  const edit = (text: string) => onChange(plain ? fromPlain(text, map) : text);
+  // Backspace right after ⟦a label⟧ takes the whole label out, like a chip.
+  const onKeyDown = (e: React.KeyboardEvent<HTMLTextAreaElement | HTMLInputElement>) => {
+    const el = e.currentTarget;
+    if (!plain || e.key !== "Backspace" || el.selectionStart !== el.selectionEnd) return;
+    const cut = deleteLabelBefore(el.value, el.selectionStart ?? 0);
+    if (!cut) return;
+    e.preventDefault();
+    edit(cut.text);
+    requestAnimationFrame(() => el.setSelectionRange(cut.at, cut.at));
+  };
+  const plainFont = plain ? "" : "font-mono text-[12.5px]";
   return (
     <Labelled label={prop.label} required={prop.required} invalid={invalid} hint={prop.hint}>
-      {prop.type === "long_text" ? (
-        <textarea ref={bind} className={cn(cls, "h-auto min-h-28 resize-y py-2 font-mono text-[12.5px] leading-5")} rows={6} value={v} onFocus={onFocus} onChange={(e) => onChange(e.target.value)} />
+      {only ? (
+        <span className={cn(cls, "flex h-auto min-h-10 items-center gap-2 py-1.5")}>
+          <Database className="size-4 shrink-0 text-(--color-text-secondary)" aria-hidden />
+          <span className="min-w-0 flex-1 text-body-md text-(--color-text-primary)">
+            <span className="font-medium">{only.field}</span>
+            <span className="text-(--color-text-secondary)"> from {only.step ? `${only.step}. ` : ""}{only.stepName}</span>
+          </span>
+          <button type="button" onClick={(e) => (e.preventDefault(), onPick())} className="shrink-0 rounded-small px-1.5 text-body-sm hover:bg-(--color-brand-lightest)" style={{ color: AP.primary }}>
+            Change
+          </button>
+          <button type="button" aria-label={`Clear ${prop.label}`} onClick={(e) => (e.preventDefault(), onChange(""))} className="grid size-6 shrink-0 place-items-center rounded-small text-(--color-text-secondary) hover:bg-(--color-neutral-lightest)">
+            <X className="size-3.5" />
+          </button>
+        </span>
+      ) : prop.type === "long_text" ? (
+        <textarea ref={bind} className={cn(cls, "h-auto min-h-28 resize-y py-2 leading-5", plainFont)} rows={6} value={shown} onFocus={onFocus} onKeyDown={onKeyDown} onChange={(e) => edit(e.target.value)} />
       ) : (
-        <input ref={bind} className={cn(cls, prop.type === "chat" && "font-mono text-[12.5px]")} value={v} onFocus={onFocus} onChange={(e) => onChange(e.target.value)} placeholder={prop.type === "chat" && def?.defaultChatTitle ? `Default chat: ${def.defaultChatTitle}` : undefined} />
+        <input ref={bind} className={cn(cls, prop.type === "chat" && plainFont)} value={shown} onFocus={onFocus} onKeyDown={onKeyDown} onChange={(e) => edit(e.target.value)} placeholder={prop.type === "chat" && def?.defaultChatTitle ? `Default chat: ${def.defaultChatTitle}` : undefined} />
       )}
-      {v.includes("{{") && v.replace(/\{\{[^}]*\}\}/g, "").trim().length < 2 && <span className="text-body-sm text-(--color-text-primary)">Uses {plainRefs(v, steps)}</span>}
-      {prop.type === "chat" && replyRef && (
+      {from.length > 0 && <span className="text-body-sm text-(--color-text-secondary)">⟦ ⟧ is data from an earlier step: {from.join("; ")}.</span>}
+      {!plain && v.includes("{{") && v.replace(/\{\{[^}]*\}\}/g, "").trim().length < 2 && <span className="text-body-sm text-(--color-text-primary)">Uses {plainRefs(v, steps)}</span>}
+      {prop.type === "chat" && replyRef && v !== replyRef && (
         <button type="button" onClick={() => onChange(replyRef)} className="self-start rounded-circle border border-(--color-border-default) px-2 py-0.5 text-body-sm hover:border-(--color-primary)">
           Reply in the trigger&apos;s chat
         </button>
       )}
     </Labelled>
   );
+}
+
+const ADVANCED_KEY = "mc-builder-code";
+
+/** "Show data as code", kept for next time on this browser. */
+function useAdvanced(): [boolean, (v: boolean) => void] {
+  const on = useSyncExternalStore(
+    (changed) => (window.addEventListener(ADVANCED_KEY, changed), () => window.removeEventListener(ADVANCED_KEY, changed)),
+    () => localStorage.getItem(ADVANCED_KEY) === "1",
+    () => false,
+  );
+  return [on, (v) => (localStorage.setItem(ADVANCED_KEY, v ? "1" : "0"), window.dispatchEvent(new Event(ADVANCED_KEY)))];
 }
 
 // ───────── Data Selector ─────────
@@ -348,7 +544,7 @@ function Tree({ value, path, q, onInsert }: { value: unknown; path: (string | nu
   );
 }
 
-function RunResult({ result, steps, props }: { result: StepRun; steps: Step[]; props?: Prop[] }) {
+function RunResult({ result, steps, props, runSteps, index, onNav }: { result: StepRun; steps: Step[]; props?: Prop[]; runSteps: StepRun[]; index: number; onNav: (i: number) => void }) {
   const ok = result.status === "succeeded";
   const failed = result.status === "failed";
   const took = result.ms < 1000 ? `${result.ms} ms` : `${(result.ms / 1000).toFixed(1)} s`;
@@ -380,8 +576,101 @@ function RunResult({ result, steps, props }: { result: StepRun; steps: Step[]; p
             <Readable value={result.output} steps={steps} />
           </section>
         )}
-        {result.status === "skipped" && <p className="text-body-md text-(--color-text-secondary)">An earlier step stopped the run, so this one didn&apos;t go.</p>}
+        {result.status === "skipped" && <p className="text-body-md text-(--color-text-secondary)">{result.note ?? "An earlier step stopped the run, so this one didn't go."}</p>}
+        {result.status !== "skipped" && <FigureTrace result={result} steps={steps} runSteps={runSteps} index={index} onNav={onNav} />}
       </div>
     </div>
+  );
+}
+
+// ───────── Source: Ask me for a file ─────────
+
+const FILE_KIND: Record<string, AgentFileKind> = { "scheduling/get_shifts": "shifts", "scheduling/get_staff": "staff", "korefi/get_order_list": "order-list" };
+
+/** How the step gets its file, and the one it has now. */
+function AskedFile({ kind }: { kind: AgentFileKind }) {
+  const info = useMc(() => mc.fileInfo(kind), kind);
+  const f = info.data;
+  return (
+    <div className="space-y-1.5 rounded-large border border-(--color-border-default) px-3 py-2.5 text-body-md leading-6 text-(--color-text-secondary)">
+      <p>When a run needs {kind === "shifts" ? "today's shifts" : "the order list"} and has none that fits, it pauses and asks you in the KoreFi chat and on Telegram. Send a CSV or Excel file, or paste a Google Sheet link.</p>
+      <p className="text-(--color-text-primary)">{f ? `Now using ${f.sheet ? "a Google Sheet" : f.name}: ${f.rows} rows, sent in ${f.from === "telegram" ? "Telegram" : "the KoreFi chat"} ${ago(new Date(f.at).toISOString())}.` : info.loading ? "Checking for a file…" : "No file yet."}</p>
+      <a href={sampleFileUrl(kind)} className="text-body-sm text-(--color-text-clickable) underline-offset-2 hover:underline">
+        Download a sample to try it
+      </a>
+    </div>
+  );
+}
+
+// ───────── When a web request arrives ─────────
+
+/** The agent's private web address, to paste into the other system. It works once the agent is published and on. */
+function HookAddress({ flowId }: { flowId: string }) {
+  const hook = useMc(() => mc.hookPath(flowId), flowId);
+  const [copied, setCopied] = useState(false);
+  const url = hook.data && typeof window !== "undefined" ? `${window.location.origin}${hook.data.path}` : "";
+  return (
+    <div className="space-y-1.5 rounded-large border border-(--color-border-default) px-3 py-2.5">
+      <p className="text-body-md font-medium text-(--color-text-primary)">This agent&apos;s web address</p>
+      {hook.error ? (
+        <p className="text-body-sm text-(--color-text-danger)">{hook.error.message}</p>
+      ) : (
+        <div className="flex items-center gap-2">
+          <code className="min-w-0 flex-1 truncate rounded-small bg-(--color-neutral-lightest) px-2 py-1 text-[12px]">{url || "Loading…"}</code>
+          <button type="button" disabled={!url} onClick={() => void navigator.clipboard.writeText(url).then(() => setCopied(true))} className="shrink-0 rounded-small px-1.5 text-body-sm hover:bg-(--color-brand-lightest)" style={{ color: AP.primary }}>
+            {copied ? "Copied" : "Copy"}
+          </button>
+        </div>
+      )}
+      <p className="text-body-sm text-(--color-text-secondary)">Paste it into your POS or Zapier. A POST (JSON is best) or GET starts the agent once it&apos;s published and on; later steps can use what was sent. Keep it private: anyone with it can start the agent.</p>
+    </div>
+  );
+}
+
+// ───────── Where the numbers came from ─────────
+
+/**
+ * Each figure this step showed or sent, matched to the earlier step and field it came from in this run, so the owner
+ * can see every number is KoreFi's, not made up. One that no earlier step has is flagged. The AI Agent step's own
+ * answer is checked against what it looked up instead (its output's `numbers`).
+ */
+function FigureTrace({ result, steps, runSteps, index, onNav }: { result: StepRun; steps: Step[]; runSteps: StepRun[]; index: number; onNav: (i: number) => void }) {
+  const step = steps[index];
+  const agent = step?.piece === "ai" && step.op === "agent";
+  const sources: Source[] = steps.slice(0, index).flatMap((s, i) => {
+    const r = runSteps.find((x) => x.name === (i === 0 ? "trigger" : `step_${i}`));
+    return r && r.status === "succeeded" && r.output !== undefined ? [{ step: r.name, title: s.displayName, number: i + 1, output: r.output }] : [];
+  });
+  const traced = traceFigures(shownText(result.input, agent ? undefined : result.output), sources).slice(0, 24);
+  const own = agent ? (result.output as { numbers?: { checked: number; unverified: string[] } } | undefined)?.numbers : undefined;
+  if (!traced.length && !own?.checked) return null;
+  const loose = traced.filter((t) => !t.from).length;
+  return (
+    <section>
+      <h3 className="mb-1 text-body-sm font-medium tracking-wide text-(--color-text-tertiary) uppercase">Where the numbers came from</h3>
+      {own && (
+        <p className={cn("mb-2 text-body-sm", own.unverified.length ? "text-(--color-text-warning)" : "text-(--color-text-secondary)")}>
+          {own.unverified.length ? `In its answer, not found in what it looked up: ${own.unverified.join(", ")}.` : own.checked ? `All ${own.checked} figures in its answer match what it looked up.` : ""}
+        </p>
+      )}
+      {traced.length > 0 && (
+        <ul className="divide-y divide-(--color-border-default) rounded-medium border border-(--color-border-default)">
+          {traced.map((t) => (
+            <li key={t.text} className="flex items-baseline gap-3 px-3 py-1.5 text-body-sm">
+              <span className="w-24 shrink-0 font-medium tabular-nums text-(--color-text-primary)">{t.text}</span>
+              {t.from ? (
+                <button type="button" onClick={() => onNav(t.from!.number - 1)} className="min-w-0 flex-1 truncate text-left text-(--color-text-secondary) hover:text-(--color-text-clickable)" title="Open that step">
+                  {t.from.number}. {t.from.title}
+                  {t.from.path.length ? ` › ${t.from.path.filter((k) => typeof k === "string").slice(-2).map((k) => humanize(k)).join(" › ")}` : ""}
+                </button>
+              ) : (
+                <span className="min-w-0 flex-1 text-(--color-text-warning)">Not from an earlier step</span>
+              )}
+            </li>
+          ))}
+        </ul>
+      )}
+      {loose > 0 && <p className="mt-1.5 text-body-sm text-(--color-text-secondary)">A figure not from an earlier step was written or worked out here (by the AI, or typed into the step).</p>}
+    </section>
   );
 }

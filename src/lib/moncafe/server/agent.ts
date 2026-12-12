@@ -1,0 +1,346 @@
+// The AI Agent step (ai → agent): plain-English instructions, plus a set of KoreFi tools the model may call
+// (sales, chargebacks, costs, labor, knowledge). The tools are the same code the other steps run, so every figure
+// comes from code; the model only decides what to look up and writes the words. After it answers, every number in
+// its text is checked against what the tools returned: anything not found is listed as unverified on the run.
+// Server only.
+
+import { chatWithTools, type ChatMessage, type ToolSpec } from "./ai";
+import { chargebackReport, PERIOD_LABEL, salesReport, type Period } from "./data";
+import { getCosts } from "./costs";
+import { getKnowledge, withKnowledge } from "./knowledge";
+import { forecastFrom, getTimesheets, leakageFrom, watchOvertime } from "./labor";
+import { db } from "./db";
+import { figuresIn, numbersIn, sameFigure } from "../figures";
+import { tzOr } from "../time";
+import type { FlowRow } from "./engine";
+import { APPROVER_KEY, TEMPLATES, fromSteps, missing, toSteps, triggerLabel, type Step } from "../pieces";
+
+type Tool = ToolSpec & { group: "sales" | "labor" | "base"; run: (args: Record<string, unknown>) => Promise<unknown> };
+
+const PERIODS = Object.keys(PERIOD_LABEL) as Period[];
+const periodArg = (a: Record<string, unknown>, fallback: Period): Period => (PERIODS.includes(a.period as Period) ? (a.period as Period) : fallback);
+
+const TOOLS: Tool[] = [
+  {
+    group: "sales",
+    name: "get_sales",
+    description: "Mon' Cafe's sales for a period: totals (gross, net, fees, error charges, orders), each outlet split by channel (in-store and each delivery app), and day by day for periods longer than a day.",
+    parameters: { type: "object", properties: { period: { type: "string", enum: PERIODS, description: "Which period. Default yesterday." } } },
+    run: async (a) => salesReport(periodArg(a, "yesterday")),
+  },
+  {
+    group: "sales",
+    name: "get_chargebacks",
+    description: "Chargebacks the delivery apps charged and what KoreFi won back, by outlet, app, dish, reason and week. The `fmt` field has ready-to-quote values.",
+    parameters: { type: "object", properties: { period: { type: "string", enum: PERIODS, description: "Which period. Default last_week." } } },
+    run: async (a) => chargebackReport(periodArg(a, "last_week")),
+  },
+  {
+    group: "sales",
+    name: "get_costs",
+    description: "The owner's cost settings used in the P&L: food cost and staff cost (a % of sales or a monthly amount per store).",
+    parameters: { type: "object", properties: {} },
+    run: () => getCosts(),
+  },
+  {
+    group: "labor",
+    name: "check_labor",
+    description: "Labor checks from clock-ins. kind=leakage: overtime, late clock-outs, overstaffing, skipped breaks, no-shows over the last 4 full weeks, with the cost of each. kind=forecast: next week's labor per shift against expected sales. kind=overtime: who will go over the weekly limit this week.",
+    parameters: { type: "object", properties: { kind: { type: "string", enum: ["leakage", "forecast", "overtime"] } }, required: ["kind"] },
+    run: async (a) => {
+      const sheets = await getTimesheets(a.kind === "overtime" ? 1 : 4, new Date(), { current: a.kind === "overtime" });
+      return a.kind === "forecast" ? forecastFrom(sheets.rows) : a.kind === "overtime" ? watchOvertime(sheets.rows) : leakageFrom(sheets.rows);
+    },
+  },
+  {
+    group: "base",
+    name: "get_restaurant_info",
+    description: "What the owner wrote in Settings: outlets and their hours, managers, menu, suppliers, order list, pay rates, labor limits, team notes.",
+    parameters: { type: "object", properties: {} },
+    run: () => getKnowledge(),
+  },
+];
+
+export const TOOLSETS: Record<string, { label: string; groups: Tool["group"][] }> = {
+  all: { label: "All KoreFi data", groups: ["sales", "labor", "base"] },
+  sales: { label: "Sales, chargebacks and costs", groups: ["sales", "base"] },
+  labor: { label: "Labor and staff", groups: ["labor", "base"] },
+};
+
+/** The tool groups an AI Agent step may use: a preset ("all", "sales", "labor") or the owner's own pick ("sales,base"). */
+export function toolGroups(v: unknown): Tool["group"][] {
+  const s = String(v ?? "all");
+  if (TOOLSETS[s]) return TOOLSETS[s].groups;
+  const picked = s.split(",").map((x) => x.trim()).filter((x): x is Tool["group"] => x === "sales" || x === "labor" || x === "base");
+  return picked.length ? [...new Set(picked)] : TOOLSETS.all.groups;
+}
+
+const RULES = `You are a KoreFi agent working for a restaurant owner.
+- Look up every figure with the tools before you write it. Never guess or invent a number.
+- Quote numbers exactly as the tools give them (prefer the ready-made text in "fmt" fields). Don't do your own arithmetic; if a figure you need isn't in the tool results, say it isn't available.
+- Write plain text for a phone screen: short lines, no markdown tables, no headings. Dollar amounts like $1,234.
+- KoreFi's team fixes things for the owner (disputes, reports), so report what you found; don't tell the owner to do work.`;
+
+/** Long reports are cut so a prompt stays small; the model is told when it was. */
+const MAX_TOOL_CHARS = 14_000;
+const MAX_ROUNDS = 6;
+
+export type AgentToolRun = { tool: string; args: Record<string, unknown>; ms: number; ok: boolean; error?: string };
+export type AgentResult = { text: string; model: string; tools: AgentToolRun[]; numbers: { checked: number; unverified: string[] } };
+
+export async function runAgent(opts: { instructions: string; data?: string; toolset?: string; model?: string }): Promise<AgentResult> {
+  const groups = toolGroups(opts.toolset);
+  const r = await loop({
+    system: await withKnowledge(RULES),
+    messages: [{ role: "user", content: opts.data?.trim() ? `${opts.instructions}\n\nData from earlier steps:\n${opts.data}` : opts.instructions }],
+    tools: TOOLS.filter((t) => groups.includes(t.group)),
+    seen: opts.data ? [opts.data] : [],
+    model: opts.model,
+  });
+  return { text: r.text, model: r.model, tools: r.tools, numbers: r.numbers };
+}
+
+type LoopResult = AgentResult & { stopped?: { tool: string; args: Record<string, unknown>; out: unknown } };
+
+/**
+ * The tool loop: the model calls tools until it answers in words. A tool marked `stop` ends the turn as soon as
+ * it runs (asking the owner a question), and its call comes back as `stopped`.
+ */
+async function loop(o: { system: string; messages: ChatMessage[]; tools: (Tool | ChatTool)[]; seen?: unknown[]; model?: string }): Promise<LoopResult> {
+  const messages: ChatMessage[] = [{ role: "system", content: o.system }, ...o.messages];
+  const ran: AgentToolRun[] = [];
+  const seen: unknown[] = o.seen ?? [];
+  let model = o.model ?? "";
+
+  for (let round = 0; round <= MAX_ROUNDS; round++) {
+    // The last round goes without tools, so the model has to answer with what it has.
+    const r = await chatWithTools({ messages, tools: round === MAX_ROUNDS ? [] : o.tools, model: o.model });
+    model = r.model;
+    if (!r.toolCalls.length) {
+      if (!r.content) throw new Error("The AI agent finished without an answer.");
+      return { text: r.content, model, tools: ran, numbers: checkNumbers(r.content, seen) };
+    }
+    messages.push({ role: "assistant", content: r.content || null, tool_calls: r.toolCalls });
+    for (const call of r.toolCalls) {
+      const tool = o.tools.find((t) => t.name === call.function.name);
+      const t0 = Date.now();
+      let args: Record<string, unknown> = {};
+      let content: string;
+      try {
+        args = JSON.parse(call.function.arguments || "{}") as Record<string, unknown>;
+        if (!tool) throw new Error(`There is no tool called ${call.function.name}.`);
+        const out = await tool.run(args);
+        ran.push({ tool: call.function.name, args, ms: Date.now() - t0, ok: true });
+        if ("stop" in tool && tool.stop) return { text: r.content, model, tools: ran, numbers: checkNumbers(r.content, seen), stopped: { tool: tool.name, args, out } };
+        seen.push(out);
+        const json = JSON.stringify(out);
+        content = json.length > MAX_TOOL_CHARS ? `${json.slice(0, MAX_TOOL_CHARS)}… (cut: ${json.length.toLocaleString("en-US")} characters in all)` : json;
+      } catch (e) {
+        const error = e instanceof Error ? e.message : String(e);
+        content = JSON.stringify({ error });
+        ran.push({ tool: call.function.name, args, ms: Date.now() - t0, ok: false, error });
+      }
+      messages.push({ role: "tool", tool_call_id: call.id, content });
+    }
+  }
+  throw new Error("The AI agent didn't finish.");
+}
+
+// ───────── Chat: answers, and builds flows ─────────
+
+type ChatTool = ToolSpec & { stop?: boolean; run: (args: Record<string, unknown>) => Promise<unknown> };
+
+const DAY_NAMES = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
+const SCHEDULE_PARAM = {
+  type: "object",
+  description: "When it runs, in the restaurant's time zone.",
+  properties: {
+    repeat: { type: "string", enum: ["daily", "weekly", "monthly"] },
+    day: { type: "string", enum: DAY_NAMES, description: "For weekly." },
+    day_of_month: { type: "integer", minimum: 1, maximum: 31, description: "For monthly." },
+    hour: { type: "integer", minimum: 0, maximum: 23 },
+    minute: { type: "integer", minimum: 0, maximum: 59 },
+  },
+  required: ["repeat", "hour"],
+};
+
+const clock = (h: number, m: number) => `${h % 12 || 12}${m ? `:${String(m).padStart(2, "0")}` : ""} ${h < 12 ? "AM" : "PM"}`;
+
+/** The schedule trigger for { repeat, day, hour, minute }, named the way the canvas reads it. */
+export function scheduleTrigger(a: Record<string, unknown>): Step {
+  const hour = Math.min(23, Math.max(0, Math.round(Number(a.hour) || 0)));
+  const minute = Math.min(59, Math.max(0, Math.round(Number(a.minute) || 0)));
+  const day = DAY_NAMES.indexOf(String(a.day ?? ""));
+  if (a.repeat === "monthly") {
+    const dom = Math.min(31, Math.max(1, Math.round(Number(a.day_of_month) || 1)));
+    return { name: "trigger", displayName: `Every month on day ${dom} at ${clock(hour, minute)}`, piece: "schedule", op: "every_month", input: { day_of_the_month: dom, hour, minute } };
+  }
+  if (a.repeat === "weekly") {
+    const d = day < 0 ? 1 : day;
+    return { name: "trigger", displayName: `Every ${DAY_NAMES[d]} at ${clock(hour, minute)}`, piece: "schedule", op: "every_week", input: { day_of_the_week: String(d), hour, minute } };
+  }
+  return { name: "trigger", displayName: `Every day at ${clock(hour, minute)}`, piece: "schedule", op: "every_day", input: { hour, minute } };
+}
+
+/** Ready-made agents the chat may copy (with its own schedule): not the drafts, not the blank one. */
+const COPYABLE = TEMPLATES.filter((t) => !t.draft && t.id !== "blank");
+
+/** The steps the chat may write itself, in order: AI Agent jobs and the messages that send their result. */
+type ChatStep = { kind?: string; name?: string; description?: string; stage?: string; instructions?: string; data?: unknown; text?: string; to?: string; approver?: string };
+const STEP_PARAM = {
+  type: "object",
+  properties: {
+    kind: { type: "string", enum: ["agent", "telegram", "whatsapp"], description: "agent: an AI Agent that does one job with KoreFi's data. telegram: send to the owner's Telegram. whatsapp: send to the manager on WhatsApp." },
+    name: { type: "string", description: "Short step name, e.g. Rank the outlets." },
+    description: { type: "string", description: "One plain sentence: what this step is for (shown on its card)." },
+    stage: { type: "string", description: "The stage it belongs to, e.g. Look at the numbers. Steps in a row with the same stage fold into one card. Use stages for 4+ steps." },
+    instructions: { type: "string", description: "agent: the job, in plain English." },
+    data: { type: "array", items: { type: "string", enum: ["sales", "labor", "base"] }, description: "agent: what it may look at: sales (sales, chargebacks, costs), labor (labor, staff), base (Settings). Only what the job needs." },
+    text: { type: "string", description: "telegram/whatsapp: the message. Leave empty to send the latest agent step's answer." },
+    approver: { type: "string", description: "telegram/whatsapp: who must tap Send each time before it goes out: owner or a manager's name. Leave empty for no check." },
+  },
+  required: ["kind", "name"],
+};
+
+/** A flow the chat wrote step by step: each agent step reads the one before it; a message sends the latest answer. */
+export function chatSteps(trigger: Step, list: ChatStep[]): Step[] {
+  const out: Step[] = [trigger];
+  let answer: string | null = null;
+  for (const c of list.slice(0, 8)) {
+    const name = `step_${out.length}`;
+    const notes = { ...(c.description && { description: String(c.description).slice(0, 200) }), ...(c.stage && { group: String(c.stage).slice(0, 60) }) };
+    const approver = String(c.approver ?? "").trim();
+    const text = String(c.text ?? "").trim() || (answer ? `{{${answer}['text']}}` : "");
+    if (c.kind === "agent") {
+      const data = Array.isArray(c.data) ? c.data.map(String).filter((x) => ["sales", "labor", "base"].includes(x)) : [];
+      out.push({ name, displayName: String(c.name || "Do the job").slice(0, 80), piece: "ai", op: "agent", input: { instructions: String(c.instructions ?? ""), tools: data.length ? [...new Set(data)].join(",") : "all", ...(answer && { data: `{{${answer}['text']}}` }) }, ...notes });
+      answer = name;
+    } else if (c.kind === "telegram") out.push({ name, displayName: String(c.name || "Send to Telegram").slice(0, 80), piece: "telegram-bot", op: "send_text_message", input: { auth: "", chat_id: "", text, ...(approver && { [APPROVER_KEY]: approver }) }, ...notes });
+    else if (c.kind === "whatsapp") out.push({ name, displayName: String(c.name || "Send to the manager").slice(0, 80), piece: "whatsapp", op: "send_message", input: { to: String(c.to || "manager"), text, ...(approver && { [APPROVER_KEY]: approver }) }, ...notes });
+    else throw new Error(`Unknown step kind “${String(c.kind)}”: use agent, telegram or whatsapp.`);
+  }
+  if (!out.some((s) => s.piece === "ai")) throw new Error("A flow needs at least one agent step.");
+  const gaps = out.flatMap((s, i) => missing(s, i === 0).map((m) => `${s.displayName}: ${m}`));
+  if (gaps.length) throw new Error(`Fill these in: ${gaps.join("; ")}.`);
+  return out;
+}
+
+/** A new flow from chat: schedule → AI Agent → Telegram (or no message). Saved off; the owner turns it on. */
+export function draftSteps(a: Record<string, unknown>): Step[] {
+  const toolset = TOOLSETS[String(a.toolset)] ? String(a.toolset) : "all";
+  const steps: Step[] = [
+    scheduleTrigger((a.schedule ?? {}) as Record<string, unknown>),
+    { name: "step_1", displayName: String(a.step_name || "Do the job"), piece: "ai", op: "agent", input: { instructions: String(a.instructions ?? ""), tools: toolset } },
+  ];
+  if (a.send_to !== "none") steps.push({ name: "step_2", displayName: "Send to Telegram", piece: "telegram-bot", op: "send_text_message", input: { auth: "", chat_id: "", text: "{{step_1['text']}}" } });
+  return steps;
+}
+
+const flowLink = (id: string) => `/agent?id=flow:${id}&tab=workflow`;
+
+const CHAT_TOOLS: ChatTool[] = [
+  {
+    name: "ask_owner",
+    stop: true,
+    description: "Ask the owner one short multiple-choice question and wait for the answer. Use it before draft_flow when when-it-runs or where-it-goes isn't clear. At most 2 questions per flow.",
+    parameters: { type: "object", properties: { question: { type: "string" }, choices: { type: "array", items: { type: "string" }, minItems: 2, maxItems: 4 } }, required: ["question", "choices"] },
+    run: async (a) => a,
+  },
+  {
+    name: "list_flows",
+    description: "The owner's flows (agents): id, name, on or off, and when each runs.",
+    parameters: { type: "object", properties: {} },
+    run: async () => (await db.select<FlowRow>("mc_flows", { org: "eq.moncafe", order: "updated_at.desc" })).map((f) => ({ id: f.id, name: f.name, on: f.enabled, runs: triggerLabel(f.definition) })),
+  },
+  {
+    name: "draft_flow",
+    description:
+      "Build a new flow, saved switched OFF as a draft for the owner to review and turn on. Three ways: (1) `steps`: write it step by step (AI Agent jobs, then messages to Telegram or the manager's WhatsApp), each with a one-sentence description, and stages for 4+ steps; (2) `from_template`: copy one of KoreFi's ready-made agents, with its own schedule; (3) simple: `instructions` for one AI Agent whose answer goes to Telegram. Write instructions in plain English (what to look up, what to report, how short).",
+    parameters: {
+      type: "object",
+      properties: {
+        name: { type: "string", description: "Short flow name, e.g. Monday chargebacks." },
+        schedule: SCHEDULE_PARAM,
+        steps: { type: "array", items: STEP_PARAM, maxItems: 8, description: "The flow's steps after the schedule, in order." },
+        from_template: { type: "string", enum: COPYABLE.map((t) => t.id), description: `Copy a ready-made agent: ${COPYABLE.map((t) => `${t.id} (${t.name})`).join(", ")}.` },
+        step_name: { type: "string", description: "Simple flow: short name for the agent step." },
+        instructions: { type: "string", description: "Simple flow: the agent's job." },
+        toolset: { type: "string", enum: Object.keys(TOOLSETS) },
+        send_to: { type: "string", enum: ["telegram", "none"] },
+      },
+      required: ["name", "schedule"],
+    },
+    run: async (a) => {
+      const schedule = (a.schedule ?? {}) as Record<string, unknown>;
+      let steps: Step[];
+      if (a.from_template) {
+        const t = COPYABLE.find((x) => x.id === a.from_template);
+        if (!t) throw new Error("There's no ready-made agent with that id.");
+        const { fillSheetConnections } = await import("./engine");
+        steps = await fillSheetConnections(t.steps.map((s) => ({ ...s, input: { ...s.input } })));
+        if (steps[0].piece === "schedule" && a.schedule) steps[0] = scheduleTrigger(schedule);
+      } else if (Array.isArray(a.steps) && a.steps.length) steps = chatSteps(scheduleTrigger(schedule), a.steps as ChatStep[]);
+      else {
+        if (!String(a.instructions ?? "").trim()) throw new Error("The flow needs instructions, steps or a template.");
+        steps = draftSteps(a);
+      }
+      const definition = fromSteps(steps);
+      const row = await db.insert<FlowRow>("mc_flows", { org: "moncafe", name: String(a.name || "New flow").slice(0, 80), enabled: false, definition, state: { fromChat: true } });
+      return { id: row.id, name: row.name, on: false, runs: triggerLabel(definition), link: flowLink(row.id) };
+    },
+  },
+  {
+    name: "change_flow_schedule",
+    description: "Change when one of the owner's flows runs (a flow from list_flows that runs on a schedule). The change is saved as a draft: a flow that is on keeps its published schedule until the owner publishes.",
+    parameters: { type: "object", properties: { flow_id: { type: "string" }, schedule: SCHEDULE_PARAM }, required: ["flow_id", "schedule"] },
+    run: async (a) => {
+      const f = (await db.select<FlowRow>("mc_flows", { org: "eq.moncafe", id: `eq.${String(a.flow_id)}` }))[0];
+      if (!f) throw new Error("There is no flow with that id.");
+      const steps = toSteps(f.definition);
+      if (steps[0]?.piece !== "schedule") throw new Error(`${f.name} doesn't run on a schedule (it starts on ${triggerLabel(f.definition)}).`);
+      steps[0] = scheduleTrigger((a.schedule ?? {}) as Record<string, unknown>);
+      const definition = fromSteps(steps);
+      await db.update<FlowRow>("mc_flows", f.id, { definition });
+      return { id: f.id, name: f.name, on: f.enabled, runs: triggerLabel(definition), published: !!f.state?.published, link: flowLink(f.id) };
+    },
+  },
+];
+
+const CHAT_RULES = `${RULES}
+- You also build automations ("flows"). When the owner asks for something on a schedule ("every Monday send me…"), build it with draft_flow. One job and a Telegram message: the simple form. Several jobs, or sending to the manager, or "check with me first": write "steps" (each with a one-sentence description; stages for 4+ steps; an approver on messages when the owner wants to check them first). Something a ready-made agent already does: "from_template". Never choose the day or time yourself: if the owner didn't say the time (and the day, for weekly), first ask with ask_owner, e.g. "When should it run?" with choices like "Monday 8 AM", "Monday 9 AM", "Friday 5 PM". Ask one question at a time, 2–4 short choices, at most 2 questions per flow. Without a stated destination, send it to Telegram. Drafts are saved OFF: say so, and that they can review it and turn it on.
+- To change when an existing flow runs, find it with list_flows, then change_flow_schedule.
+- Reply in 1–4 short sentences.`;
+
+export type ChatTurn = { role: "user" | "assistant"; text: string };
+export type ChatReply = AgentResult & { choices?: string[]; flow?: { id: string; name: string; on: boolean; runs: string; link: string } };
+
+/** One owner message in the KoreFi chat (Mon' Cafe): answers from the data tools, or drafts and edits flows. */
+export async function chatAgent(text: string, history: ChatTurn[] = [], now = new Date()): Promise<ChatReply> {
+  let flow: ChatReply["flow"];
+  // A flow the chat built or changed comes back with the reply, so the chat can link to it.
+  const tools = CHAT_TOOLS.map((t): ChatTool => (t.name === "draft_flow" || t.name === "change_flow_schedule" ? { ...t, run: async (a) => (flow = (await t.run(a)) as ChatReply["flow"]) } : t));
+  const r = await loop({
+    system: `${await withKnowledge(CHAT_RULES)}\nToday is ${now.toLocaleDateString("en-US", { timeZone: tzOr((await getKnowledge().catch(() => null))?.timezone), weekday: "long", year: "numeric", month: "long", day: "numeric" })}.`,
+    messages: [...history.slice(-8).map((t): ChatMessage => ({ role: t.role, content: t.text })), { role: "user", content: text }],
+    tools: [...TOOLS, ...tools],
+  });
+  if (r.stopped?.tool === "ask_owner") {
+    const a = r.stopped.args as { question?: string; choices?: unknown };
+    const choices = Array.isArray(a.choices) ? a.choices.map(String).slice(0, 4) : [];
+    return { ...r, text: String(a.question ?? r.text), choices, flow };
+  }
+  return { ...r, flow };
+}
+
+// ───────── Number check ─────────
+
+/**
+ * The figures the model wrote that no tool gave it (rules in lib/moncafe/figures: small counts and years are left
+ * out; a value matches when it's the same once rounded, or within half a percent).
+ */
+export function checkNumbers(text: string, sources: unknown[]): { checked: number; unverified: string[] } {
+  const known = numbersIn(sources).map((k) => k.value);
+  const found = figuresIn(text);
+  const unverified = found.filter((f) => !known.some((k) => sameFigure(f, k))).map((f) => f.text);
+  return { checked: found.length, unverified: [...new Set(unverified)] };
+}

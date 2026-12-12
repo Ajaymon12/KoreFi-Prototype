@@ -70,8 +70,9 @@ const GROUPS: Group[] = [
   { id: "drafts", label: "Drafts", note: "Agents being written. Publish one to start it.", match: (c) => c.kind === "draft" },
 ];
 const LATER_GROUPS = new Set(["operations", "finance", "growth"]);
-// Masa Kitchen: every agent is live, so there is no live / not live split. Each sits under its category, with no status badge.
-const FLAT_GROUPS: Group[] = GROUPS.filter((g) => g.id !== "live" && g.id !== "next").map((g) => (g.agent ? { ...g, match: (c) => c.kind !== "draft" && c.agent === g.agent } : g));
+// Agave Kitchen and Mon' Cafe: no live / not live split. Each agent sits under its category, with no status badge.
+// A flow made from a template has no category of its own; it goes under Operations.
+const FLAT_GROUPS: Group[] = GROUPS.filter((g) => g.id !== "live" && g.id !== "next").map((g) => (g.agent ? { ...g, match: (c) => c.kind !== "draft" && (c.agent ?? "operations") === g.agent } : g));
 const BADGE: Record<Kind,{ label: string; cls: string }> = {
   live: { label: "Running", cls: "bg-(--color-success-lightest) text-(--color-text-success)" },
   learning: { label: "Learning", cls: "bg-(--color-background-secondary) text-(--color-text-primary)" },
@@ -165,7 +166,7 @@ export function AgentCard({ c, real, plain = false }: { c: Card; real: boolean; 
           </span>
         )}
         {/* A plain card always leads with the team name, so cards with a last run carry the same tag as the rest. */}
-        {plain && c.team && c.meta !== c.team ? (
+        {plain && !flowCard && c.team && c.meta !== c.team ? (
           <span className="truncate">
             {c.team} · <span className="font-medium text-(--color-text-primary)">{c.meta}</span>
           </span>
@@ -208,9 +209,10 @@ export function useAgentCards(): Card[] {
         const next = w?.triggers.find(isSchedule);
         const meta = last ? `Last run ${fmtDay(last.at)}${next ? ` · ${next}` : ""}` : f.label;
         if (isFlowCard(account.id, s.id)) {
-          // Live from the start: opening it creates the flow published and on (api/moncafe/agents).
+          // Opening it creates the flow (api/moncafe/agents): published and on, or a draft for agents still waiting on data.
           const flow = flows?.find((x) => x.state?.skillId === s.id);
-          return { id: s.id, title: s.name, blurb: s.blurb.replace(/email/gi, "Telegram"), kind: flow ? flowKind(flow) : "live", agent: f.agent, team: f.label, hue: f.hue, meta: flow ? flowMeta(flow) : templateMeta(s.id) };
+          const draft = TEMPLATES.find((t) => t.skillId === s.id)?.draft;
+          return { id: s.id, title: s.name, blurb: s.blurb.replace(/email/gi, "Telegram"), kind: flow ? flowKind(flow) : draft ? "draft" : "live", agent: f.agent, team: f.label, hue: f.hue, meta: flow ? flowMeta(flow) : templateMeta(s.id) };
         }
         return { id: s.id, title: w?.title ?? s.name, blurb: w?.overview ?? s.blurb, kind, agent: f.agent, team: f.label, hue: f.hue, meta };
       }),
@@ -221,7 +223,8 @@ export function useAgentCards(): Card[] {
     const drafts: Card[] = [
       ...created.map((w): Card => ({ id: w.id, title: w.title, blurb: w.overview, kind: "draft", agent: w.agent, hue: w.hue, meta: "Edited just now" })),
       // Masa Kitchen (the leadership demo account) has no sample drafts; agents the owner writes still show.
-      ...(account.id === "masa" ? [] : DRAFTS).map((d): Card => {
+      // Mon' Cafe's agents are all real flows (one builder), so the mock sample drafts aren't shown there.
+      ...(account.id === "masa" || account.id === "moncafe" ? [] : DRAFTS).map((d): Card => {
         const w = getWorkflow(d.id);
         return { id: d.id, title: w?.title ?? d.title, blurb: w?.overview ?? d.blurb, kind: "draft", meta: `${d.updated ? d.updated.replace(/^Last updated /, "Edited ") : "Not started"}` };
       }),
@@ -237,8 +240,8 @@ export function AgentsPage() {
   const { account } = useAccount();
   const { newAgent } = useAgents();
   const isNew = account.stage === "new";
-  // Masa Kitchen: every agent is live, so the page shows no status and a Run button on every card.
-  const flat = account.id === "masa";
+  // Agave Kitchen and Mon' Cafe: grouped by category, with no status and a Run button on the cards.
+  const flat = account.id === "masa" || account.id === "moncafe";
   const groups = flat ? FLAT_GROUPS : GROUPS;
   const filters = flat ? FILTERS.filter((f) => f.id === "all" || f.id === "drafts") : FILTERS;
   const [q, setQ] = useState("");

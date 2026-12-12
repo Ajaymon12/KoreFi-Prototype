@@ -18,7 +18,7 @@ function exportUrl(url: string, sheetName?: string): string {
 }
 
 /** A minimal CSV reader: quoted fields, escaped quotes ("" inside a field), CRLF or LF rows. */
-function parseCsv(text: string): string[][] {
+export function parseCsv(text: string): string[][] {
   const rows: string[][] = [];
   let row: string[] = [];
   let field = "";
@@ -67,7 +67,10 @@ export function toIsoDay(v: string | undefined): string | null {
   let m = /^(\d{4})-(\d{2})-(\d{2})/.exec(s);
   if (m) return `${m[1]}-${m[2]}-${m[3]}`;
   m = /^(\d{1,2})\/(\d{1,2})\/(\d{4})$/.exec(s);
-  return m ? `${m[3]}-${m[1].padStart(2, "0")}-${m[2].padStart(2, "0")}` : null;
+  if (m) return `${m[3]}-${m[1].padStart(2, "0")}-${m[2].padStart(2, "0")}`;
+  // An Excel date that came through as its serial number (days since 1899-12-30).
+  m = /^(\d{5})(?:\.\d+)?$/.exec(s);
+  return m ? new Date(Date.UTC(1899, 11, 30) + Number(m[1]) * 86400000).toISOString().slice(0, 10) : null;
 }
 
 const shift = (iso: string, days: number) => new Date(Date.parse(`${iso}T00:00:00Z`) + days * 86400000).toISOString().slice(0, 10);
@@ -91,3 +94,41 @@ export function yesterdayVsLastWeek(rows: Record<string, string>[], column: stri
 
 /** The fallback name when none is given: the id's start is enough to tell sheets apart. */
 export const sheetLabel = (sheetUrl: string) => `Google Sheet · ${sheetId(sheetUrl).slice(0, 8)}…`;
+
+// ───────── Writing ─────────
+// Writing needs the owner's Google account, so it goes through a small Apps Script web app they deploy once
+// (scripts/moncafe-sheets-writer.gs): MONCAFE_SHEETS_WEBHOOK is its /exec address, MONCAFE_SHEETS_TOKEN the shared
+// secret it checks. No Google Cloud project, key file or library.
+
+export const sheetWriterConfigured = () => !!process.env.MONCAFE_SHEETS_WEBHOOK?.trim();
+
+export type SheetCell = string | number;
+
+/**
+ * One tab to write, replacing what's in it (made if missing). Rows are 0-based indexes: `title` bold 12 pt,
+ * `header` bold on the green header fill, `bold` bold, `highlight` the yellow "needs a look" fill. `widths` in pixels
+ * from column A (blank keeps the default), `wrap` wraps and top-aligns every cell, `index` is the tab's place (1 = first).
+ */
+export type TabWrite = { tab: string; rows: SheetCell[][]; index?: number; widths?: (number | null)[]; title?: number[]; header?: number[]; bold?: number[]; highlight?: number[]; wrap?: boolean };
+
+/** Rewrites tabs of a sheet in one call to the Sheets writer. */
+export async function writeSheetTabs(sheetUrl: string, tabs: TabWrite[]): Promise<{ tabs: string[]; rows: number }> {
+  const hook = process.env.MONCAFE_SHEETS_WEBHOOK?.trim();
+  if (!hook) throw new SheetError("The Sheets writer isn't set up (MONCAFE_SHEETS_WEBHOOK).");
+  const res = await fetch(hook, {
+    method: "POST",
+    headers: { "Content-Type": "text/plain;charset=utf-8" },
+    body: JSON.stringify({ token: process.env.MONCAFE_SHEETS_TOKEN ?? "", id: sheetId(sheetUrl), tabs }),
+    redirect: "follow",
+    cache: "no-store",
+  });
+  const text = await res.text();
+  let out: { ok?: boolean; error?: string; rows?: number } = {};
+  try {
+    out = JSON.parse(text);
+  } catch {
+    throw new SheetError(res.ok ? "The Sheets writer answered with something other than JSON: is MONCAFE_SHEETS_WEBHOOK the web app's /exec address, open to Anyone?" : `The Sheets writer answered ${res.status}.`);
+  }
+  if (!out.ok) throw new SheetError(out.error || "The Sheets writer couldn't write the tabs.");
+  return { tabs: tabs.map((t) => t.tab), rows: out.rows ?? tabs.reduce((n, t) => n + t.rows.length, 0) };
+}

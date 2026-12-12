@@ -5,7 +5,7 @@
 import { useCallback, useRef, useState } from "react";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
-import { BookOpen, Pencil, Store, Users, type LucideIcon } from "lucide-react";
+import { BookOpen, ListChecks, Pencil, Store, Users, type LucideIcon } from "lucide-react";
 import { Avatar } from "@astryxdesign/core/Avatar";
 import { Button } from "@astryxdesign/core/Button";
 import { IconButton } from "@astryxdesign/core/IconButton";
@@ -21,9 +21,10 @@ import { Toast } from "@/components/ui/Toast";
 import { mc, useMc } from "@/lib/moncafe/client";
 import { FIELD_MAX, LIMIT_KEYS, LIMITS, NOTE_MAX, NOTES, ROLE_IDS, ROLES, SHIFT_KEYS, SHIFTS, type Knowledge, type Limits, type Manager, type NoteKey, type OutletInfo, type Pay, type ShiftNeeds } from "@/lib/moncafe/knowledge";
 import { cn } from "@/lib/utils";
+import { TIMEZONES, tzOr } from "@/lib/moncafe/time";
 import { SetupNotice } from "./parts";
 
-type SectionId = "restaurant" | "outlets" | "team";
+type SectionId = "restaurant" | "guide" | "outlets" | "team";
 type Save = (patch: Partial<Knowledge>) => Promise<void>;
 type PanelProps = { data: Knowledge; save: Save };
 
@@ -32,6 +33,7 @@ const GROUPS: { label: string; sections: { id: SectionId; label: string; Icon: L
     label: "Knowledge base",
     sections: [
       { id: "restaurant", label: "Restaurant", Icon: BookOpen, Panel: RestaurantPanel },
+      { id: "guide", label: "Staff guide", Icon: ListChecks, Panel: GuidePanel },
       { id: "outlets", label: "Outlets", Icon: Store, Panel: OutletsPanel },
       { id: "team", label: "Team", Icon: Users, Panel: TeamPanel },
     ],
@@ -119,9 +121,18 @@ function RestaurantPanel({ data, save }: PanelProps) {
           </p>
         </div>
       </div>
-      <Notes keys={["about", "menu", "suppliers"]} data={data} save={save} />
+      <div className="mb-6 max-w-sm">
+        {/* Saves on pick: every agent's "8 AM" is 8 AM here. */}
+        <Selector label="Time zone" width="100%" value={tzOr(data.timezone)} onChange={(timezone) => void save({ timezone })} options={TIMEZONES.map((t) => ({ value: t.value, label: t.label }))} />
+        <p className="mt-1.5 text-body-sm text-(--color-text-secondary)">Agents that run at set times use this, so “8 AM” is 8 AM at your restaurant.</p>
+      </div>
+      <Notes keys={["about", "menu", "suppliers", "stockItems", "usage", "bigOrders"]} data={data} save={save} />
     </>
   );
+}
+
+function GuidePanel({ data, save }: PanelProps) {
+  return <Notes keys={["recipes", "howTo", "opening", "upkeep"]} data={data} save={save} />;
 }
 
 function OutletsPanel({ data, save }: PanelProps) {
@@ -167,6 +178,11 @@ function OutletsPanel({ data, save }: PanelProps) {
 function TeamPanel({ data, save }: PanelProps) {
   return (
     <div className="space-y-8">
+      <div>
+        <h3 className={heading}>Your judgment</h3>
+        <p className="mb-3 text-body-md text-(--color-text-secondary)">How you&apos;d brief a new assistant manager. When a shift needs cover, the agent asks people in this order, and tells you which note it followed. Staff never see these notes.</p>
+        <Notes keys={["team"]} data={data} save={save} />
+      </div>
       <div>
         <h3 className={heading}>Managers</h3>
         <ul className={rows}>
@@ -278,7 +294,9 @@ function Shifts({ data, save }: PanelProps) {
           <span className="block">{limits.minRest} hours off between shifts</span>
           <span className="block">
             {limits.breakMinutes}-minute meal break on shifts of {limits.breakAfter} hours or longer
+            {limits.breakPremiumHours ? `; a missed one costs ${limits.breakPremiumHours === 1 ? "an hour's" : `${limits.breakPremiumHours} hours'`} pay` : ""}
           </span>
+          <span className="block">{limits.remindBefore ? `Shift reminder ${limits.remindBefore} hours before, or the evening before for early shifts` : "No shift reminders"}</span>
         </Detail>
       </EditRow>
     </ul>

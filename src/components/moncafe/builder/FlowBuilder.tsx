@@ -8,18 +8,20 @@
 // on the canvas (from the Runs tab).
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
-import { ChevronDown, Info, Loader, Pencil, Play, Trash2, X } from "lucide-react";
-import { Badge } from "@astryxdesign/core/Badge";
+import { ChevronDown, Info, Loader, Pencil, Trash2, X } from "lucide-react";
 import { Button } from "@astryxdesign/core/Button";
-import { Switch } from "@astryxdesign/core/Switch";
 import { Toast } from "@/components/ui/Toast";
 import { mc, useMc } from "@/lib/moncafe/client";
-import { defaultsFor, fromSteps, missing, sameFlow, toSteps, type FlowView, type Op, type Piece, type RunView, type Step } from "@/lib/moncafe/pieces";
+import { defaultsFor, fromSteps, sameFlow, withTemplateNotes, toSteps, type FlowView, type Op, type Piece, type RunView, type Step } from "@/lib/moncafe/pieces";
 import { SetupNotice, ago } from "../parts";
 import { AgentHeader } from "../AgentHeader";
+import { FollowUps } from "./FollowUps";
 import { Canvas, type NodeState } from "./Canvas";
 import { PiecePicker } from "./PiecePicker";
 import { StepPanel } from "./StepPanel";
+import { AgentActions, AgentStatus } from "./AgentActions";
+import { pendingApproval } from "@/lib/moncafe/access";
+import { FileWaitNotice, fileWaitOf, useFileChat } from "../FileWaitNotice";
 
 type Props = { flowId: string; agentId: string; title?: string; runId?: string | null };
 
@@ -40,6 +42,7 @@ type Tested = Record<string, { output?: unknown; error?: string; at: number; ms?
 
 function Builder({ initial, agentId, title, runId }: { initial: FlowView; agentId: string; title?: string; runId: string | null }) {
   const router = useRouter();
+  const fileChat = useFileChat(agentId);
   const id = initial.id;
   const [flow, setFlow] = useState(initial);
   const [name, setName] = useState(initial.name);
@@ -48,7 +51,6 @@ function Builder({ initial, agentId, title, runId }: { initial: FlowView; agentI
   const [panel, setPanel] = useState(false);
   const [picker, setPicker] = useState<Picker>(null);
   const [saving, setSaving] = useState(false);
-  const [busy, setBusy] = useState<"publish" | "test" | null>(null);
   const [testing, setTesting] = useState<number | null>(null);
   const [tested, setTested] = useState<Tested>({});
   const [samples, setSamples] = useState<Record<string, unknown>>(initial.state?.samples ?? {});
@@ -67,6 +69,21 @@ function Builder({ initial, agentId, title, runId }: { initial: FlowView; agentI
     const r = runs.data.find((x) => x.id === runId);
     if (r) setViewing(r);
   }, [runId, runs.data]);
+
+  // A run waiting on people (a paused Auto ordering run): fetch the runs every few seconds so the nodes move on as
+  // staff reply and managers approve.
+  const watching = runs.data?.some((r) => r.status === "paused" || r.status === "running");
+  const setRuns = runs.setData;
+  useEffect(() => {
+    if (!watching) return;
+    const t = setInterval(async () => {
+      const fresh = await mc.runs(id).catch(() => null);
+      if (!fresh) return;
+      setRuns(fresh);
+      setViewing((v) => (v ? (fresh.find((r) => r.id === v.id) ?? v) : v));
+    }, 3000);
+    return () => clearInterval(t);
+  }, [watching, id, setRuns]);
 
   // Autosave the draft (debounced).
   // Only when something changed: compared with what was last saved, so opening the tab doesn't save.
@@ -89,9 +106,12 @@ function Builder({ initial, agentId, title, runId }: { initial: FlowView; agentI
   }, [steps, name, id]);
 
   const draft = fromSteps(steps);
+  // Purpose lines and stages from the agent's template, for steps saved before they had their own (display only).
+  const shown = useMemo(() => withTemplateNotes(steps, flow.state?.skillId), [steps, flow.state?.skillId]);
+  const saveLayout = useCallback((layout: Record<string, { x: number; y: number }>) => void mc.saveFlow(id, { layout }).catch(() => {}), [id]);
   const unpublished = !sameFlow(flow.state?.published, draft);
-  const incomplete = steps.filter((s, i) => missing(s, i === 0).length).length;
-  const live = !!flow.state?.published && flow.enabled;
+  // Steps that send to someone and aren't approved as they are now (Canvas tag, step panel).
+  const pendingNames = new Set(pendingApproval(flow.state, draft).map((s) => s.name));
 
   const edit = (fn: (s: Step[]) => Step[]) => {
     setViewing(null);
@@ -119,42 +139,23 @@ function Builder({ initial, agentId, title, runId }: { initial: FlowView; agentI
   const flush = async () => setFlow(await mc.saveFlow(id, { name, definition: fromSteps(steps) }));
   const fail = (e: unknown) => setToast(e instanceof Error ? e.message : String(e));
 
-  const publish = async () => {
-    setBusy("publish");
-    try {
-      await flush();
-      setFlow(await mc.publish(id));
-      setToast("Published. This version runs on its own now");
-    } catch (e) {
-      fail(e);
-    } finally {
-      setBusy(null);
-    }
+  const onRestored = (f: FlowView, n: number) => {
+    setViewing(null);
+    setFlow(f);
+    setSteps(toSteps(f.definition));
+    select(null);
+    setToast(`Version ${n} is your draft now. Publish to run it`);
   };
-  const toggle = async () => {
-    try {
-      setFlow(await mc.saveFlow(id, { enabled: !flow.enabled }));
-      setToast(flow.enabled ? "Paused. It won't run on its own" : "On. It runs on its own again");
-    } catch (e) {
-      fail(e);
-    }
+  const onRan = (r: RunView) => {
+    runs.setData((l) => [r, ...(l ?? [])]);
+    // Paused for the owner's file: straight to the chat that asks for it.
+    if (fileChat(r)) return;
+    setTested({});
+    setViewing(r);
+    setSamples(Object.fromEntries(r.steps.filter((s) => s.output !== undefined).map((s) => [s.name, s.output])));
+    setToast(r.status === "succeeded" ? "Run worked. Each step shows what it made" : r.status === "paused" ? `Run is waiting at “${r.steps.find((s) => s.status === "waiting")?.title}”. The canvas updates as people answer` : `Run stopped: ${r.error}`);
   };
-  const testFlow = async () => {
-    setBusy("test");
-    try {
-      await flush();
-      const r = await mc.runFlow(id);
-      runs.setData((l) => [r, ...(l ?? [])]);
-      setTested({});
-      setViewing(r);
-      setSamples(Object.fromEntries(r.steps.filter((s) => s.output !== undefined).map((s) => [s.name, s.output])));
-      setToast(r.status === "succeeded" ? "Test run worked. Each step shows what it made" : `Test run stopped: ${r.error}`);
-    } catch (e) {
-      fail(e);
-    } finally {
-      setBusy(null);
-    }
-  };
+
   const runStep = useCallback(
     async (i: number) => {
       const stepName = i === 0 ? "trigger" : `step_${i}`;
@@ -181,6 +182,10 @@ function Builder({ initial, agentId, title, runId }: { initial: FlowView; agentI
     }
   };
 
+  // A run waiting for the owner's file: the notice to send it in chat.
+  const fileRun = viewing ?? runs.data?.[0] ?? null;
+  const fileKind = fileWaitOf(fileRun);
+
   // What each node shows: the run being viewed; else this session's tries; else the latest run; else samples.
   const latest = runs.data?.[0];
   const nodes = useMemo(() => {
@@ -190,7 +195,8 @@ function Builder({ initial, agentId, title, runId }: { initial: FlowView; agentI
       const fromRun = (r?: RunView | null) => r?.steps.find((x) => x.name === ref);
       if (viewing) {
         const r = fromRun(viewing);
-        out[s.name] = r ? { output: r.output, error: r.error, status: r.status, ms: r.ms } : { status: "skipped" };
+        // A paused run hasn't reached the nodes after the one it waits on.
+        out[s.name] = r ? { output: r.output, error: r.error, status: r.status, ms: r.ms, note: r.note } : viewing.status === "paused" ? {} : { status: "skipped" };
         return;
       }
       const t = tested[s.name];
@@ -200,6 +206,7 @@ function Builder({ initial, agentId, title, runId }: { initial: FlowView; agentI
       }
       const r = fromRun(latest);
       if (r && r.output !== undefined) out[s.name] = { output: r.output, status: r.status, ms: r.ms };
+      else if (r?.note) out[s.name] = { status: r.status, note: r.note };
       else if (samples[ref] !== undefined) out[s.name] = { output: samples[ref] };
     });
     return out;
@@ -238,31 +245,17 @@ function Builder({ initial, agentId, title, runId }: { initial: FlowView; agentI
         tab="workflow"
         runs={runs.data?.length}
         title={nameControl}
-        status={
-          <span className="flex items-center gap-2">
-            {unpublished ? <Badge variant="warning" label={flow.state?.published ? "Changes not live" : "Not set up yet"} /> : live ? <Badge variant="success" label="Running" /> : <Badge variant="neutral" label="Paused" />}
-            <span className="text-body-sm text-(--color-text-tertiary)">{saving ? "Saving…" : "Saved"}</span>
-          </span>
-        }
-        actions={
-          <>
-            {!unpublished && (
-              <span className="mr-1 flex items-center gap-2 text-body-sm text-(--color-text-secondary)">
-                <Switch size="sm" label="Runs on its own" isLabelHidden value={flow.enabled} onChange={toggle} />
-                Runs on its own
-              </span>
-            )}
-            <Button size="sm" label={busy === "test" ? "Running…" : "Test run"} isDisabled={busy === "test"} icon={busy === "test" ? <Loader className="size-4 animate-spin" aria-hidden /> : <Play className="size-4" aria-hidden />} onClick={testFlow} />
-            <Button size="sm" variant="primary" label={busy === "publish" ? "Publishing…" : "Publish"} isDisabled={!unpublished || busy === "publish" || incomplete > 0} tooltip={!unpublished ? "Everything here is live" : incomplete ? `Finish ${incomplete} step${incomplete > 1 ? "s" : ""} first` : "Make this version the one that runs"} onClick={publish} />
-          </>
-        }
+        status={<AgentStatus flow={flow} draft={draft} saving={saving} />}
+        actions={<AgentActions flow={flow} draft={draft} setFlow={setFlow} save={flush} onRan={onRan} onRestored={onRestored} toast={setToast} />}
       />
 
       <div id="agent-panel" role="tabpanel" className="flex min-h-0 flex-1">
         <div className="relative min-w-0 flex-1">
           <Canvas
             storageKey={`korefi.moncafe.canvas.v2.${id}`}
-            steps={steps}
+            steps={shown}
+            layout={initial.state?.layout}
+            onLayout={saveLayout}
             selected={panel ? stepIndex : null}
             onSelect={select}
             onOpenSettings={select}
@@ -276,12 +269,16 @@ function Builder({ initial, agentId, title, runId }: { initial: FlowView; agentI
             onRun={runStep}
             runningStep={testing}
             nodes={nodes}
+            pending={pendingNames}
             readOnly={!!viewing}
+            after={steps.some((s) => s.op === "build_schedule") ? <FollowUps /> : undefined}
             top={
-              viewing ? (
+              fileRun && fileKind ? (
+                <FileWaitNotice run={fileRun} kind={fileKind} agentId={agentId} />
+              ) : viewing ? (
                 <Notice>
                   <span>
-                    Showing the {viewing.trigger === "manual" ? "test run" : viewing.trigger === "settings" ? "run after a cost change" : `${viewing.trigger} run`} from {ago(viewing.started_at)}, which {viewing.status === "failed" ? <span className="text-(--color-text-danger)">didn&apos;t finish</span> : <span className="text-(--color-text-success)">worked</span>}.
+                    Showing the {viewing.trigger === "manual" ? "test run" : viewing.trigger === "settings" ? "run after a cost change" : `${viewing.trigger} run`} from {ago(viewing.started_at)}, {viewingVersion(viewing)}which {viewing.status === "failed" ? <span className="text-(--color-text-danger)">didn&apos;t finish</span> : viewing.status === "paused" ? <span className="text-(--color-warning-darkest)">is waiting at “{viewing.steps.find((x) => x.status === "waiting")?.title}”</span> : <span className="text-(--color-text-success)">worked</span>}.
                   </span>
                   <Button size="sm" variant="ghost" label="Back to editing" icon={<X className="size-4" aria-hidden />} onClick={() => setViewing(null)} />
                 </Notice>
@@ -299,7 +296,8 @@ function Builder({ initial, agentId, title, runId }: { initial: FlowView; agentI
         {panel && stepIndex !== null && (
           <StepPanel
             key={`${stepIndex}-${steps[stepIndex].piece}-${steps[stepIndex].op}-${viewing?.id ?? ""}`}
-            steps={steps}
+            flowId={initial.id}
+            steps={shown}
             index={stepIndex}
             conns={conns.data ?? []}
             samples={samples}
@@ -310,6 +308,8 @@ function Builder({ initial, agentId, title, runId }: { initial: FlowView; agentI
             testing={testing === stepIndex}
             tested={tested[steps[stepIndex].name] ?? null}
             result={viewing ? runResult ?? { name: "", title: "", status: "skipped", ms: 0 } : null}
+            runSteps={viewing?.steps}
+            approval={pendingNames.has(steps[stepIndex].name) ? "pending" : "approved"}
           />
         )}
       </div>
@@ -320,4 +320,10 @@ function Builder({ initial, agentId, title, runId }: { initial: FlowView; agentI
 
 function Notice({ children }: { children: React.ReactNode }) {
   return <div className="flex max-w-[640px] items-center gap-2.5 rounded-large border border-(--color-border-default) bg-(--color-background-secondary) py-1.5 pr-1.5 pl-4 text-body-md text-(--color-text-primary) shadow-[0_4px_16px_rgb(0_0_0/0.08)]">{children}</div>;
+}
+
+/** "ran version 3, " for the run banner, from the trigger's entry (engine startRun). */
+function viewingVersion(run: RunView): string {
+  const v = run.steps.find((s) => s.name === "trigger")?.version;
+  return v === "draft" ? "ran your draft, " : typeof v === "number" ? `ran version ${v}, ` : "";
 }
