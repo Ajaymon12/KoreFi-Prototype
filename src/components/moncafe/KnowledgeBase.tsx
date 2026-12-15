@@ -6,14 +6,9 @@ import { useCallback, useRef, useState } from "react";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import { BookOpen, ListChecks, Pencil, Store, Users, type LucideIcon } from "lucide-react";
-import { Avatar } from "@astryxdesign/core/Avatar";
-import { Button } from "@astryxdesign/core/Button";
-import { IconButton } from "@astryxdesign/core/IconButton";
-import { NumberInput } from "@astryxdesign/core/NumberInput";
-import { Selector } from "@astryxdesign/core/Selector";
-import { Skeleton } from "@astryxdesign/core/Skeleton";
-import { TextArea } from "@astryxdesign/core/TextArea";
-import { TextInput } from "@astryxdesign/core/TextInput";
+import { Button } from "@/components/shadcn/button";
+import { Skeleton } from "@/components/shadcn/skeleton";
+import { Initials, NumberInput, PickOne, TextArea, TextInput } from "@/components/mvp3/controls";
 import { useAccount } from "@/components/mvp3/AccountSwitcher";
 import { card } from "@/components/mvp3/pageParts";
 import { PageHeader } from "@/components/shell/PageHeader";
@@ -86,7 +81,7 @@ export function MonCafeSettings() {
         <div className="min-h-0 min-w-0 flex-1 overflow-y-auto">
           <div className="mx-auto w-full max-w-[768px] px-4 pt-6 pb-14 sm:px-8 lg:pt-10">
             {error && <SetupNotice error={error.message} />}
-            {!data && !error && <Skeleton width="100%" height={320} />}
+            {!data && !error && <Skeleton className="h-80 w-full" />}
             {/* Sections stay mounted, so moving between them keeps unsaved text. */}
             {data &&
               SECTIONS.map(({ id, label, Panel }) => (
@@ -123,7 +118,7 @@ function RestaurantPanel({ data, save }: PanelProps) {
       </div>
       <div className="mb-6 max-w-sm">
         {/* Saves on pick: every agent's "8 AM" is 8 AM here. */}
-        <Selector label="Time zone" width="100%" value={tzOr(data.timezone)} onChange={(timezone) => void save({ timezone })} options={TIMEZONES.map((t) => ({ value: t.value, label: t.label }))} />
+        <PickOne label="Time zone" value={tzOr(data.timezone)} onChange={(timezone) => void save({ timezone })} options={TIMEZONES.map((t) => ({ value: t.value, label: t.label }))} />
         <p className="mt-1.5 text-body-sm text-(--color-text-secondary)">Agents that run at set times use this, so “8 AM” is 8 AM at your restaurant.</p>
       </div>
       <Notes keys={["about", "menu", "suppliers", "stockItems", "usage", "bigOrders"]} data={data} save={save} />
@@ -148,9 +143,9 @@ function OutletsPanel({ data, save }: PanelProps) {
             save={(next) => save({ outlets: data.outlets.map((x) => (x.name === o.name ? next : x)) })}
             fields={(d, set) => (
               <div className="grid gap-4 sm:grid-cols-3">
-                <TextInput label="Weekdays" width="100%" hasAutoFocus value={d.weekdays} onChange={(v) => set({ ...d, weekdays: v.slice(0, FIELD_MAX) })} />
-                <TextInput label="Weekends" width="100%" value={d.weekends} onChange={(v) => set({ ...d, weekends: v.slice(0, FIELD_MAX) })} />
-                <Selector label="Manager" width="100%" value={d.managerId} onChange={(managerId) => set({ ...d, managerId })} options={data.managers.map((m) => ({ value: m.id, label: m.name }))} />
+                <TextInput label="Weekdays" autoFocus value={d.weekdays} onChange={(v) => set({ ...d, weekdays: v.slice(0, FIELD_MAX) })} />
+                <TextInput label="Weekends" value={d.weekends} onChange={(v) => set({ ...d, weekends: v.slice(0, FIELD_MAX) })} />
+                <PickOne label="Manager" value={d.managerId} onChange={(managerId) => set({ ...d, managerId })} options={data.managers.map((m) => ({ value: m.id, label: m.name }))} />
               </div>
             )}
           >
@@ -163,7 +158,7 @@ function OutletsPanel({ data, save }: PanelProps) {
               </div>
               {manager && (
                 <div className="flex w-36 items-center gap-2 text-body-md text-(--color-text-primary)">
-                  <Avatar size="sm" name={manager.name} alt="" tooltip={false} />
+                  <Initials size="sm" name={manager.name} />
                   <span className="truncate">{manager.name}</span>
                 </div>
               )}
@@ -194,13 +189,13 @@ function TeamPanel({ data, save }: PanelProps) {
               save={(next) => save({ managers: data.managers.map((x) => (x.id === m.id ? next : x)) })}
               fields={(d, set) => (
                 <div className="grid gap-4 sm:grid-cols-2">
-                  <TextInput label="Name" width="100%" hasAutoFocus value={d.name} onChange={(v) => set({ ...d, name: v.slice(0, FIELD_MAX) })} />
-                  <TextInput label="Works" width="100%" value={d.works} onChange={(v) => set({ ...d, works: v.slice(0, FIELD_MAX) })} />
+                  <TextInput label="Name" autoFocus value={d.name} onChange={(v) => set({ ...d, name: v.slice(0, FIELD_MAX) })} />
+                  <TextInput label="Works" value={d.works} onChange={(v) => set({ ...d, works: v.slice(0, FIELD_MAX) })} />
                 </div>
               )}
             >
               <div className="flex items-start gap-3">
-                <Avatar size="md" name={m.name} alt="" tooltip={false} />
+                <Initials name={m.name} />
                 <div className="min-w-0">
                   <p className="text-body-md font-medium text-(--color-text-primary)">
                     {m.name} {m.works && <span className="ml-1 font-normal text-(--color-text-secondary)">{m.works}</span>}
@@ -236,13 +231,13 @@ function Shifts({ data, save }: PanelProps) {
         save={(next) => save({ shifts: next })}
         fields={(d, set) => (
           <div className="space-y-4">
-            <TextInput label="Changeover" width={160} hasAutoFocus value={d.changeover} onChange={(v) => set({ ...d, changeover: v.slice(0, FIELD_MAX) })} />
+            <TextInput label="Changeover" width={160} autoFocus value={d.changeover} onChange={(v) => set({ ...d, changeover: v.slice(0, FIELD_MAX) })} />
             {SHIFT_KEYS.map((k) => (
               <fieldset key={k}>
                 <legend className="mb-2 text-body-md text-(--color-text-primary)">{SHIFTS[k]}</legend>
                 <div className="grid grid-cols-3 gap-4">
                   {ROLE_IDS.map((r) => (
-                    <NumberInput key={r} label={ROLES[r]} width="100%" isIntegerOnly isWheelEnabled={false} min={0} max={20} value={d.needs[k][r]} onChange={(v) => set({ ...d, needs: { ...d.needs, [k]: { ...d.needs[k], [r]: v } } })} />
+                    <NumberInput key={r} label={ROLES[r]} integer min={0} max={20} value={d.needs[k][r]} onChange={(v) => set({ ...d, needs: { ...d.needs, [k]: { ...d.needs[k], [r]: v } } })} />
                   ))}
                 </div>
               </fieldset>
@@ -268,7 +263,7 @@ function Shifts({ data, save }: PanelProps) {
         fields={(d, set) => (
           <div className="grid grid-cols-3 gap-4">
             {ROLE_IDS.map((r, i) => (
-              <NumberInput key={r} label={ROLES[r]} width="100%" hasAutoFocus={i === 0} isWheelEnabled={false} min={1} max={200} step={0.5} value={d[r]} onChange={(v) => set({ ...d, [r]: v })} />
+              <NumberInput key={r} label={ROLES[r]} autoFocus={i === 0} min={1} max={200} step={0.5} value={d[r]} onChange={(v) => set({ ...d, [r]: v })} />
             ))}
           </div>
         )}
@@ -282,7 +277,7 @@ function Shifts({ data, save }: PanelProps) {
         fields={(d, set) => (
           <div className="grid gap-4 sm:grid-cols-2">
             {LIMIT_KEYS.map((k, i) => (
-              <NumberInput key={k} label={LIMITS[k].label} width="100%" hasAutoFocus={i === 0} isWheelEnabled={false} min={LIMITS[k].min} max={LIMITS[k].max} value={d[k]} onChange={(v) => set({ ...d, [k]: v })} />
+              <NumberInput key={k} label={LIMITS[k].label} autoFocus={i === 0} min={LIMITS[k].min} max={LIMITS[k].max} value={d[k]} onChange={(v) => set({ ...d, [k]: v })} />
             ))}
           </div>
         )}
@@ -325,7 +320,7 @@ function Notes({ keys, data, save }: PanelProps & { keys: NoteKey[] }) {
           name={NOTES[k]}
           value={data[k]}
           save={(next) => save({ [k]: next })}
-          fields={(d, set) => <TextArea label={NOTES[k]} width="100%" rows={5} hasAutoFocus htmlMaxLength={NOTE_MAX} value={d} onChange={set} />}
+          fields={(d, set) => <TextArea label={NOTES[k]} rows={5} autoFocus maxLength={NOTE_MAX} value={d} onChange={set} />}
         >
           <Detail label={NOTES[k]}>{data[k].trim() || "Not added yet"}</Detail>
         </EditRow>
@@ -365,7 +360,7 @@ function EditRow<T>({ name, value, save, fields, children }: { name: string; val
     return (
       <li ref={row} className="flex items-start gap-3 py-3.5 pr-3 pl-4">
         <div className="min-w-0 flex-1">{children}</div>
-        <IconButton size="sm" variant="ghost" label={`Edit ${name}`} icon={<Pencil aria-hidden className="size-3.5 text-(--color-text-secondary)" />} onClick={() => setDraft({ value })} />
+        <Button variant="ghost" size="icon-sm" aria-label={`Edit ${name}`} onClick={() => setDraft({ value })}><Pencil aria-hidden className="size-3.5 text-(--color-text-secondary)" /></Button>
       </li>
     );
   return (
@@ -379,8 +374,8 @@ function EditRow<T>({ name, value, save, fields, children }: { name: string; val
           </p>
         )}
         <div className="mt-4 flex justify-end gap-2">
-          <Button size="sm" variant="ghost" label="Cancel" isDisabled={busy} onClick={close} />
-          <Button size="sm" type="submit" variant="primary" label="Save" isLoading={busy} />
+          <Button variant="ghost" size="sm" disabled={busy} onClick={close}>Cancel</Button>
+          <Button size="sm" loading={busy} type="submit">Save</Button>
         </div>
       </form>
     </li>

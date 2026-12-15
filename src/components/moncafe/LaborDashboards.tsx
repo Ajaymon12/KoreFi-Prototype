@@ -7,7 +7,7 @@
 import { Fragment, useState } from "react";
 import Link from "next/link";
 import { Sparkles, Store as StoreIcon } from "lucide-react";
-import { Button } from "@astryxdesign/core/Button";
+import { Button } from "@/components/shadcn/button";
 import { BarRow, CardTray, LineName, RowsHead, SearchBox, SectionRow, TreeGuide, bad, edgeOf, good, grid, gridTable, headRowOf, nameCellOf, reportCard, rowCls, strongRow, useScrolled } from "@/components/finance/reportParts";
 import { NoOutlets, OutletFilters, OutletUniverse, useOutletFilter } from "@/components/mvp2/OutletFilters";
 import { PinButton, ScheduleControl } from "@/components/mvp3/AgentDashboard";
@@ -210,7 +210,7 @@ function LeakageCards({ d, p, outlets, all, onView }: { d: Dashboard; p: Leakage
                 </div>
                 <div className="text-(--color-text-secondary)">{i.text}</div>
               </div>
-              <Button size="sm" variant="ghost" className="shrink-0" label="View" onClick={() => onView(i.outlet)} />
+              <Button variant="ghost" size="sm" className="shrink-0" onClick={() => onView(i.outlet)}>View</Button>
             </li>
           ))}
         </ul>
@@ -310,7 +310,7 @@ function VsSchedule({ p, vs, outlets, all, onView }: { p: Leakage; vs: NonNullab
                 </div>
                 <div className="text-(--color-text-secondary)">{i.text}</div>
               </div>
-              <Button size="sm" variant="ghost" className="shrink-0" label="View" onClick={() => onView(i.outlet)} />
+              <Button variant="ghost" size="sm" className="shrink-0" onClick={() => onView(i.outlet)}>View</Button>
             </li>
           ))}
         </ul>
@@ -565,7 +565,7 @@ function ForecastVsSchedule({ p, outlets, all, onView }: { p: LaborForecast; out
                 </div>
                 <div className="text-(--color-text-secondary)">{i.text}</div>
               </div>
-              <Button size="sm" variant="ghost" className="shrink-0" label="View" onClick={() => onView(i.outlet)} />
+              <Button variant="ghost" size="sm" className="shrink-0" onClick={() => onView(i.outlet)}>View</Button>
             </li>
           ))}
         </ul>
@@ -615,7 +615,7 @@ function ForecastCards({ d, p, outlets, all, onView }: { d: Dashboard; p: LaborF
                   {c.delta > 0 ? "1 more" : "1 fewer"} barista: {c.needed} people instead of {c.planned}, for about {usd(c.sales)}
                 </div>
               </div>
-              <Button size="sm" variant="ghost" className="shrink-0" label="View" onClick={() => onView(c.outlet)} />
+              <Button variant="ghost" size="sm" className="shrink-0" onClick={() => onView(c.outlet)}>View</Button>
             </li>
           ))}
         </ul>
@@ -832,7 +832,7 @@ export function PayrollCheckDashboard({ d, actions }: Props) {
       <div onScroll={onScroll} className="min-h-0 flex-1 overflow-auto contain-paint">
         <div className="sticky left-0 z-[4] flex flex-wrap items-center gap-2 px-4 pt-3">
           <SearchBox value={query} onChange={setQuery} label="Search people and outlets" />
-          <Button size="sm" variant="ghost" label={onlyIssues ? "Show everyone" : "Only problems"} onClick={() => setOnlyIssues((o) => !o)} />
+          <Button variant="ghost" size="sm" onClick={() => setOnlyIssues((o) => !o)}>{onlyIssues ? "Show everyone" : "Only problems"}</Button>
           <span className="text-body-sm text-(--color-text-secondary)">Pay week of {p.weekLabel}</span>
         </div>
         <div className="sticky left-0 px-4 py-3">

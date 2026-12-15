@@ -6,9 +6,9 @@
 import { Fragment, useCallback, useEffect, useState } from "react";
 import Link from "next/link";
 import { CalendarDays, Check, Circle, Loader2, Sparkles, Store as StoreIcon } from "lucide-react";
-import { Button } from "@astryxdesign/core/Button";
-import { Selector } from "@astryxdesign/core/Selector";
-import { Skeleton } from "@astryxdesign/core/Skeleton";
+import { Button } from "@/components/shadcn/button";
+import { Skeleton } from "@/components/shadcn/skeleton";
+import { PickOne } from "@/components/mvp3/controls";
 import { BarRow, CardTray, LineName, RowsHead, SearchBox, SectionRow, TreeGuide, bad, edgeOf, good, grid, gridTable, headRowOf, nameCellOf, reportCard, rowCls, strongRow, useScrolled } from "@/components/finance/reportParts";
 import { NoOutlets, OutletFilters, OutletUniverse, useOutletFilter } from "@/components/mvp2/OutletFilters";
 import { PinButton, ScheduleControl } from "@/components/mvp3/AgentDashboard";
@@ -66,7 +66,7 @@ const card = cn(reportCard.card, "@2xl/cards:flex-1 @2xl/cards:basis-0 @max-4xl/
 /** Up to three, about the outlets in view. Beside the chat, two. */
 function Insights({ w, outlets, onCover, onView }: { w: WeekView; outlets: Outlet[]; onCover: (s: Shift) => void; onView: (outlet: string) => void }) {
   const { data, error } = useMc(() => mc.scheduleInsights(w.weekStart));
-  if (!data && !error) return <Skeleton width="100%" height={120} />;
+  if (!data && !error) return <Skeleton className="h-30 w-full" />;
   const show = (data ?? []).filter((x) => outlets.some((o) => o.name === x.outlet)).slice(0, 3);
   if (!show.length) return <p className={sub}>{error ? "Insights couldn't be loaded." : "Nothing else stands out this week."}</p>;
   return (
@@ -79,7 +79,7 @@ function Insights({ w, outlets, onCover, onView }: { w: WeekView; outlets: Outle
               <div className="font-medium text-(--color-text-primary)">{x.title}</div>
               <div className="text-(--color-text-secondary)">{x.text}</div>
             </div>
-            {s ? s.asked ? <span className="shrink-0 text-(--color-text-secondary)">Asked {s.asked.split(" ")[0]}</span> : <Button size="sm" className="shrink-0" label="Find cover" onClick={() => onCover(s)} /> : <Button size="sm" variant="ghost" className="shrink-0" label="View" onClick={() => onView(x.outlet)} />}
+            {s ? s.asked ? <span className="shrink-0 text-(--color-text-secondary)">Asked {s.asked.split(" ")[0]}</span> : <Button variant="secondary" size="sm" className="shrink-0" onClick={() => onCover(s)}>Find cover</Button> : <Button variant="ghost" size="sm" className="shrink-0" onClick={() => onView(x.outlet)}>View</Button>}
           </li>
         );
       })}
@@ -226,7 +226,7 @@ function Today({ w, outlets, onCover }: { w: WeekView; outlets: Outlet[]; onCove
                     </div>
                   </div>
                   <span className={cn("shrink-0", st.tone)}>{st.text}</span>
-                  {st.cover && <Button size="sm" className="shrink-0" label="Find cover" onClick={() => onCover(st.cover!)} />}
+                  {st.cover && <Button variant="secondary" size="sm" className="shrink-0" onClick={() => onCover(st.cover!)}>Find cover</Button>}
                 </li>
               );
             })}
@@ -565,7 +565,7 @@ function Schedule({ d, actions, view }: Props) {
       />
       {!w && (
         <div className="p-4">
-          {loading && <Skeleton width="100%" height={320} />}
+          {loading && <Skeleton className="h-80 w-full" />}
           {!loading && (error ? <Note title="The schedule couldn't be loaded" text={error.message} /> : <Note title="No schedule yet" text="The Schedule generation agent runs every Thursday at 8 AM. Open the agent and press Run now to build one." />)}
         </div>
       )}
@@ -576,8 +576,8 @@ function Schedule({ d, actions, view }: Props) {
             <SearchBox value={query} onChange={setQuery} label="Search outlets and people" />
             <span aria-hidden className="mx-0.5 hidden h-6 w-px bg-(--color-border-default) md:block" />
             <OutletFilters scope={{ ...scope, stats }} pills={["city", "outlet"]} panel={false} />
-            <Selector width={150} startIcon={CalendarDays} label="Week" isLabelHidden value={w.weekStart} onChange={setWeek} options={data.weeks.map((x) => ({ value: x.start, label: x.label }))} />
-            {data.toInvite.length > 0 && <Button className="ml-auto" label="Invite staff" onClick={() => setInviting(true)} />}
+            <PickOne width={150} icon={CalendarDays} label="Week" hideLabel value={w.weekStart} onChange={setWeek} options={data.weeks.map((x) => ({ value: x.start, label: x.label }))} />
+            {data.toInvite.length > 0 && <Button variant="secondary" className="ml-auto" onClick={() => setInviting(true)}>Invite staff</Button>}
           </div>
           {outlets.length === 0 ? (
             <div className="sticky left-0 pb-4">

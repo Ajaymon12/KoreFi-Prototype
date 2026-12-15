@@ -41,15 +41,12 @@ import {
 } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { Toast } from "@/components/ui/Toast";
-import { Badge } from "@astryxdesign/core/Badge";
-import { Button } from "@astryxdesign/core/Button";
-import { IconButton } from "@astryxdesign/core/IconButton";
-import { Switch } from "@astryxdesign/core/Switch";
-import { TabList, Tab } from "@astryxdesign/core/TabList";
-import { Selector } from "@astryxdesign/core/Selector";
-import { CheckboxInput } from "@astryxdesign/core/CheckboxInput";
-import { SegmentedControl, SegmentedControlItem } from "@astryxdesign/core/SegmentedControl";
-import { TextArea } from "@astryxdesign/core/TextArea";
+import { Badge } from "@/components/shadcn/badge";
+import { Button } from "@/components/shadcn/button";
+import { Switch } from "@/components/shadcn/switch";
+import { Tabs, TabsList, TabsTrigger } from "@/components/shadcn/tabs";
+import { ToggleGroup, ToggleGroupItem } from "@/components/shadcn/toggle-group";
+import { CheckField, PickOne, TextArea, TipButton } from "./controls";
 import { SquareMark } from "@/components/ui/SquareMark";
 import { AppLogo } from "@/components/onboarding/marks";
 import { user } from "@/lib/mockData";
@@ -73,7 +70,7 @@ import { focusRing, iconButton, pill } from "@/components/mvp3/styles";
 //    "What I changed" card with Undo, including changes made on the right.
 //  - Right: who the agent is, its Steps left to right (Trigger → Reads → each stage → You get; a card jumps to
 //    where it's edited), then Setup (schedule, instructions, outputs) or Configure (stages one by one, what it reads).
-// Controls are Astryx (Button, IconButton, Badge, Switch); colours come through app/(mvp3)/mvp3/astryx-bridge.css.
+// Controls are shadcn/ui (components/shadcn), and the fields built from it in ./controls.
 // No Test or Save: changes apply from the next run. Drafts still get Publish.
 // Edits are kept in AgentsProvider, so a schedule set in the main chat shows up here and the other way round.
 // Brand orange only (Foundation tokens). Workflows only read, match and report.
@@ -145,6 +142,10 @@ const cap = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
 
 // ───────── Small parts ─────────
 
+/** A row of two or three choices on a grey track, the picked one raised. */
+const segments = "rounded-medium bg-muted p-0.5";
+const segment = "h-6 gap-1 rounded-small px-2 text-xs text-muted-foreground hover:text-foreground data-[state=on]:bg-background data-[state=on]:text-foreground data-[state=on]:shadow-xs";
+
 /** A button that opens a small panel under it. One panel is open at a time (`at`), and it closes on a choice, Escape or a click outside. */
 function Pop({ id, at, set, label, trigger, triggerClass, align = "left", children }: { id: string; at: string | null; set: (id: string | null) => void; label: string; trigger: React.ReactNode; triggerClass?: string; align?: "left" | "center" | "right"; children: React.ReactNode }) {
   const ref = useRef<HTMLSpanElement>(null);
@@ -190,13 +191,13 @@ function ContextField({ value, onSave }: { value: string; onSave: (t: string) =>
   const [draft, setDraft] = useState(value);
   return (
     <div className="mt-3" onBlur={() => draft.trim() !== value && onSave(draft.trim())}>
-      <TextArea label="Context for better insights" isLabelHidden placeholder="Add context for better insights, e.g. I don't have space for another counter in the kitchen." rows={2} value={draft} onChange={(v) => setDraft(v)} />
+      <TextArea label="Context for better insights" hideLabel placeholder="Add context for better insights, e.g. I don't have space for another counter in the kitchen." rows={2} value={draft} onChange={(v) => setDraft(v)} />
     </div>
   );
 }
 
 function Toggle({ on, label, onChange }: { on: boolean; label: string; onChange: () => void }) {
-  return <Switch size="sm" label={label} isLabelHidden value={on} onChange={() => onChange()} />;
+  return <Switch aria-label={label} checked={on} onCheckedChange={() => onChange()} />;
 }
 
 /** One step type as a row in the "+" menu on a connector. */
@@ -217,7 +218,7 @@ function KindRow({ Icon, label, hint, soon, onPick, compact }: { Icon: LucideIco
         <Icon aria-hidden />
       </span>
       <span className={cn("shrink-0 text-body-md", soon ? "text-(--color-text-tertiary)" : "text-(--color-text-primary)")}>{label}</span>
-      {soon ? <Badge variant="neutral" label="Coming soon" /> : <span className="min-w-0 truncate text-body-sm text-(--color-text-secondary)">{hint}</span>}
+      {soon ? <Badge variant="secondary">Coming soon</Badge> : <span className="min-w-0 truncate text-body-sm text-(--color-text-secondary)">{hint}</span>}
     </button>
   );
 }
@@ -620,7 +621,7 @@ function Editor({ base }: { base: Workflow }) {
     commit(setGroups(w.groups.filter((_, j) => j !== gi)), `Removed the “${g.title}” stage and its ${g.steps.length} ${g.steps.length === 1 ? "step" : "steps"}.`, ["steps"]);
   };
 
-  const status: { label: string; tone: "success" | "info" | "neutral" } = w.kind === "draft" ? { label: "Draft", tone: "info" } : w.state === "live" ? { label: "Running", tone: "success" } : { label: w.state === "idle" ? "Not running" : "Learning", tone: "neutral" };
+  const status: { label: string; tone: "success" | "outline" | "secondary" } = w.kind === "draft" ? { label: "Draft", tone: "outline" } : w.state === "live" ? { label: "Running", tone: "success" } : { label: w.state === "idle" ? "Not running" : "Learning", tone: "secondary" };
   const ex = examples(w);
   const fresh = chat.length === 0;
   const unsure = !fresh && chat[chat.length - 1].text.endsWith("for example:");
@@ -734,9 +735,9 @@ function Editor({ base }: { base: Workflow }) {
       "when",
       "When it runs",
       <div className="flex flex-wrap items-end gap-2">
-        <Selector size="sm" label="Repeat" isLabelHidden value={freq === "custom" ? "weekly" : freq} onChange={(v) => setWhen(v)} options={[{ value: "weekly", label: "Every week" }, { value: "daily", label: "Every day" }, { value: "monthly", label: "Every month" }, { value: "manual", label: "Only when I ask" }]} />
-        {freq === "weekly" && <Selector size="sm" label="Day" isLabelHidden value={day} onChange={(v) => setWhen("weekly", v)} options={DAYS.map((d) => ({ value: d, label: `on ${d}` }))} />}
-        {freq !== "manual" && <Selector size="sm" label="Time" isLabelHidden value={time} onChange={(v) => setWhen(freq === "custom" ? "weekly" : freq, day, v)} options={TIMES.map((t) => ({ value: t, label: `at ${t.replace(":00", "")}` }))} />}
+        <PickOne size="sm" label="Repeat" hideLabel value={freq === "custom" ? "weekly" : freq} onChange={(v) => setWhen(v)} options={[{ value: "weekly", label: "Every week" }, { value: "daily", label: "Every day" }, { value: "monthly", label: "Every month" }, { value: "manual", label: "Only when I ask" }]} />
+        {freq === "weekly" && <PickOne size="sm" label="Day" hideLabel value={day} onChange={(v) => setWhen("weekly", v)} options={DAYS.map((d) => ({ value: d, label: `on ${d}` }))} />}
+        {freq !== "manual" && <PickOne size="sm" label="Time" hideLabel value={time} onChange={(v) => setWhen(freq === "custom" ? "weekly" : freq, day, v)} options={TIMES.map((t) => ({ value: t, label: `at ${t.replace(":00", "")}` }))} />}
       </div>,
     ),
     hasRate &&
@@ -746,7 +747,7 @@ function Editor({ base }: { base: Workflow }) {
         "Instructions",
         <div className="flex flex-wrap items-center gap-2 text-body-md text-(--color-text-primary)">
           <span>Show</span>
-          <Selector size="sm" label="Which outlets to show" isLabelHidden value={String(tw.minErrorRate)} onChange={(v) => tweak({ minErrorRate: Number(v) }, Number(v) ? `It now only shows outlets with an error rate above ${v}%.` : "It now shows every outlet.")} options={RATES.map((r) => ({ value: String(r), label: r ? `Outlets with error rate above ${r}%` : "All outlets" }))} />
+          <PickOne size="sm" label="Which outlets to show" hideLabel value={String(tw.minErrorRate)} onChange={(v) => tweak({ minErrorRate: Number(v) }, Number(v) ? `It now only shows outlets with an error rate above ${v}%.` : "It now shows every outlet.")} options={RATES.map((r) => ({ value: String(r), label: r ? `Outlets with error rate above ${r}%` : "All outlets" }))} />
         </div>,
       ),
     setting(
@@ -755,8 +756,8 @@ function Editor({ base }: { base: Workflow }) {
       "What it shows",
       <>
         <div className="flex flex-wrap gap-x-6 gap-y-2">
-          <CheckboxInput size="sm" label="Insights" value={tw.insights} onChange={(on) => tweak({ insights: on }, on ? "Each run now includes insights." : "Insights are off.")} />
-          <CheckboxInput size="sm" label="Suggested actions" value={tw.actions} onChange={(on) => tweak({ actions: on }, on ? "Each run now includes suggested actions." : "Suggested actions are off.")} />
+          <CheckField label="Insights" checked={tw.insights} onChange={(on) => tweak({ insights: on }, on ? "Each run now includes insights." : "Insights are off.")} />
+          <CheckField label="Suggested actions" checked={tw.actions} onChange={(on) => tweak({ actions: on }, on ? "Each run now includes suggested actions." : "Suggested actions are off.")} />
         </div>
         <ContextField key={tw.context} value={tw.context} onSave={(t) => tweak({ context: t }, t ? "Got it. I'll keep that in mind for insights and actions." : "Cleared the context.")} />
       </>,
@@ -769,15 +770,21 @@ function Editor({ base }: { base: Workflow }) {
         <div className="flex flex-wrap items-center gap-3">
           <Toggle on={w.deliver.email} label="Email me each run" onChange={setEmail} />
           <span className="text-body-md text-(--color-text-primary)">Email it as</span>
-          <SegmentedControl size="sm" label="Attachment" value={tw.attach} isDisabled={!w.deliver.email} onChange={(v) => tweak({ attach: v as Tweaks["attach"] }, `The email now comes with ${v === "pdf" ? "a PDF" : "an Excel file"}.`)}>
-            <SegmentedControlItem value="pdf" label="PDF" icon={<FileText className="size-3.5" aria-hidden />} />
-            <SegmentedControlItem value="excel" label="Excel" icon={<FileSpreadsheet className="size-3.5" aria-hidden />} />
-          </SegmentedControl>
+          <ToggleGroup type="single" size="sm" spacing={1} aria-label="Attachment" value={tw.attach} disabled={!w.deliver.email} onValueChange={(v) => v && tweak({ attach: v as Tweaks["attach"] }, `The email now comes with ${v === "pdf" ? "a PDF" : "an Excel file"}.`)} className={segments}>
+            <ToggleGroupItem value="pdf" className={segment}>
+              <FileText className="size-3.5" aria-hidden />
+              PDF
+            </ToggleGroupItem>
+            <ToggleGroupItem value="excel" className={segment}>
+              <FileSpreadsheet className="size-3.5" aria-hidden />
+              Excel
+            </ToggleGroupItem>
+          </ToggleGroup>
           <span className="flex items-center gap-0.5 border-l border-(--color-border-default) pl-3">
             <span className="mr-1 text-body-sm text-(--color-text-secondary)">Preview</span>
-            {kind && preview && <IconButton variant="ghost" size="sm" label="Preview the email" tooltip="Email" icon={<Mail className="size-4" />} onClick={() => setMail(true)} />}
-            <IconButton variant="ghost" size="sm" label="Preview the PDF" tooltip="PDF" icon={<FileText className="size-4" />} onClick={() => setFile("pdf")} />
-            <IconButton variant="ghost" size="sm" label="Preview the Excel file" tooltip="Excel" icon={<FileSpreadsheet className="size-4" />} onClick={() => setFile("excel")} />
+            {kind && preview && <TipButton variant="ghost" size="icon-sm" aria-label="Preview the email" tip="Email" onClick={() => setMail(true)}><Mail className="size-4" /></TipButton>}
+            <TipButton variant="ghost" size="icon-sm" aria-label="Preview the PDF" tip="PDF" onClick={() => setFile("pdf")}><FileText className="size-4" /></TipButton>
+            <TipButton variant="ghost" size="icon-sm" aria-label="Preview the Excel file" tip="Excel" onClick={() => setFile("excel")}><FileSpreadsheet className="size-4" /></TipButton>
           </span>
         </div>
         <div className="flex flex-wrap items-center gap-3 border-t border-(--color-border-default) pt-3">
@@ -828,7 +835,12 @@ function Editor({ base }: { base: Workflow }) {
       <div className="ml-auto flex items-center gap-2">{right}</div>
     </div>
   );
-  const suggestButton = (area: "instructions" | "knowledge") => <Button size="sm" variant="secondary" label="Suggest improvements" icon={<Quote className="size-4" />} onClick={() => suggest(area)} />;
+  const suggestButton = (area: "instructions" | "knowledge") => (
+    <Button variant="secondary" size="sm" onClick={() => suggest(area)}>
+      <Quote className="size-4" />
+      Suggest improvements
+    </Button>
+  );
 
   /** Edit mode: each stage's name and steps, edited in place. */
   const stageEdit = (gi: number) => {
@@ -844,7 +856,7 @@ function Editor({ base }: { base: Workflow }) {
             onKeyDown={(e) => e.key === "Enter" && e.currentTarget.blur()}
             className="-ml-1.5 min-w-0 flex-1 rounded-small px-1.5 py-0.5 text-body-md font-medium text-(--color-text-primary) outline-none hover:bg-(--color-neutral-lightest) focus:bg-(--color-neutral-lightest)"
           />
-          <IconButton variant="ghost" size="sm" label={`Delete the ${g.title} stage`} tooltip="Delete stage" icon={<Trash2 className="size-4" />} onClick={() => removeStage(gi)} />
+          <TipButton variant="ghost" size="icon-sm" aria-label={`Delete the ${g.title} stage`} tip="Delete stage" onClick={() => removeStage(gi)}><Trash2 className="size-4" /></TipButton>
         </div>
         <ul className="mt-1 space-y-0.5">
           {g.steps.map((text, i) => {
@@ -892,10 +904,14 @@ function Editor({ base }: { base: Workflow }) {
         "What the agent does on each run, stage by stage. Write it the way you'd brief a person.",
         <>
           {suggestButton("instructions")}
-          <SegmentedControl size="sm" label="Instructions mode" value={mode} onChange={(v) => setMode(v as "view" | "edit")}>
-            <SegmentedControlItem value="view" label="View" isLabelHidden icon={<Eye className="size-4" aria-hidden />} />
-            <SegmentedControlItem value="edit" label="Edit" isLabelHidden icon={<Pencil className="size-4" aria-hidden />} />
-          </SegmentedControl>
+          <ToggleGroup type="single" size="sm" spacing={1} aria-label="Instructions mode" value={mode} onValueChange={(v) => v && setMode(v as "view" | "edit")} className={segments}>
+            <ToggleGroupItem value="view" aria-label="View" className={segment}>
+              <Eye className="size-4" aria-hidden />
+            </ToggleGroupItem>
+            <ToggleGroupItem value="edit" aria-label="Edit" className={segment}>
+              <Pencil className="size-4" aria-hidden />
+            </ToggleGroupItem>
+          </ToggleGroup>
         </>,
       )}
       {mode === "view" ? (
@@ -986,10 +1002,16 @@ function Editor({ base }: { base: Workflow }) {
   );
 
   const tabs = (
-    <TabList role="tablist" value={view} onChange={(v) => setView(v as "setup" | "configure")} hasDivider>
-      <Tab value="setup" label="Setup" panelId="agent-setup" />
-      <Tab value="configure" label="Configure" panelId="agent-configure" />
-    </TabList>
+    <Tabs value={view} onValueChange={(v) => setView(v as "setup" | "configure")} className="border-b border-(--color-border-default)">
+      <TabsList variant="line" className="h-9!">
+        <TabsTrigger value="setup" aria-controls="agent-setup" className="after:bg-(--color-primary)">
+          Setup
+        </TabsTrigger>
+        <TabsTrigger value="configure" aria-controls="agent-configure" className="after:bg-(--color-primary)">
+          Configure
+        </TabsTrigger>
+      </TabsList>
+    </Tabs>
   );
 
   // ───────── the page (Figma "Korefi – Agents" › Edit agent, E1): no header across the page. The chat is a plain
@@ -1008,7 +1030,7 @@ function Editor({ base }: { base: Workflow }) {
           {/* Hidden for agents that aren't live yet: no runs to show. */}
           {chatActions && (
             <div className="ml-auto flex shrink-0 items-center gap-0.5">
-              <IconButton variant="ghost" size="sm" label="Runs" tooltip="Runs" icon={<History className="size-4" />} onClick={() => router.push(`/agent?id=${w.id}`)} />
+              <TipButton variant="ghost" size="icon-sm" aria-label="Runs" tip="Runs" onClick={() => router.push(`/agent?id=${w.id}`)}><History className="size-4" /></TipButton>
               <EditMenu id={w.id} />
             </div>
           )}
@@ -1111,7 +1133,7 @@ function Editor({ base }: { base: Workflow }) {
                   <Pencil className="size-3.5 shrink-0 text-(--color-text-tertiary) opacity-0 group-hover/name:opacity-100" aria-hidden />
                 </label>
                 {/* Agents being set up say so; a live agent needs no chip. */}
-                {notLive && <Badge variant={status.tone} label={status.label} />}
+                {notLive && <Badge variant={status.tone}>{status.label}</Badge>}
               </div>
               <div className="flex shrink-0 items-center gap-1.5">
                 {saved && past.length > 0 && (
@@ -1126,10 +1148,18 @@ function Editor({ base }: { base: Workflow }) {
                     </button>
                   </>
                 )}
-                {w.kind === "draft" && <Button size="sm" label="Publish" icon={<Rocket className="size-4" />} onClick={publish} />}
-                <Button size="sm" variant="primary" label="Run" icon={<Play className="size-3.5" />} onClick={run} />
+                {w.kind === "draft" && (
+                  <Button variant="secondary" size="sm" onClick={publish}>
+                    <Rocket className="size-4" />
+                    Publish
+                  </Button>
+                )}
+                <Button size="sm" onClick={run}>
+                  <Play className="size-3.5" />
+                  Run
+                </Button>
                 <span aria-hidden className="mx-1 h-5 w-px bg-(--color-border-default)" />
-                <IconButton variant="ghost" size="sm" label="Close" tooltip="Close" icon={<X className="size-4" />} onClick={close} />
+                <TipButton variant="ghost" size="icon-sm" aria-label="Close" tip="Close" onClick={close}><X className="size-4" /></TipButton>
               </div>
             </div>
             <textarea
@@ -1166,7 +1196,7 @@ function Editor({ base }: { base: Workflow }) {
             </section>
 
             {/* The selected tab's underline in the brand orange. */}
-            <div className="[--color-accent:var(--color-primary)]">{tabs}</div>
+            {tabs}
 
             {view === "setup" ? (
               <div id="agent-setup" role="tabpanel" className="-mt-1 flex flex-col gap-6">

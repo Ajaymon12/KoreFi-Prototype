@@ -1,5 +1,5 @@
 "use client";
-import { TabList, Tab } from "@astryxdesign/core/TabList";
+import { Tabs, TabsList, TabsTrigger } from "@/components/shadcn/tabs";
 import { ChevronRight } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { Segmented } from "@/components/finance/parts";
@@ -23,13 +23,15 @@ export function PageTabs<T extends string>({ id, tabs, value, onChange, trailing
   return (
     <div className="flex flex-wrap items-center gap-x-4 gap-y-2 border-b border-(--color-border-default)">
       {/* The selected tab's underline in the brand orange (Figma). */}
-      <div className="min-w-0 flex-1 [--color-accent:var(--color-primary)]">
-        <TabList role="tablist" value={value} onChange={(v) => onChange(v as T)}>
+      <Tabs value={value} onValueChange={(v) => onChange(v as T)} className="min-w-0 flex-1">
+        <TabsList variant="line">
           {tabs.map((t) => (
-            <Tab key={t.value} value={t.value} label={t.label} panelId={`${id}-${t.value}`} />
+            <TabsTrigger key={t.value} value={t.value} aria-controls={`${id}-${t.value}`} className="after:bg-(--color-primary)">
+              {t.label}
+            </TabsTrigger>
           ))}
-        </TabList>
-      </div>
+        </TabsList>
+      </Tabs>
       {trailing && <div className="flex flex-wrap items-center gap-2 pb-1">{trailing}</div>}
     </div>
   );

@@ -38,7 +38,7 @@ export function FileAskZone({ ask, busy, onType }: { ask: NonNullable<AgentReply
         setDragging(false);
         take(e.dataTransfer.files);
       }}
-      className={cn("flex flex-col items-center gap-3 rounded-[20px] border border-dashed px-4 py-5 text-center transition-colors", dragging ? "border-(--color-text-primary) bg-(--color-neutral-lightest)" : "border-(--color-border-emphasized) bg-(--color-background-secondary)")}
+      className={cn("flex flex-col items-center gap-3 rounded-[20px] border border-dashed px-4 py-5 text-center transition-colors", dragging ? "border-(--color-text-primary) bg-(--color-neutral-lightest)" : "border-(--color-border-darker) bg-(--color-background-secondary)")}
     >
       <input
         ref={fileRef}

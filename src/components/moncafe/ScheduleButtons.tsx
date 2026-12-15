@@ -1,6 +1,6 @@
 "use client";
 import { useState } from "react";
-import { Button } from "@astryxdesign/core/Button";
+import { Button } from "@/components/shadcn/button";
 import { mc } from "@/lib/moncafe/client";
 import type { AgentReply } from "@/lib/mvp3/agents";
 
@@ -15,11 +15,11 @@ export function ScheduleButtons({ buttons }: { buttons: NonNullable<AgentReply["
       <div className="flex flex-wrap gap-2">
         {buttons.map((b) => (
           <Button
-            key={b.label}
+            variant="secondary"
             size="sm"
-            label={b.label}
-            isLoading={busy === b.label}
-            isDisabled={!!busy && busy !== b.label}
+            disabled={!!busy && busy !== b.label}
+            loading={busy === b.label}
+            key={b.label}
             onClick={() => {
               setBusy(b.label);
               setError(null);
@@ -27,7 +27,9 @@ export function ScheduleButtons({ buttons }: { buttons: NonNullable<AgentReply["
                 .then(setResult, (e: Error) => setError(e.message))
                 .finally(() => setBusy(null));
             }}
-          />
+          >
+            {b.label}
+          </Button>
         ))}
       </div>
       {error && <p role="alert" className="text-body-sm text-(--color-text-danger)">{error}</p>}

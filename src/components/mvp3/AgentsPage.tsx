@@ -14,7 +14,7 @@ import { useAccount } from "./AccountSwitcher";
 import { AgentAvatar } from "./AgentAvatar";
 import { focusRing, iconButton } from "@/components/mvp3/styles";
 import { Button } from "@/components/ui/Button";
-import { DropdownMenu } from "@astryxdesign/core/DropdownMenu";
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/shadcn/dropdown-menu";
 import { MONCAFE_SKILL_FLOWS } from "@/components/moncafe/AgentFlow";
 import { mc, useMc } from "@/lib/moncafe/client";
 import { TEMPLATES, fromSteps, toSteps, triggerLabel, type FlowView } from "@/lib/moncafe/pieces";
@@ -83,32 +83,41 @@ const BADGE: Record<Kind,{ label: string; cls: string }> = {
 // ───────── Card ─────────
 
 function CardMenu({ c, onRun, onDuplicate }: { c: Card; onRun?: () => void; onDuplicate?: () => void }) {
-  // Astryx DropdownMenu (see docs/mvp3-astryx-components.md). It owns open state, outside-click, Escape, focus and
+  // shadcn DropdownMenu. It owns open state, outside-click, Escape, focus and
   // arrow-key navigation, so the hand-built menu, useDismiss and the manual `open` state are gone.
   return (
     <div className="relative z-10">
-      <DropdownMenu
-        placement="below"
-        alignment="end"
-        hasChevron={false}
-        menuWidth={176}
-        renderTrigger={(props) => (
-          <button
-            {...props}
-            type="button"
-            aria-label={`More for ${c.title}`}
-            className={cn(iconButton, "size-8 opacity-0 group-hover:opacity-100 group-focus-within:opacity-100 aria-expanded:opacity-100 max-sm:opacity-100")}
-          >
-            <MoreHorizontal className="size-4" />
-          </button>
-        )}
-        items={[
-          { label: "Open", href: `/agent?id=${c.id}`, icon: SquareArrowOutUpRight },
-          { label: "Edit", href: `/agent?id=${c.id}&edit=1&from=agents`, icon: Pencil },
-          ...(onRun ? [{ label: "Run now", onClick: onRun, icon: Play }] : []),
-          ...(onDuplicate ? [{ label: "Duplicate", onClick: onDuplicate, icon: Copy }] : []),
-        ]}
-      />
+      <DropdownMenu>
+        <DropdownMenuTrigger aria-label={`More for ${c.title}`} className={cn(iconButton, "size-8 opacity-0 group-hover:opacity-100 group-focus-within:opacity-100 aria-expanded:opacity-100 max-sm:opacity-100")}>
+          <MoreHorizontal className="size-4" />
+        </DropdownMenuTrigger>
+        <DropdownMenuContent align="end" className="w-44">
+          <DropdownMenuItem asChild>
+            <Link href={`/agent?id=${c.id}`}>
+              <SquareArrowOutUpRight aria-hidden />
+              Open
+            </Link>
+          </DropdownMenuItem>
+          <DropdownMenuItem asChild>
+            <Link href={`/agent?id=${c.id}&edit=1&from=agents`}>
+              <Pencil aria-hidden />
+              Edit
+            </Link>
+          </DropdownMenuItem>
+          {onRun && (
+            <DropdownMenuItem onSelect={onRun}>
+              <Play aria-hidden />
+              Run now
+            </DropdownMenuItem>
+          )}
+          {onDuplicate && (
+            <DropdownMenuItem onSelect={onDuplicate}>
+              <Copy aria-hidden />
+              Duplicate
+            </DropdownMenuItem>
+          )}
+        </DropdownMenuContent>
+      </DropdownMenu>
     </div>
   );
 }

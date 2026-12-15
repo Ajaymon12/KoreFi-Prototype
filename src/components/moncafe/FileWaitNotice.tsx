@@ -3,7 +3,7 @@
 // says so, and opens the KoreFi chat that takes the file (components/mvp3 FileAskZone).
 import { useRouter } from "next/navigation";
 import { Paperclip } from "lucide-react";
-import { Button } from "@astryxdesign/core/Button";
+import { Button } from "@/components/shadcn/button";
 import { useAgents } from "@/components/mvp3/AgentsProvider";
 import type { RunView } from "@/lib/moncafe/pieces";
 import type { AgentFileKind as FileKind } from "@/lib/moncafe/client";
@@ -41,12 +41,7 @@ export function FileWaitNotice({ run, kind, agentId, className }: { run: RunView
     <div className={className ?? "flex max-w-[640px] items-center gap-2.5 rounded-large border border-(--color-border-default) bg-(--color-background-secondary) py-1.5 pr-1.5 pl-4 text-body-md text-(--color-text-primary) shadow-[0_4px_16px_rgb(0_0_0/0.08)]"}>
       <Paperclip className="size-4 shrink-0 text-(--color-warning-darkest)" aria-hidden />
       <span className="min-w-0 flex-1">The run is waiting for {WHAT[kind]}. Send it in the KoreFi chat or on Telegram.</span>
-      <Button
-        size="sm"
-        variant="primary"
-        label="Send the file in chat"
-        onClick={() => toChat(run)}
-      />
+      <Button size="sm" onClick={() => toChat(run)}>Send the file in chat</Button>
     </div>
   );
 }

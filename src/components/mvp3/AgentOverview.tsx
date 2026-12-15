@@ -2,13 +2,13 @@
 import { useMemo, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { ArrowLeft, CalendarClock, Copy, LayoutDashboard, Mail, Pencil, Play, Plug, Zap } from "lucide-react";
+import { ArrowLeft, CalendarClock, ChevronLeft, ChevronRight, Copy, LayoutDashboard, Mail, Pencil, Play, Plug, Zap } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { user } from "@/lib/mockData";
-import { Badge } from "@astryxdesign/core/Badge";
-import { Button } from "@astryxdesign/core/Button";
-import { TabList, Tab } from "@astryxdesign/core/TabList";
-import { Table, useTablePagination, proportional, type TableColumn } from "@astryxdesign/core/Table";
+import { Badge } from "@/components/shadcn/badge";
+import { Button } from "@/components/shadcn/button";
+import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/shadcn/table";
+import { Tabs, TabsList, TabsTrigger } from "@/components/shadcn/tabs";
 import { FOLDERS, type AgentReply } from "@/lib/mvp3/agents";
 import { isSchedule, type Workflow } from "@/lib/mvp3/workflows";
 import { runHistory, usd, type Run } from "@/lib/mvp3/runs";
@@ -27,7 +27,7 @@ import { activityLog } from "@/lib/mvp3/activity";
 //  - two tabs: Runs (newest first; a run's headline opens that run's chat) and
 //    Activity: what KoreFi and the agent did each week (reports uploaded, disputes filed, dashboard updated).
 // Report-only: the numbers say what happened; KoreFi does every fix.
-// Built with Astryx (Button, Badge, TabList, Table + pagination); colours come through app/(mvp3)/mvp3/astryx-bridge.css.
+// Built with shadcn/ui (components/shadcn): Button, Badge, Tabs, Table.
 
 const fmtDate = (t: number) => new Date(t).toLocaleDateString("en-US", { month: "short", day: "numeric", timeZone: "UTC" });
 const PAGE_SIZE = 10;
@@ -78,71 +78,52 @@ export function AgentOverview({ w }: { w: Workflow }) {
   const [tab, setTab] = useState<"runs" | "activity">("runs");
   const [page, setPage] = useState(1);
   const pageRows = rows.slice((page - 1) * PAGE_SIZE, page * PAGE_SIZE);
-  const pagination = useTablePagination<Row>({ page, onPageChange: setPage, totalItems: rows.length, pageSize: PAGE_SIZE, variant: "count", align: "end", label: "Runs pages" });
-  const columns: TableColumn<Row>[] = [
-    {
-      key: "result",
-      header: "Result",
-      width: proportional(3, { minWidth: 240 }),
-      // Astryx Table has no row click, so the headline is the control: a real button, reachable by keyboard.
-      renderCell: (r) => (
-        <div className="space-y-1 py-0.5">
-          <button type="button" onClick={() => go(r)} className="text-left font-medium text-(--color-text-primary) hover:underline focus-visible:outline-2 focus-visible:outline-(--color-focus-primary)">
-            {r.headline}
-          </button>
-          <div className="flex flex-wrap items-center gap-2 text-body-sm text-(--color-text-secondary)">
-            {r.at ? `${fmtDate(r.at)} · Week of ${r.week}` : `Just now · ${r.week}`}
-            {r.trigger === "manual" && <Badge variant="neutral" label={`Run by ${user.firstName}`} />}
-            {r.status === "running" && <Badge variant="warning" label="Running" />}
-          </div>
-        </div>
-      ),
-    },
-    ...cols.map(
-      (c): TableColumn<Row> => ({
-        key: c,
-        header: c,
-        align: "end",
-        width: proportional(1, { minWidth: 110 }),
-        renderCell: (r) => {
-          const st = r.stats.find((s) => s.label === c);
-          return <span className={cn("font-medium whitespace-nowrap tabular-nums", toneText(st?.tone))}>{st?.value ?? "–"}</span>;
-        },
-      }),
-    ),
-  ];
+  const pages = Math.ceil(rows.length / PAGE_SIZE);
 
   return (
     <div className="min-h-0 flex-1 overflow-y-auto bg-(--color-background-primary)" style={{ ["--hue" as string]: w.hue ?? "var(--color-primary)" }}>
       <div className="mx-auto w-full max-w-[1100px] space-y-8 px-4 py-6 sm:px-6">
         {/* Header */}
         <header className="space-y-4">
-          <Button variant="ghost" size="sm" href="/agents" label="Agents" icon={<ArrowLeft className={icon} aria-hidden />} />
+          <Button asChild variant="ghost" size="sm">
+            <Link href="/agents">
+              <ArrowLeft className={icon} aria-hidden />
+              Agents
+            </Link>
+          </Button>
           <div className="flex flex-wrap items-start gap-x-4 gap-y-3">
             {w.agent && <AgentAvatar agent={w.agent} size={44} />}
             <div className="min-w-0 flex-1 basis-64">
               <div className="flex items-center gap-2">
                 <h1 className="truncate text-subtitle-lg font-medium text-(--color-text-primary)">{w.title}</h1>
-                {sample ? <Badge variant="neutral" label="Learning" /> : <Badge variant="success" label="Running" />}
+                {sample ? <Badge variant="secondary">Learning</Badge> : <Badge variant="success">Running</Badge>}
               </div>
               <p className="mt-1 line-clamp-2 max-w-[640px] text-body-md text-(--color-text-secondary)">{w.overview}</p>
             </div>
             <div className="flex items-center gap-2">
-              <Button size="sm" href={`/agent?id=${w.id}&edit=1&from=agent`} label="Edit" icon={<Pencil className={icon} aria-hidden />} />
+              <Button asChild variant="secondary" size="sm">
+                <Link href={`/agent?id=${w.id}&edit=1&from=agent`}>
+                  <Pencil className={icon} aria-hidden />
+                  Edit
+                </Link>
+              </Button>
               {!account.limited && (
-                <Button size="sm" label="Duplicate" icon={<Copy className={icon} aria-hidden />} onClick={() => router.push(`/agent?id=${duplicateAgent(w)}`)} />
+                <Button variant="secondary" size="sm" onClick={() => router.push(`/agent?id=${duplicateAgent(w)}`)}>
+                  <Copy className={icon} aria-hidden />
+                  Duplicate
+                </Button>
               )}
               {!sample && (
                 <Button
-                  variant="primary"
                   size="sm"
-                  label="Run now"
-                  icon={<Play className={icon} aria-hidden />}
                   onClick={() => {
                     runAgent(w);
                     router.push("/");
                   }}
-                />
+                >
+                  <Play className={icon} aria-hidden />
+                  Run now
+                </Button>
               )}
             </div>
           </div>
@@ -196,16 +177,74 @@ export function AgentOverview({ w }: { w: Workflow }) {
 
         {/* Runs and Activity, as tabs */}
         <section className="space-y-4">
-          <TabList role="tablist" value={tab} onChange={(v) => setTab(v as "runs" | "activity")} hasDivider>
-            <Tab value="runs" label="Runs" panelId="agent-runs" endContent={<span className="tabular-nums text-(--color-text-secondary)">{rows.length}</span>} />
-            <Tab value="activity" label="Activity" panelId="agent-activity" />
-          </TabList>
+          <Tabs value={tab} onValueChange={(v) => setTab(v as "runs" | "activity")} className="border-b border-(--color-border-default)">
+            <TabsList variant="line" className="h-9!">
+              <TabsTrigger value="runs" aria-controls="agent-runs">
+                Runs
+                <span className="tabular-nums text-(--color-text-secondary)">{rows.length}</span>
+              </TabsTrigger>
+              <TabsTrigger value="activity" aria-controls="agent-activity">
+                Activity
+              </TabsTrigger>
+            </TabsList>
+          </Tabs>
           {tab === "runs" ? (
             <div id="agent-runs" role="tabpanel" className="overflow-hidden rounded-large border border-(--color-border-default) bg-(--color-background-secondary)">
               {rows.length === 0 ? (
                 <p className="px-4 py-8 text-center text-body-md text-(--color-text-secondary)">No runs yet. The first one starts once your reports are in.</p>
               ) : (
-                <Table<Row> data={pageRows} columns={columns} idKey="id" hasHover verticalAlign="top" plugins={{ pagination }} />
+                <>
+                  <Table>
+                    <TableHeader>
+                      <TableRow className="hover:bg-transparent">
+                        <TableHead className="min-w-60 text-muted-foreground">Result</TableHead>
+                        {cols.map((c) => (
+                          <TableHead key={c} className="w-1/6 min-w-28 text-right text-muted-foreground">
+                            {c}
+                          </TableHead>
+                        ))}
+                      </TableRow>
+                    </TableHeader>
+                    <TableBody>
+                      {pageRows.map((r) => (
+                        <TableRow key={r.id}>
+                          <TableCell className="space-y-1 py-2.5 align-top whitespace-normal">
+                            {/* The headline opens the run: a real button, reachable by keyboard. */}
+                            <button type="button" onClick={() => go(r)} className="text-left font-medium text-(--color-text-primary) hover:underline focus-visible:outline-2 focus-visible:outline-(--color-focus-primary)">
+                              {r.headline}
+                            </button>
+                            <div className="flex flex-wrap items-center gap-2 text-body-sm text-(--color-text-secondary)">
+                              {r.at ? `${fmtDate(r.at)} · Week of ${r.week}` : `Just now · ${r.week}`}
+                              {r.trigger === "manual" && <Badge variant="secondary">Run by {user.firstName}</Badge>}
+                              {r.status === "running" && <Badge variant="warning">Running</Badge>}
+                            </div>
+                          </TableCell>
+                          {cols.map((c) => {
+                            const st = r.stats.find((s) => s.label === c);
+                            return (
+                              <TableCell key={c} className={cn("py-2.5 text-right align-top font-medium tabular-nums", toneText(st?.tone))}>
+                                {st?.value ?? "–"}
+                              </TableCell>
+                            );
+                          })}
+                        </TableRow>
+                      ))}
+                    </TableBody>
+                  </Table>
+                  {pages > 1 && (
+                    <nav aria-label="Runs pages" className="flex items-center justify-end gap-1 border-t border-(--color-border-default) px-3 py-2 text-body-sm text-(--color-text-secondary)">
+                      <span aria-live="polite" className="mr-2 tabular-nums">
+                        {(page - 1) * PAGE_SIZE + 1}–{Math.min(page * PAGE_SIZE, rows.length)} of {rows.length}
+                      </span>
+                      <Button variant="ghost" size="icon-sm" aria-label="Previous page" disabled={page === 1} onClick={() => setPage(page - 1)}>
+                        <ChevronLeft aria-hidden />
+                      </Button>
+                      <Button variant="ghost" size="icon-sm" aria-label="Next page" disabled={page === pages} onClick={() => setPage(page + 1)}>
+                        <ChevronRight aria-hidden />
+                      </Button>
+                    </nav>
+                  )}
+                </>
               )}
             </div>
           ) : (

@@ -9,7 +9,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { ChevronDown, Info, Loader, Pencil, Trash2, X } from "lucide-react";
-import { Button } from "@astryxdesign/core/Button";
+import { Button } from "@/components/shadcn/button";
 import { Toast } from "@/components/ui/Toast";
 import { mc, useMc } from "@/lib/moncafe/client";
 import { defaultsFor, fromSteps, sameFlow, withTemplateNotes, toSteps, type FlowView, type Op, type Piece, type RunView, type Step } from "@/lib/moncafe/pieces";
@@ -280,7 +280,10 @@ function Builder({ initial, agentId, title, runId }: { initial: FlowView; agentI
                   <span>
                     Showing the {viewing.trigger === "manual" ? "test run" : viewing.trigger === "settings" ? "run after a cost change" : `${viewing.trigger} run`} from {ago(viewing.started_at)}, {viewingVersion(viewing)}which {viewing.status === "failed" ? <span className="text-(--color-text-danger)">didn&apos;t finish</span> : viewing.status === "paused" ? <span className="text-(--color-warning-darkest)">is waiting at “{viewing.steps.find((x) => x.status === "waiting")?.title}”</span> : <span className="text-(--color-text-success)">worked</span>}.
                   </span>
-                  <Button size="sm" variant="ghost" label="Back to editing" icon={<X className="size-4" aria-hidden />} onClick={() => setViewing(null)} />
+                  <Button variant="ghost" size="sm" onClick={() => setViewing(null)}>
+                    <X className="size-4" aria-hidden />
+                    Back to editing
+                  </Button>
                 </Notice>
               ) : unpublished && !flow.state?.published ? (
                 <Notice>

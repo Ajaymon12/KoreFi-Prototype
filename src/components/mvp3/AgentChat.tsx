@@ -141,7 +141,7 @@ export function Composer({ placeholder, onSend, intercept }: { placeholder?: str
         }}
         className={cn(
           "flex flex-col items-center gap-3 rounded-[20px] border border-dashed px-4 py-5 text-center transition-colors",
-          dragging ? "border-(--color-text-primary) bg-(--color-neutral-lightest)" : "border-(--color-border-emphasized) bg-(--color-background-secondary)",
+          dragging ? "border-(--color-text-primary) bg-(--color-neutral-lightest)" : "border-(--color-border-darker) bg-(--color-background-secondary)",
         )}
       >
         <input ref={fileRef} type="file" accept=".csv,.xlsx,.xls,.pdf" multiple hidden onChange={(e) => { take(e.target.files); e.target.value = ""; }} />

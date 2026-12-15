@@ -5,9 +5,9 @@
 // own, asking the owner to approve steps that send to someone first (ApproveDialog, lib/moncafe/access).
 import { useState } from "react";
 import { Loader, Play } from "lucide-react";
-import { Badge } from "@astryxdesign/core/Badge";
-import { Button } from "@astryxdesign/core/Button";
-import { Switch } from "@astryxdesign/core/Switch";
+import { Badge } from "@/components/shadcn/badge";
+import { Switch } from "@/components/shadcn/switch";
+import { TipButton } from "@/components/mvp3/controls";
 import { mc } from "@/lib/moncafe/client";
 import { missing, sameFlow, toSteps, type FlowDefinition, type FlowView, type RunView } from "@/lib/moncafe/pieces";
 import { pendingApproval } from "@/lib/moncafe/access";
@@ -18,7 +18,7 @@ export function AgentStatus({ flow, draft, saving }: { flow: FlowView; draft: Fl
   const unpublished = !sameFlow(flow.state?.published, draft);
   return (
     <span className="flex items-center gap-2">
-      {unpublished ? <Badge variant="warning" label={flow.state?.published ? "Changes not live" : "Not set up yet"} /> : flow.enabled ? <Badge variant="success" label="Running" /> : <Badge variant="neutral" label="Paused" />}
+      {unpublished ? <Badge variant="warning">{flow.state?.published ? "Changes not live" : "Not set up yet"}</Badge> : flow.enabled ? <Badge variant="success">Running</Badge> : <Badge variant="secondary">Paused</Badge>}
       {saving != null && <span className="text-body-sm text-(--color-text-tertiary)">{saving ? "Saving…" : "Saved"}</span>}
     </span>
   );
@@ -88,19 +88,15 @@ export function AgentActions({ flow, draft, setFlow, save, onRan, onRestored, to
   return (
     <>
       <span className="mr-1 flex items-center gap-2 text-body-sm text-(--color-text-secondary)">
-        <Switch size="sm" label="Runs on its own" isLabelHidden value={!!flow.state?.published && flow.enabled} isDisabled={!flow.state?.published} onChange={toggle} />
+        <Switch aria-label="Runs on its own" checked={!!flow.state?.published && flow.enabled} disabled={!flow.state?.published} onCheckedChange={toggle} />
         Runs on its own
       </span>
       <Versions versions={flow.state?.versions ?? []} live={flow.state?.published} draft={draft} onRestore={restore} />
-      <Button
-        size="sm"
-        label={busy === "run" ? "Running…" : "Run now"}
-        isDisabled={busy === "run"}
-        tooltip={unpublished && flow.state?.published ? "Runs your latest edits now, as a test. Publish makes them the version that runs on its own" : "Runs it once now"}
-        icon={busy === "run" ? <Loader className="size-4 animate-spin" aria-hidden /> : <Play className="size-4" aria-hidden />}
-        onClick={run}
-      />
-      <Button size="sm" variant="primary" label={busy === "publish" ? "Publishing…" : "Publish"} isDisabled={!unpublished || busy === "publish" || incomplete > 0} tooltip={!unpublished ? "Everything here is live" : incomplete ? `Finish ${incomplete} step${incomplete > 1 ? "s" : ""} first` : "Make this version the one that runs on its own"} onClick={() => publish()} />
+      <TipButton variant="secondary" size="sm" disabled={busy === "run"} tip={unpublished && flow.state?.published ? "Runs your latest edits now, as a test. Publish makes them the version that runs on its own" : "Runs it once now"} onClick={run}>
+        {busy === "run" ? <Loader className="size-4 animate-spin" aria-hidden /> : <Play className="size-4" aria-hidden />}
+        {busy === "run" ? "Running…" : "Run now"}
+      </TipButton>
+      <TipButton size="sm" disabled={!unpublished || busy === "publish" || incomplete > 0} tip={!unpublished ? "Everything here is live" : incomplete ? `Finish ${incomplete} step${incomplete > 1 ? "s" : ""} first` : "Make this version the one that runs on its own"} onClick={() => publish()}>{busy === "publish" ? "Publishing…" : "Publish"}</TipButton>
       {approving && <ApproveDialog definition={draft} steps={steps} pending={pending} busy={busy === "publish"} onApprove={() => publish(pending.map((s) => s.name))} onClose={() => setApproving(false)} />}
     </>
   );
