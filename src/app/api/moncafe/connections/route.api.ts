@@ -3,17 +3,15 @@ import { db, everyOrg } from "@/lib/moncafe/server/db";
 import { getMe, looksLikeToken } from "@/lib/moncafe/server/telegram";
 import { fetchSheetRows, sheetId, sheetLabel } from "@/lib/moncafe/server/sheets";
 import { handler, view } from "@/lib/moncafe/server/http";
-import { KNOWLEDGE_PIECE } from "@/lib/moncafe/server/knowledge";
-import { INVITES_PIECE, STAFF_PIECE } from "@/lib/moncafe/server/invites";
+import { STAFF_PIECE } from "@/lib/moncafe/server/invites";
 import { DEMO_STAFF } from "@/lib/moncafe/demoStaff";
-import { FILES_PIECE } from "@/lib/moncafe/server/files";
-import { CLAUDE_PIECE, LOG_PIECE, PERSON_PIECE, record } from "@/lib/moncafe/server/people";
+import { NOT_PRIVATE, record } from "@/lib/moncafe/server/people";
 import type { ConnectionRow, FlowRow } from "@/lib/moncafe/server/engine";
 
 export const dynamic = "force-dynamic";
 
 export const GET = handler(async () => {
-  const [rows, flows] = await Promise.all([db.select<ConnectionRow>("mc_connections", { piece: `not.in.(${KNOWLEDGE_PIECE},${INVITES_PIECE},${FILES_PIECE},${PERSON_PIECE},${LOG_PIECE},${CLAUDE_PIECE})`, order: "created_at.desc" }), db.select<FlowRow>("mc_flows", {})]);
+  const [rows, flows] = await Promise.all([db.select<ConnectionRow>("mc_connections", { piece: NOT_PRIVATE, order: "created_at.desc" }), db.select<FlowRow>("mc_flows", {})]);
   // Which agents read each sheet, so Integrations can say what a disconnect breaks.
   const defs = flows.map((f) => ({ name: f.name, json: JSON.stringify(f.definition ?? {}) }));
   return Response.json(rows.map((c) => (c.piece === "google-sheets" ? { ...view(c), usedBy: defs.filter((d) => d.json.includes(`"${c.id}"`)).map((d) => d.name) } : view(c))));

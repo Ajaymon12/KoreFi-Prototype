@@ -10,12 +10,16 @@ import { isAccessRole, type AccessRole, type LogAction, type LogEntry, type Me, 
 import { describeChanges, type FlowDefinition } from "../pieces";
 
 export const PERSON_PIECE = "workspace-person";
+/** A one-time link to set a password (links). */
+export const INVITE_PIECE = "workspace-invite";
 export const LOG_PIECE = "change-log";
 /** A person's Claude, connected to KoreFi (claude/auth). */
 export const CLAUDE_PIECE = "claude-link";
-/** Rows that aren't connections, so the connections routes can't touch them: these three, and what KoreFi keeps
+/** Rows that aren't connections, so the connections routes can't touch them: these, and what KoreFi keeps
  *  (the names in server/knowledge, server/invites and server/files). */
-const PRIVATE = new Set([PERSON_PIECE, LOG_PIECE, CLAUDE_PIECE, "knowledge-base", "schedule-invites", "file-upload"]);
+const PRIVATE = new Set([PERSON_PIECE, INVITE_PIECE, LOG_PIECE, CLAUDE_PIECE, "knowledge-base", "schedule-invites", "file-upload"]);
+/** For a query: everything but those. */
+export const NOT_PRIVATE = `not.in.(${[...PRIVATE].join(",")})`;
 export const isPrivatePiece = (piece: string) => PRIVATE.has(piece);
 
 type PersonMeta = { name: string; role: AccessRole; addedBy?: string; /** Sessions from before this (ms) have ended. */ sessionsFrom?: number };
@@ -66,13 +70,13 @@ export async function personOf(token: string | undefined): Promise<Me | null> {
 /** The person with this email, if they still have access and whatever proves it's them was issued (ms) since their
  *  password was last reset and since they were added. */
 export async function personBy(email: string, issued: number): Promise<Me | null> {
-  if (gateUsers().has(email)) return { email, name: nameFrom(email), role: "admin", gate: true, org: DEMO_ORG };
+  if (gateUsers().has(email)) return { email, name: nameFrom(email), role: "admin", gate: true, org: DEMO_ORG, team: true };
   // Not in what's kept: they may have been added in the last few seconds.
   const r = (await personRow(email)) ?? (await personRow(email, true));
   // A minute's slack: the database and this server don't share a clock.
   if (!r || !isAccessRole(r.meta.role) || issued < (r.meta.sessionsFrom ?? 0) || issued + 60_000 < Date.parse(r.created_at)) return null;
   const org = await orgById(r.org);
-  return org && { email: r.name, name: r.meta.name, role: r.meta.role, gate: true, org };
+  return org && { email: r.name, name: r.meta.name, role: r.meta.role, gate: true, org, team: false };
 }
 
 function cookieOf(req: Request): string | undefined {
@@ -86,7 +90,7 @@ function cookieOf(req: Request): string | undefined {
 
 /** Who is asking. With sign-in off (no DEMO_USERS: a developer's computer) it's an unnamed admin. */
 export async function whoIs(req: Request): Promise<Me | null> {
-  if (!gateEnabled()) return { email: "", name: "Someone on this computer", role: "admin", gate: false, org: DEMO_ORG };
+  if (!gateEnabled()) return { email: "", name: "Someone on this computer", role: "admin", gate: false, org: DEMO_ORG, team: true };
   return personOf(cookieOf(req));
 }
 

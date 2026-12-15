@@ -60,6 +60,12 @@ export const db = {
   remove: async (table: OrgTable, id: string) => rest<void>(`${table}?${mine({ id: `eq.${id}` })}`, { method: "DELETE" }),
 };
 
+/** Adding a restaurant, or switching one off and on (server/orgs). */
+export const orgTable = {
+  insert: async <T>(row: { id: string; name: string }) => (await rest<T[]>("mc_orgs", { method: "POST", body: JSON.stringify(row), ...returning }))[0],
+  setActive: async <T>(id: string, active: boolean) => (await rest<T[]>(`mc_orgs?${q({ id: `eq.${id}` })}`, { method: "PATCH", body: JSON.stringify({ active }), ...returning }))[0],
+};
+
 /**
  * Reads across every org, for finding out which org something belongs to: who is signing in, whose token or web address
  * this is, which orgs the clock runs. Read only. Do the work itself inside withOrg, with `db`.

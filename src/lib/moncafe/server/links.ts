@@ -1,0 +1,158 @@
+// One-time links that let someone set their password: an invite to an org, or a new password for someone already in one.
+// Each is an mc_connections row of the org (piece "workspace-invite"), named by the email, holding only the hash of the
+// link's token. The token sits after the # of the address, so it never reaches a server log. Opening the link changes
+// nothing (mail scanners open links): it's used up when a password is set. Server only.
+import { createHash, randomBytes } from "node:crypto";
+import { gateUsers } from "@/lib/gate";
+import { db, everyOrg } from "./db";
+import { mailConfigured, sendLinkEmail, siteUrl } from "./mail";
+import { currentOrg, withOrg, type Org } from "./org";
+import { orgById } from "./orgs";
+import { hashPassword } from "./passwords";
+import { forgetPeople, INVITE_PIECE, orgPeople, PERSON_PIECE, personRow, record } from "./people";
+import type { AccessRole, InviteView, LinkSent } from "../people";
+
+const DAY = 24 * 60 * 60_000;
+const LASTS = { join: 7 * DAY, reset: 60 * 60_000 };
+export type LinkKind = keyof typeof LASTS;
+export const PASSWORD_MIN = 10;
+
+type Meta = { kind: LinkKind; name: string; role: AccessRole; by?: string; until: number; sentAt: number };
+type Row = { id: string; org: string; name: string; secret: string; meta: Meta; created_at: string };
+
+/** A problem the person can fix: shown to them as it is. */
+export class LinkError extends Error {}
+
+const hash = (t: string) => createHash("sha256").update(t).digest("hex");
+const EMAIL = /^[^\s@|,;]+@[^\s@|,;]+\.[^\s@|,;]+$/;
+export const cleanEmail = (v: unknown) => String(v ?? "").trim().toLowerCase();
+
+/** The email if a new person could have it, checked across every org: an email is how signing in finds the org. */
+export async function freeEmail(v: unknown): Promise<string> {
+  const email = cleanEmail(v);
+  if (!EMAIL.test(email) || email.length > 200) throw new LinkError("That email doesn't look right.");
+  if (gateUsers().has(email) || (await personRow(email, true))) throw new LinkError("That email already has a KoreFi login. Use another one.");
+  return email;
+}
+
+const rowsOf = (kind: LinkKind, more: Record<string, string> = {}) => db.select<Row>("mc_connections", { piece: `eq.${INVITE_PIECE}`, "meta->>kind": `eq.${kind}`, order: "created_at.asc", ...more });
+
+/** The org's invites that haven't been accepted. */
+export const openInvites = async (): Promise<InviteView[]> => (await rowsOf("join")).map((r) => ({ id: r.id, email: r.name, name: r.meta.name, role: r.meta.role, by: r.meta.by, sentAt: new Date(r.meta.sentAt).toISOString(), expired: r.meta.until < Date.now() }));
+
+/**
+ * Makes the link and emails it. The same person's earlier link of that kind stops working. When it can't be emailed the
+ * link still works, and `why` says so: whoever asked sends it on themselves.
+ */
+async function send(req: Request, kind: LinkKind, p: { email: string; name: string; role: AccessRole; by?: string }): Promise<LinkSent> {
+  const site = siteUrl(req);
+  if (!site) throw new LinkError("Set APP_URL to this site's address first, so the link goes to the right place.");
+  for (const old of await rowsOf(kind, { name: `eq.${p.email}` })) await db.remove("mc_connections", old.id);
+  const token = randomBytes(32).toString("base64url");
+  const now = Date.now();
+  const meta: Meta = { kind, name: p.name, role: p.role, by: p.by, until: now + LASTS[kind], sentAt: now };
+  await db.insert("mc_connections", { piece: INVITE_PIECE, name: p.email, secret: hash(token), meta });
+  const url = `${site}/invite#${token}`;
+  const org = currentOrg().name;
+  const mail =
+    kind === "join"
+      ? { subject: `Set up ${org} on KoreFi`, title: `You're invited to ${org} on KoreFi`, text: `${p.by ? `${p.by} has` : "We've"} given you access. Choose a password to get started.`, button: "Accept invite", foot: "This link works once, for 7 days. If you weren't expecting it, you can ignore this email." }
+      : { subject: "Choose a new KoreFi password", title: "Choose a new password", text: `Use this link to set a new password for ${p.email}.`, button: "Set new password", foot: "This link works once, for an hour. If you didn't ask for it, you can ignore this email: your password hasn't changed." };
+  try {
+    await sendLinkEmail({ to: p.email, url, ...mail });
+    return { email: p.email, link: url, emailed: true };
+  } catch (e) {
+    if (mailConfigured()) console.error("[mail]", e instanceof Error ? e.message : e);
+    return { email: p.email, link: url, emailed: false, why: mailConfigured() ? "The email couldn't be sent." : "KoreFi's email isn't set up yet." };
+  }
+}
+
+/** Invites someone to the current org. */
+export async function invite(req: Request, p: { email: unknown; name: unknown; role: AccessRole; by?: string }): Promise<LinkSent> {
+  const name = String(p.name ?? "").trim().slice(0, 80);
+  if (!name) throw new LinkError("Add their name.");
+  return send(req, "join", { email: await freeEmail(p.email), name, role: p.role, by: p.by });
+}
+
+const openInvite = async (id: string) => (await rowsOf("join", { id: `eq.${id}` }))[0] ?? null;
+
+/** The same invite with a new link; the old one stops working. Null: accepted or cancelled since. */
+export async function resend(req: Request, id: string, by?: string): Promise<LinkSent | null> {
+  const r = await openInvite(id);
+  return r && send(req, "join", { email: await freeEmail(r.name), name: r.meta.name, role: r.meta.role, by: by ?? r.meta.by });
+}
+
+export async function cancelInvite(id: string): Promise<string | null> {
+  const r = await openInvite(id);
+  if (r) await db.remove("mc_connections", r.id);
+  return r && r.name;
+}
+
+/** A password link for someone in the current org, asked for by an admin. */
+export const resetFor = (req: Request, person: { name: string; meta: { name: string; role: AccessRole } }) => send(req, "reset", { email: person.name, name: person.meta.name, role: person.meta.role });
+
+const AGAIN_AFTER = 2 * 60_000;
+/** "Forgot password": emails a link if the address has a login. Says nothing either way, so it can't be used to find out. */
+export async function forgot(req: Request, v: unknown): Promise<void> {
+  const email = cleanEmail(v);
+  const person = email && !gateUsers().has(email) ? await personRow(email, true) : null;
+  const org = person && (await orgById(person.org));
+  if (!person || !org || !mailConfigured()) return;
+  await withOrg(org, async () => {
+    const [last] = await rowsOf("reset", { name: `eq.${email}` });
+    if (last && Date.now() - last.meta.sentAt < AGAIN_AFTER) return;
+    await resetFor(req, person);
+  });
+}
+
+// ───────── Using a link ─────────
+
+async function find(token: unknown): Promise<{ row: Row; org: Org } | null> {
+  if (typeof token !== "string" || !/^[\w-]{43}$/.test(token)) return null;
+  const [row] = await everyOrg.select<Row>("mc_connections", { piece: `eq.${INVITE_PIECE}`, secret: `eq.${hash(token)}` });
+  const org = row && row.meta.until > Date.now() ? await orgById(row.org) : null;
+  return org && { row, org };
+}
+
+export async function look(token: unknown): Promise<{ kind: LinkKind; email: string; name: string; org: string } | null> {
+  const f = await find(token);
+  return f && { kind: f.row.meta.kind, email: f.row.name, name: f.row.meta.name, org: f.org.name };
+}
+
+/** Sets the password and uses the link up. Returns the email to sign in; null when the link is no good. */
+export async function redeem(req: Request, token: unknown, p: { password: unknown; name?: unknown }): Promise<string | null> {
+  const f = await find(token);
+  if (!f) return null;
+  // Trimmed like the sign-in does.
+  const password = typeof p.password === "string" ? p.password.trim() : "";
+  if (password.length < PASSWORD_MIN || password.length > 200) throw new LinkError(`Use a password of at least ${PASSWORD_MIN} characters.`);
+  const { row, org } = f;
+  const secret = await hashPassword(password);
+  return withOrg(org, async () => {
+    // Claimed in one go, so two tries at once can't both use it.
+    const claimed = await db.updateWhere<Row>("mc_connections", { id: `eq.${row.id}`, secret: `eq.${row.secret}` }, { secret: "" });
+    if (!claimed.length) return null;
+    try {
+      const email = row.name;
+      if (row.meta.kind === "reset") {
+        const person = (await orgPeople()).find((x) => x.name === email);
+        if (!person) return null;
+        // To the second, as sessions are dated: the sign-in that follows works straight away, older ones end.
+        await db.update("mc_connections", person.id, { secret, meta: { ...person.meta, sessionsFrom: Math.floor(Date.now() / 1000) * 1000 } });
+        await record(req, { action: "people", text: "Set a new password" }, { email, name: person.meta.name });
+      } else {
+        await freeEmail(email);
+        const name = String(p.name ?? "").trim().slice(0, 80) || row.meta.name;
+        await db.insert("mc_connections", { piece: PERSON_PIECE, name: email, secret, meta: { name, role: row.meta.role, addedBy: row.meta.by } });
+        await record(req, { action: "people", text: "Accepted their invite" }, { email, name });
+      }
+      forgetPeople();
+    } catch (e) {
+      // Not used after all: it can be tried again.
+      await db.update("mc_connections", row.id, { secret: row.secret }).catch(() => {});
+      throw e;
+    }
+    await db.remove("mc_connections", row.id).catch(() => {});
+    return row.name;
+  });
+}

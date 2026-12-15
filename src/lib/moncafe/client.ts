@@ -11,7 +11,7 @@ import type { ScheduleAction } from "./server/invites";
 import type { ScheduleAnswer, ScheduleFilter } from "./server/scheduleChat";
 import type { ScheduleView } from "./server/weeks";
 import { runTimeLabel, SCHEDULE_DASH, type RunTime } from "./scheduleAsk";
-import type { AccessRole, LogEntry, Me, PersonView } from "./people";
+import type { AccessRole, InviteView, LinkSent, LogEntry, Me, PersonView } from "./people";
 import { DEFAULT_TZ, tzOr } from "./time";
 import type { FlowEditReply } from "./flowEdit";
 import type { ConnectionView, FlowDefinition, FlowView, RunView, StatusView, Step, StepRun } from "./pieces";
@@ -51,10 +51,13 @@ export const FLOWS_CHANGED = "moncafe-flows";
 export const mc = {
   me: () => api<Me>("/me"),
   people: () => api<PersonView[]>("/people"),
-  /** Adds someone and returns their password, which is shown this once. */
-  addPerson: (p: { name: string; email: string; role: AccessRole }) => api<{ email: string; password: string }>("/people", { method: "POST", json: p }),
+  /** Emails someone an invite. The link comes back too, for when it can't be emailed. */
+  addPerson: (p: { name: string; email: string; role: AccessRole }) => api<LinkSent>("/people", { method: "POST", json: p }),
+  invites: () => api<InviteView[]>("/invites"),
+  resendInvite: (id: string) => api<LinkSent>(`/invites/${id}`, { method: "POST" }),
+  cancelInvite: (id: string) => api<void>(`/invites/${id}`, { method: "DELETE" }),
   setRole: (id: string, role: AccessRole) => api<{ ok: true }>(`/people/${id}`, { method: "PATCH", json: { role } }),
-  resetPassword: (id: string) => api<{ email: string; password: string }>(`/people/${id}`, { method: "PATCH", json: { reset: true } }),
+  resetPassword: (id: string) => api<LinkSent>(`/people/${id}`, { method: "PATCH", json: { reset: true } }),
   removePerson: (id: string) => api<void>(`/people/${id}`, { method: "DELETE" }),
   log: () => api<LogEntry[]>("/log"),
   /** Your own Claude connections. */

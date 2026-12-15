@@ -3,7 +3,7 @@
 // Server: api/moncafe/people and api/moncafe/log. Only admins can change access; everyone can see both.
 import { useMemo, useState } from "react";
 import Link from "next/link";
-import { Check, Copy, KeyRound, MoreHorizontal, Trash2, UserPlus } from "lucide-react";
+import { Check, Copy, KeyRound, MailPlus, MoreHorizontal, Trash2, UserPlus } from "lucide-react";
 import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle } from "@/components/shadcn/alert-dialog";
 import { Button } from "@/components/shadcn/button";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/shadcn/dialog";
@@ -13,20 +13,20 @@ import { Initials, PickOne, TextInput } from "@/components/mvp3/controls";
 import { Note } from "@/components/mvp3/pageParts";
 import { iconButton } from "@/components/mvp3/styles";
 import { mc, useMc, useMe, useTimezone } from "@/lib/moncafe/client";
-import { ACCESS_ROLES, ROLE_LIST, type AccessRole, type LogEntry, type PersonView } from "@/lib/moncafe/people";
+import { ACCESS_ROLES, ROLE_LIST, type AccessRole, type LinkSent, type LogEntry, type PersonView } from "@/lib/moncafe/people";
 import type { FlowView } from "@/lib/moncafe/pieces";
 import { cn } from "@/lib/utils";
 import { SetupNotice } from "./parts";
 import { link, rows } from "./SectionPage";
 
 const ROLE_OPTIONS = [...ROLE_LIST].reverse().map((r) => ({ value: r, label: ACCESS_ROLES[r].label }));
-type Login = { email: string; password: string };
 
 export function UsersPanel({ say }: { say: (text: string) => void }) {
   const me = useMe();
   const people = useMc(() => mc.people());
+  const invites = useMc(() => mc.invites());
   const [adding, setAdding] = useState(false);
-  const [login, setLogin] = useState<Login | null>(null);
+  const [link, setLink] = useState<{ sent: LinkSent; lasts: string } | null>(null);
   const [removing, setRemoving] = useState<PersonView | null>(null);
   const [resetting, setResetting] = useState<PersonView | null>(null);
   const admin = me?.role === "admin";
@@ -38,13 +38,16 @@ export function UsersPanel({ say }: { say: (text: string) => void }) {
       say(e instanceof Error ? e.message : String(e));
     }
     people.reload();
+    invites.reload();
   };
+  /** Emailed: say so. Not emailed: show the link to pass on. */
+  const onSent = (sent: LinkSent, what: string, lasts: string) => (sent.emailed ? say(`${what} sent to ${sent.email}`) : setLink({ sent, lasts }));
 
   if (people.error) return <SetupNotice error={people.error.message} />;
   if (!people.data || !me) return <Skeleton className="h-40 w-full" />;
   return (
     <>
-      {!me.gate && <p className="mb-4 rounded-large bg-(--color-neutral-lightest) px-4 py-3 text-body-md text-(--color-text-secondary)">Sign-in is off on this computer, so everyone here is an admin. People you add can sign in on the shared link.</p>}
+      {!me.gate && <p className="mb-4 rounded-large bg-(--color-neutral-lightest) px-4 py-3 text-body-md text-(--color-text-secondary)">Sign-in is off on this computer, so everyone here is an admin. People you invite can sign in on the shared link.</p>}
       {people.data.length > 0 ? (
         <ul className={rows}>
           {people.data.map((p) => {
@@ -89,12 +92,48 @@ export function UsersPanel({ say }: { say: (text: string) => void }) {
           })}
         </ul>
       ) : (
-        <Note title="Nobody added yet" text="Add someone to give them their own login." />
+        !invites.data?.length && <Note title="Nobody added yet" text="Invite someone to give them their own login." />
+      )}
+      {!!invites.data?.length && (
+        <section aria-labelledby="open-invites" className="mt-6">
+          <h3 id="open-invites" className="mb-2 text-body-sm font-medium text-(--color-text-secondary)">Invited, not signed in yet</h3>
+          <ul className={rows}>
+            {invites.data.map((i) => (
+              <li key={i.id} className="flex flex-wrap items-center gap-x-3 gap-y-2 px-4 py-3.5 text-body-md">
+                <Initials name={i.name} />
+                <div className="min-w-0 flex-1 basis-48">
+                  <p className="truncate font-medium text-(--color-text-primary)">{i.name}</p>
+                  <p className="truncate text-body-sm text-(--color-text-secondary)">
+                    {i.email}, {ACCESS_ROLES[i.role].label.toLowerCase()}
+                    {i.expired && ", invite expired"}
+                  </p>
+                </div>
+                {admin && (
+                  <DropdownMenu>
+                    <DropdownMenuTrigger aria-label={`More for ${i.name}'s invite`} className={cn(iconButton, "size-8")}>
+                      <MoreHorizontal className="size-4" />
+                    </DropdownMenuTrigger>
+                    <DropdownMenuContent align="end" className="w-46">
+                      <DropdownMenuItem onSelect={() => void act(async () => onSent(await mc.resendInvite(i.id), "Invite", "7 days"))}>
+                        <MailPlus aria-hidden />
+                        Send again
+                      </DropdownMenuItem>
+                      <DropdownMenuItem onSelect={() => void act(() => mc.cancelInvite(i.id), `${i.name}'s invite is cancelled`)}>
+                        <Trash2 aria-hidden />
+                        Cancel invite
+                      </DropdownMenuItem>
+                    </DropdownMenuContent>
+                  </DropdownMenu>
+                )}
+              </li>
+            ))}
+          </ul>
+        </section>
       )}
       {admin && (
         <Button variant="secondary" size="sm" className="mt-3" onClick={() => setAdding(true)}>
           <UserPlus aria-hidden className="size-4" />
-          Add someone
+          Invite someone
         </Button>
       )}
 
@@ -110,14 +149,14 @@ export function UsersPanel({ say }: { say: (text: string) => void }) {
       {adding && (
         <AddDialog
           onClose={() => setAdding(false)}
-          onAdded={(l) => {
+          onAdded={(sent) => {
             setAdding(false);
-            setLogin(l);
-            people.reload();
+            onSent(sent, "Invite", "7 days");
+            invites.reload();
           }}
         />
       )}
-      {login && <LoginDialog login={login} onClose={() => setLogin(null)} />}
+      {link && <LinkDialog {...link} onClose={() => setLink(null)} />}
       {removing && (
         <AlertDialog open onOpenChange={(v) => !v && setRemoving(null)}>
           <AlertDialogContent>
@@ -146,7 +185,7 @@ export function UsersPanel({ say }: { say: (text: string) => void }) {
           <AlertDialogContent>
             <AlertDialogHeader>
               <AlertDialogTitle>{`Reset ${resetting.name}'s password?`}</AlertDialogTitle>
-              <AlertDialogDescription>{"Their old password stops working and they're signed out. You get a new one to send them."}</AlertDialogDescription>
+              <AlertDialogDescription>{"Their old password stops working and they're signed out. They get a link to choose a new one."}</AlertDialogDescription>
             </AlertDialogHeader>
             <AlertDialogFooter>
               <AlertDialogCancel variant="ghost">Cancel</AlertDialogCancel>
@@ -154,7 +193,7 @@ export function UsersPanel({ say }: { say: (text: string) => void }) {
                 onClick={() => {
                   const p = resetting;
                   setResetting(null);
-                  void act(async () => setLogin(await mc.resetPassword(p.id)));
+                  void act(async () => onSent(await mc.resetPassword(p.id), "Password link", "an hour"));
                 }}
               >
                 Reset password
@@ -167,7 +206,7 @@ export function UsersPanel({ say }: { say: (text: string) => void }) {
   );
 }
 
-function AddDialog({ onClose, onAdded }: { onClose: () => void; onAdded: (l: Login) => void }) {
+function AddDialog({ onClose, onAdded }: { onClose: () => void; onAdded: (sent: LinkSent) => void }) {
   const [name, setName] = useState("");
   const [email, setEmail] = useState("");
   const [role, setRole] = useState<AccessRole>("editor");
@@ -189,7 +228,7 @@ function AddDialog({ onClose, onAdded }: { onClose: () => void; onAdded: (l: Log
     <Dialog open onOpenChange={(v) => !v && onClose()}>
       <DialogContent aria-describedby={undefined} className="sm:max-w-[440px]">
         <DialogHeader>
-          <DialogTitle>Add someone</DialogTitle>
+          <DialogTitle>Invite someone</DialogTitle>
         </DialogHeader>
         <form onSubmit={submit} className="space-y-4">
           {/* The dialog focuses its first field itself; autoFocus here would lose the way back to the button that opened it. */}
@@ -209,7 +248,7 @@ function AddDialog({ onClose, onAdded }: { onClose: () => void; onAdded: (l: Log
           )}
           <div className="flex justify-end gap-2">
             <Button variant="ghost" disabled={busy} onClick={onClose}>Cancel</Button>
-            <Button loading={busy} type="submit">Add and get password</Button>
+            <Button loading={busy} type="submit">Send invite</Button>
           </div>
         </form>
       </DialogContent>
@@ -217,24 +256,23 @@ function AddDialog({ onClose, onAdded }: { onClose: () => void; onAdded: (l: Log
   );
 }
 
-/** The password is only ever shown here: KoreFi keeps a hash of it. */
-function LoginDialog({ login, onClose }: { login: Login; onClose: () => void }) {
+/** For when the email didn't go. The link is only ever shown here: KoreFi keeps a hash of it. */
+function LinkDialog({ sent, lasts, onClose }: { sent: LinkSent; lasts: string; onClose: () => void }) {
   const [copied, setCopied] = useState(false);
-  const text = `KoreFi: ${window.location.origin}\nEmail: ${login.email}\nPassword: ${login.password}`;
   return (
     <Dialog open onOpenChange={(v) => !v && onClose()}>
       <DialogContent aria-describedby={undefined} className="sm:max-w-[440px]">
         <DialogHeader>
-          <DialogTitle>Send them their login</DialogTitle>
+          <DialogTitle>Send them this link</DialogTitle>
         </DialogHeader>
         <div className="space-y-4 text-body-md text-(--color-text-secondary)">
-          <p>KoreFi doesn&apos;t email it. Copy it now: the password isn&apos;t shown again, though you can reset it.</p>
-          <p className="rounded-large bg-(--color-neutral-lightest) px-4 py-3 break-all whitespace-pre-line text-(--color-text-primary)">{text}</p>
+          <p>{`${sent.why} Copy this link and send it to ${sent.email} yourself. It works once, for ${lasts}, and isn't shown again.`}</p>
+          <p className="rounded-large bg-(--color-neutral-lightest) px-4 py-3 break-all text-(--color-text-primary)">{sent.link}</p>
           <div className="flex justify-end gap-2">
             <Button variant="ghost" onClick={onClose}>Done</Button>
-            <Button onClick={() => void navigator.clipboard.writeText(text).then(() => setCopied(true), () => {})}>
+            <Button onClick={() => void navigator.clipboard.writeText(sent.link).then(() => setCopied(true), () => {})}>
               {copied ? <Check aria-hidden className="size-4" /> : <Copy aria-hidden className="size-4" />}
-              {copied ? "Copied" : "Copy"}
+              {copied ? "Copied" : "Copy link"}
             </Button>
           </div>
         </div>

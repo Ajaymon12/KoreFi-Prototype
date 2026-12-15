@@ -15,7 +15,13 @@ export const isAccessRole = (v: unknown): v is AccessRole => ROLE_LIST.includes(
 export const allows = (role: AccessRole, need: AccessRole) => ROLE_LIST.indexOf(role) >= ROLE_LIST.indexOf(need);
 
 /** Who is asking. `gate` false: sign-in is off (a developer's own computer), so there's no real person behind it. */
-export type Me = { email: string; name: string; role: AccessRole; gate: boolean; /** The restaurant they work in, and the only one they can see. */ org: { id: string; name: string } };
+export type Me = { email: string; name: string; role: AccessRole; gate: boolean; /** The restaurant they work in, and the only one they can see. */ org: { id: string; name: string }; /** KoreFi's own team: may add customers (/admin). */ team: boolean };
+/** Someone invited who hasn't chosen a password yet. */
+export type InviteView = { id: string; email: string; name: string; role: AccessRole; by?: string; sentAt: string; expired: boolean };
+/** A one-time link. `emailed` false: it has to be passed on by hand, and `why` says why. */
+export type LinkSent = { email: string; link: string; emailed: boolean; why?: string };
+/** A restaurant on KoreFi, for /admin. */
+export type OrgView = { id: string; name: string; active: boolean; createdAt: string; people: number; invites: InviteView[]; demo: boolean };
 /** `fixed`: the login is set on the server (DEMO_USERS), so it can't be changed in Settings. */
 export type PersonView = { id: string; email: string; name: string; role: AccessRole; fixed: boolean; addedAt?: string; addedBy?: string };
 

@@ -9,11 +9,13 @@ import { asset } from "@/lib/asset";
 import { ThemeShell } from "@/components/shell/ThemeShell";
 import { ThemeToggle } from "@/components/shell/ThemeToggle";
 import { signOut, useSession } from "@/lib/admin/session";
+import { mc, useMe } from "@/lib/moncafe/client";
 import { ClientSwitcher } from "@/components/admin/ClientSwitcher";
 import { WorkspaceMobileBar, WorkspaceNav, isUserView, isWorkspacePage } from "@/components/admin/Workspace";
 import { selectClient, useClient } from "@/lib/admin/client";
 
-// KoreFi ops admin. Only @karboncard.com logins get in; everyone else is sent to /login.
+// KoreFi ops admin. On the live site proxy.api.ts lets only KoreFi's team in, and the server checks again; those people
+// skip the prototype's /login. Without that sign-in, only @karboncard.com addresses typed there get in.
 // Same frame as the owner app (src/app/(app)/layout.tsx) with its own sidebar.
 
 // Two levels, like StanfordTax's binders:
@@ -29,12 +31,23 @@ import { selectClient, useClient } from "@/lib/admin/client";
 export default function AdminLayout({ children }: { children: React.ReactNode }) {
   const router = useRouter();
   const pathname = usePathname();
-  const { ready, email, isAdmin } = useSession();
+  const session = useSession();
+  const me = useMe();
+  const team = !!me?.gate && me.team;
+  const ready = session.ready;
+  const isAdmin = team || session.isAdmin;
+  const email = team ? me.email : session.email;
   const { client } = useClient();
   const clientPage = isWorkspacePage(pathname);
 
   useEffect(() => {
-    if (ready && !isAdmin) router.replace("/login");
+    if (!ready || isAdmin) return;
+    // Who's really signed in takes a moment to come back; only then is it a no.
+    let alive = true;
+    void mc.me().then((m) => m.gate && m.team, () => false).then((ok) => alive && !ok && router.replace("/login"));
+    return () => {
+      alive = false;
+    };
   }, [ready, isAdmin, router]);
 
   // ?client= opens that user (shared links); a workspace page with no user open goes back to the Dashboard.
@@ -61,7 +74,8 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
               type="button"
               onClick={() => {
                 signOut();
-                router.push("/login");
+                if (team) void fetch("/api/access", { method: "DELETE" }).finally(() => window.location.assign("/access"));
+                else router.push("/login");
               }}
               className="flex h-7 items-center gap-1.5 rounded-medium px-2 text-body-sm text-(--color-text-secondary) hover:bg-(--color-neutral-lightest) hover:text-(--color-text-primary)"
             >
