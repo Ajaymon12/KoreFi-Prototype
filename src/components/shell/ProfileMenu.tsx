@@ -4,6 +4,7 @@ import Link from "next/link";
 import { Check, LifeBuoy, LogOut, Monitor, Moon, Pencil, Sun } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { HELP_URL, user } from "@/lib/mockData";
+import { useMe } from "@/lib/moncafe/client";
 import { useDismiss } from "@/components/dashboard/useDismiss";
 import { AVATARS, Avatar, useAvatar } from "./Avatar";
 import { useTheme, type Theme } from "./useTheme";
@@ -30,8 +31,11 @@ export function ProfileMenu() {
   const close = useCallback(() => setOpen(false), []);
   useDismiss(root, open, close);
   const { theme, setTheme } = useTheme();
-  const name = `${user.firstName} ${user.lastName}`;
-  const [avatar, setAvatar] = useAvatar(name);
+  // The shared demo's real login where there is one; the demo owner otherwise.
+  const me = useMe();
+  const name = me?.gate ? me.name : `${user.firstName} ${user.lastName}`;
+  const email = me?.gate ? me.email : user.email;
+  const [avatar, setAvatar] = useAvatar(`${user.firstName} ${user.lastName}`);
   const [picking, setPicking] = useState(false);
 
   useEffect(() => {
@@ -56,7 +60,7 @@ export function ProfileMenu() {
       <button
         ref={trigger}
         type="button"
-        aria-label={`Account: ${user.firstName} ${user.lastName}`}
+        aria-label={`Account: ${name}`}
         aria-haspopup="menu"
         aria-expanded={open}
         onClick={() => {
@@ -95,7 +99,7 @@ export function ProfileMenu() {
               </button>
             </div>
             <p className="mt-2 truncate text-subtitle-sm text-(--color-text-primary)">{name}</p>
-            <p className="truncate text-body-sm text-(--color-text-secondary)">{user.email}</p>
+            <p className="truncate text-body-sm text-(--color-text-secondary)">{email}</p>
             {picking && (
               <div role="group" aria-label="Avatar" className="mt-3 grid grid-cols-6 gap-1.5 motion-safe:animate-page-in">
                 {AVATARS.map((a) => {

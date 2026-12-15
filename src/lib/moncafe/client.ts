@@ -1,8 +1,8 @@
 "use client";
 // Browser side of the Mon' Cafe engine: thin fetch wrappers over app/api/moncafe. No secrets pass through here.
 import { useCallback, useEffect, useState } from "react";
-import type { WhatsAppView } from "@/app/api/moncafe/whatsapp/route.api";
-import type { Knowledge } from "./knowledge";
+import type { PhoneView } from "@/lib/moncafe/server/phoneView";
+import type { Knowledge, PreferenceChange } from "./knowledge";
 import type { Turn } from "./server/assistant";
 import type { CoverOption, ShiftRef } from "./server/cover";
 import type { ChatReply } from "./server/agent";
@@ -11,8 +11,10 @@ import type { ScheduleAction } from "./server/invites";
 import type { ScheduleAnswer, ScheduleFilter } from "./server/scheduleChat";
 import type { ScheduleView } from "./server/weeks";
 import { runTimeLabel, SCHEDULE_DASH, type RunTime } from "./scheduleAsk";
+import type { AccessRole, LogEntry, Me, PersonView } from "./people";
 import { DEFAULT_TZ, tzOr } from "./time";
-import type { ConnectionView, FlowDefinition, FlowView, RunView, StatusView, StepRun } from "./pieces";
+import type { FlowEditReply } from "./flowEdit";
+import type { ConnectionView, FlowDefinition, FlowView, RunView, StatusView, Step, StepRun } from "./pieces";
 
 /** Same shape as lib/finance/costSettings' CostSettings. */
 export type CostsView = { food: { mode: "pct" | "month"; value: number }; staff: { mode: "pct" | "month"; value: number } };
@@ -47,8 +49,20 @@ export const SCHEDULE_CHANGED = "moncafe-schedule";
 export const FLOWS_CHANGED = "moncafe-flows";
 
 export const mc = {
+  me: () => api<Me>("/me"),
+  people: () => api<PersonView[]>("/people"),
+  /** Adds someone and returns their password, which is shown this once. */
+  addPerson: (p: { name: string; email: string; role: AccessRole }) => api<{ email: string; password: string }>("/people", { method: "POST", json: p }),
+  setRole: (id: string, role: AccessRole) => api<{ ok: true }>(`/people/${id}`, { method: "PATCH", json: { role } }),
+  resetPassword: (id: string) => api<{ email: string; password: string }>(`/people/${id}`, { method: "PATCH", json: { reset: true } }),
+  removePerson: (id: string) => api<void>(`/people/${id}`, { method: "DELETE" }),
+  log: () => api<LogEntry[]>("/log"),
+  /** Your own Claude connections. */
+  claudeLinks: () => api<{ id: string; connectedAt: string }[]>("/claude"),
+  removeClaudeLink: (id: string) => api<void>(`/claude/${id}`, { method: "DELETE" }),
   status: () => api<StatusView>("/status"),
-  whatsapp: () => api<WhatsAppView>("/whatsapp"),
+  whatsapp: () => api<PhoneView>("/whatsapp"),
+  sendblue: () => api<PhoneView>("/sendblue"),
   connections: () => api<ConnectionView[]>("/connections"),
   connectTelegram: (token: string) => api<ConnectionView>("/connections", { method: "POST", json: { token } }),
   /** A bot that plays a staff member in the schedule demo. */
@@ -69,7 +83,8 @@ export const mc = {
   /** When the flow that keeps the Staff schedule dashboard runs. The draft and the running version both move. */
   setScheduleRunTime: async (time: RunTime) => {
     const flows = await api<FlowView[]>("/flows");
-    const f = flows.find((x) => x.state?.dashboard?.id === SCHEDULE_DASH) ?? flows.find((x) => x.state?.skillId === "schedule");
+    // A duplicate that has run keeps the same dashboard, but the original is the one that runs it.
+    const f = flows.find((x) => x.state?.dashboard?.id === SCHEDULE_DASH && !x.state.copyOf) ?? flows.find((x) => x.state?.skillId === "schedule");
     if (!f) throw new Error("The Schedule generation agent isn't set up yet. Open it under Agents first.");
     await api<FlowView>(`/flows/${f.id}/trigger`, { method: "POST", json: { time } });
     window.dispatchEvent(new Event(FLOWS_CHANGED));
@@ -95,7 +110,12 @@ export const mc = {
   flows: () => api<FlowView[]>("/flows"),
   flow: (id: string) => api<FlowView>(`/flows/${id}`),
   createFlow: (templateId: string) => api<FlowView>("/flows", { method: "POST", json: { templateId } }),
-  saveFlow: (id: string, patch: { name?: string; enabled?: boolean; definition?: FlowDefinition; layout?: Record<string, { x: number; y: number }> }) => api<FlowView>(`/flows/${id}`, { method: "PUT", json: patch }),
+  /** A copy of the flow's latest edits, switched off. */
+  duplicateFlow: (id: string) => api<FlowView>("/flows", { method: "POST", json: { copyOf: id } }),
+  /** `base`: the updated_at the edit was made on; refused when someone else has changed the flow since. */
+  saveFlow: (id: string, patch: { base?: string; name?: string; enabled?: boolean; definition?: FlowDefinition; layout?: Record<string, { x: number; y: number }> }) => api<FlowView>(`/flows/${id}`, { method: "PUT", json: patch }),
+  /** "Edit with chat" in the builder: the steps with the asked-for changes, to read and apply. Saves nothing. */
+  editFlow: (id: string, text: string, history: Turn[], steps: Step[]) => api<FlowEditReply>(`/flows/${id}/edit`, { method: "POST", json: { text, history, steps } }),
   deleteFlow: (id: string) => api<void>(`/flows/${id}`, { method: "DELETE" }),
   /** The flow's private web address (trigger: When a Web Request Arrives). */
   hookPath: (id: string) => api<{ path: string }>(`/flows/${id}/hook`),
@@ -108,12 +128,15 @@ export const mc = {
   /** Food and staff cost settings (the Daily P&L agent's; Telegram sets them too). */
   costs: () => api<CostsView>("/costs"),
   saveCosts: (c: CostsView) => api<CostsView>("/costs", { method: "PUT", json: c }),
-  /** What every agent knows about the restaurant (Settings). */
+  /** What every agent knows about the restaurant (the My restaurant page). */
   knowledge: () => api<Knowledge>("/knowledge"),
+  changePreference: (c: PreferenceChange) => api<Knowledge>("/knowledge", { method: "PUT", json: c }),
   saveKnowledge: (k: Partial<Knowledge>) => ((tzCache = null), api<Knowledge>("/knowledge", { method: "PUT", json: k })),
   /** The flow behind a KoreFi agent (created, published and on, the first time). */
   agentFlow: (skillId: string) => api<FlowView>(`/agents/${skillId}`, { method: "POST" }),
   runs: (flowId?: string) => api<RunView[]>(`/runs${flowId ? `?flowId=${flowId}` : ""}`),
+  /** Every run of the last `days` days, newest first, without its steps. `more`: there were too many to list. */
+  activity: (days: number) => api<{ runs: Pick<RunView, "id" | "flow_id" | "status" | "started_at">[]; more: boolean }>(`/runs?days=${days}`),
   /** One run, or undefined. */
   run: (id: string) => api<RunView[]>(`/runs?id=${encodeURIComponent(id)}`).then((r) => r[0]),
   /** A file for the Auto ordering agent (its shifts or order list); `kind` left out: what it asked for. */
@@ -157,8 +180,22 @@ export function useMc<T>(load: () => Promise<T>, key = "") {
   return { data, error, loading, reload, setData };
 }
 
+let meCache: Promise<Me | null> | null = null;
+/** Who is signed in, read once per page load. Null until it's known, and where there's no server (the static site). */
+export function useMe(): Me | null {
+  const [me, setMe] = useState<Me | null>(null);
+  useEffect(() => {
+    let alive = true;
+    (meCache ??= mc.me().catch(() => ((meCache = null), null))).then((m) => alive && setMe(m));
+    return () => {
+      alive = false;
+    };
+  }, []);
+  return me;
+}
+
 let tzCache: Promise<string> | null = null;
-/** The restaurant's time zone (Settings → Restaurant), read once per page: shown beside schedule times. */
+/** The restaurant's time zone (Settings → General), read once per page: shown beside schedule times. */
 export function useTimezone(): string {
   const [tz, setTz] = useState(DEFAULT_TZ);
   useEffect(() => {

@@ -1,5 +1,5 @@
 // Mon' Cafe's staff schedule (korefi → Build Schedule): next week's shifts for every outlet, from the Staff sheet and
-// Settings (outlet hours, staff per shift, rules). `canWork` is the one rule check, used to build the schedule and to
+// My restaurant (outlet hours, staff per shift, rules). `canWork` is the one rule check, used to build the schedule and to
 // find cover when someone can't work (server/invites). A shift nobody can take within the rules stays open; a rule is
 // never broken to fill it.
 
@@ -187,7 +187,7 @@ export function buildSchedule(rows: unknown, k: Knowledge, costs: Costs, opts: {
   const monday = lastWeekMonday(opts.now) + (opts.week === "this" ? 7 : 14) * DAY;
   const dates = Array.from({ length: 7 }, (_, i) => isoDay(monday + i * DAY));
   const change = parseTime(k.shifts.changeover);
-  if (change === null) throw new Error("The changeover time in Settings › Team can't be read.");
+  if (change === null) throw new Error("The changeover time in My restaurant → Team and shifts can't be read.");
 
   const shifts: Shift[] = [];
   const busy: { outlet: string; date: string; text: string }[] = [];
@@ -196,7 +196,7 @@ export function buildSchedule(rows: unknown, k: Knowledge, costs: Costs, opts: {
     for (const date of dates) {
       const weekend = [0, 6].includes(dow(date));
       const open = parseHours(weekend ? o.weekends : o.weekdays);
-      if (!open) throw new Error(`${o.name}'s hours in Settings can't be read. Write them like “6:30 AM–7 PM”.`);
+      if (!open) throw new Error(`${o.name}'s hours in My restaurant can't be read. Write them like “6:30 AM–7 PM”.`);
       const demand = demandFor(date, o.name);
       for (const part of ["morning", "afternoon"] as const) {
         const start = part === "morning" ? open[0] : Math.max(open[0], change);

@@ -1,5 +1,6 @@
 import { db } from "@/lib/moncafe/server/db";
 import { handler, type Params } from "@/lib/moncafe/server/http";
+import { record } from "@/lib/moncafe/server/people";
 import type { FlowRow } from "@/lib/moncafe/server/engine";
 import type { FlowDefinition } from "@/lib/moncafe/pieces";
 import { runTimeLabel, type RunTime } from "@/lib/moncafe/scheduleAsk";
@@ -32,5 +33,7 @@ export const POST = handler(async (req: Request, { params }: Params<"id">) => {
   const now = new Date().toISOString();
   // Like publishing: the new time waits for its next turn instead of running one it "missed" today.
   const state = { ...f.state, ...(f.state?.published && { published: retime(f.state.published, t) }), lastScheduledAt: Date.now() };
-  return Response.json(await db.update<FlowRow>("mc_flows", id, { definition: retime(f.definition, t), state, updated_at: now }));
+  const saved = await db.update<FlowRow>("mc_flows", id, { definition: retime(f.definition, t), state, updated_at: now });
+  await record(req, { action: "schedule", text: `Changed when ${f.name} runs`, detail: runTimeLabel(t), flowId: id });
+  return Response.json(saved);
 });

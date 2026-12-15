@@ -66,7 +66,7 @@ const WEEKDAYS = ["sunday", "monday", "tuesday", "wednesday", "thursday", "frida
 const keyOf = (s: string) => s.toLowerCase().replace(/[^a-z0-9]/g, "");
 const daysIn = (text: string) => WEEKDAYS.flatMap((d, n) => (new RegExp(`\\b${d.slice(0, 3)}(?:${d.slice(3)})?s?\\b`, "i").test(text) ? [n] : []));
 
-/** Suppliers from Settings: the Order list's items, and from the Suppliers note the days each takes orders. */
+/** Suppliers from My restaurant: the Order list's items, and from the Suppliers note the days each takes orders. */
 export function suppliersOf(k: Knowledge): Supplier[] {
   const notes = new Map(
     k.suppliers.split("\n").flatMap((l) => {
@@ -397,7 +397,7 @@ async function getStaff(input: Record<string, unknown>, store: Store, ctx: Ctx, 
 async function getOrderList(input: Record<string, unknown>, store: Store, ctx: Ctx, gate: Gate, src: Source): Promise<StepResult> {
   const source = String(input.source ?? "korefi");
   let every: Supplier[];
-  let readFrom = "KoreFi Settings: Suppliers, Order list";
+  let readFrom = "My restaurant: Suppliers, Order list";
   if (asking(input)) {
     const got = await askedRows("order-list", input, store, ctx, gate, src.file);
     if ("done" in got) return got;
@@ -408,7 +408,7 @@ async function getOrderList(input: Record<string, unknown>, store: Store, ctx: C
     every = suppliersFromRows(src.rows);
     readFrom = "Order list sheet";
   } else every = suppliersOf(ctx.knowledge);
-  if (!every.length) throw new Error(source === "korefi" ? "The order list is empty. Add it in Settings, Order list." : "The order list has no items.");
+  if (!every.length) throw new Error(source === "korefi" ? "The order list is empty. Add it in My restaurant, Order list." : "The order list has no items.");
   const all = String(input.suppliers ?? "today") === "all";
   const suppliers = every.filter((s) => all || !s.days || s.days.includes(ctx.now.getDay()));
   return done({

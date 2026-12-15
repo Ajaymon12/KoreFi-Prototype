@@ -31,7 +31,7 @@ const STAGES: { title: string; rows: Msg[][] }[] = [
     title: "Each shift",
     rows: [
       [
-        { who: "staff", when: "Before the shift", title: "A heads-up", body: "As many hours before as set in Settings. Early shifts get it the evening before.", key: "heads_up" },
+        { who: "staff", when: "Before the shift", title: "A heads-up", body: "As many hours before as set in My restaurant. Early shifts get it the evening before.", key: "heads_up" },
         { who: "staff", when: "The first morning shift starts", title: "Opening checklist", body: "To whoever opens. They reply “done”, or what's left.", key: "opening_checklist" },
         { who: "manager", when: "10 minutes in, no clock-in", title: "Who's missing", body: "With who can cover, as below.", key: "late_ladder" },
         { who: "manager", when: "45 minutes in", title: "Checklist report", body: "What wasn't done, or that nobody confirmed it.", key: "opening_checklist" },
@@ -58,7 +58,7 @@ const STAGES: { title: string; rows: Msg[][] }[] = [
         { who: "manager", when: "A colleague said yes", title: "Approve the swap" },
       ],
       [{ who: "manager", when: "Someone asks for a day off", title: "Approve the day off" }],
-      [{ who: "staff", when: "Someone asks a question", title: "The answer", body: "From the Staff guide in Settings, like recipes and how-tos.", key: "staff_answers" }],
+      [{ who: "staff", when: "Someone asks a question", title: "The answer", body: "From the Staff guide in My restaurant, like recipes and how-tos.", key: "staff_answers" }],
       [{ who: "manager", when: "A monthly upkeep day", title: "What's due today", key: "upkeep" }],
     ],
   },

@@ -39,5 +39,7 @@ export const db = {
   one: async <T>(table: string, id: string) => (await rest<T[]>(`${table}?${q({ select: "*", id: `eq.${id}` })}`))[0] ?? null,
   insert: async <T>(table: string, row: Record<string, unknown>) => (await rest<T[]>(table, { method: "POST", body: JSON.stringify(row), prefer: "return=representation" }))[0],
   update: async <T>(table: string, id: string, patch: Record<string, unknown>) => (await rest<T[]>(`${table}?${q({ id: `eq.${id}` })}`, { method: "PATCH", body: JSON.stringify(patch), prefer: "return=representation" }))[0],
+  /** Changes the rows that match, in one go, and returns them: none means someone else got there first. */
+  updateWhere: <T>(table: string, where: Record<string, string>, patch: Record<string, unknown>) => rest<T[]>(`${table}?${q(where)}`, { method: "PATCH", body: JSON.stringify(patch), prefer: "return=representation" }),
   remove: (table: string, id: string) => rest<void>(`${table}?${q({ id: `eq.${id}` })}`, { method: "DELETE" }),
 };

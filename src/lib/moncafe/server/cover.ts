@@ -9,7 +9,7 @@
 //   Staff can offer a shift ("Can someone take my Friday?") → a colleague who can work it takes it → the manager approves.
 //   Everyone invited gets a heads-up before each shift. Long shifts get a meal-break reminder. People with a second job are never asked to cover.
 //
-// From the Staff guide (Settings): whoever opens an outlet gets the opening checklist when their shift starts, and the
+// From the Staff guide (My restaurant): whoever opens an outlet gets the opening checklist when their shift starts, and the
 // manager hears what wasn't done, or that nobody confirmed it. Managers are reminded of monthly upkeep on its day. Staff
 // questions ("How do we make a matcha latte?") are answered from the guide by `ctx.answer` (server/staffGuide).
 //
@@ -181,7 +181,7 @@ const costText = (k: Knowledge, s: Shift, c: Option) => `$${payFor(k, s)}${c.rid
 const rideText = (c: Option, s: Shift) => (c.ride ? ` (${escapeHtml(c.person.outlet)}, $${c.ride} ride there and back)` : c.person.outlet === s.outlet ? "" : ` (${escapeHtml(c.person.outlet)})`);
 
 /**
- * The manager's notes on their team (Settings), applied to who can cover: a new order, people the notes say not to
+ * The manager's notes on their team (My restaurant), applied to who can cover: a new order, people the notes say not to
  * ask, and the note behind each change, as lines for the manager. Worked out once for each shift.
  */
 async function byNotes(store: Store, p: Problem, can: Option[], ctx: Ctx): Promise<{ can: Option[]; lines: string[]; why: (name: string) => string | undefined }> {
@@ -328,7 +328,7 @@ function breakAt(s: Shift, k: Knowledge): number | null {
   if (!breakMinutes || hoursOf(s) < breakAfter) return null;
   return startOf(s) + Math.min(hoursOf(s) / 2, 4.5) * 3_600_000;
 }
-/** When to send the heads-up before a shift: the hours set in Settings, or 8 PM the evening before if that's before 6 AM. Null: off. */
+/** When to send the heads-up before a shift: the hours set in My restaurant, or 8 PM the evening before if that's before 6 AM. Null: off. */
 function soonAt(s: Shift, k: Knowledge): number | null {
   if (!k.limits.remindBefore) return null;
   const at = new Date(startOf(s) - k.limits.remindBefore * 3_600_000);
@@ -1348,7 +1348,7 @@ function queueOpenings(store: Store, week: string, ctx: Ctx) {
 /** Sends the opening checklist. Returns who got it, or why nobody did. */
 async function sendChecklist(store: Store, outlet: string, date: string, ctx: Ctx): Promise<{ to?: string; why?: string }> {
   const tasks = tasksIn(ctx.knowledge.opening);
-  if (!tasks.length) return { why: "The opening checklist is empty. Add it in Settings, Staff guide." };
+  if (!tasks.length) return { why: "The opening checklist is empty. Add it in My restaurant, Staff guide." };
   const before = (store.checklists ??= []).find((c) => c.outlet === outlet && c.date === date);
   if (before) return { why: `${first(before.person)} already has it: ${before.state === "sent" ? "not done yet" : before.missed.length ? `done, except ${list(before.missed.map(String))}` : "all done"}.` };
   const person = opener(store, ctx, outlet, date);

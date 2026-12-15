@@ -6,12 +6,13 @@ import { KNOWLEDGE_PIECE } from "@/lib/moncafe/server/knowledge";
 import { INVITES_PIECE, STAFF_PIECE } from "@/lib/moncafe/server/invites";
 import { DEMO_STAFF } from "@/lib/moncafe/demoStaff";
 import { FILES_PIECE } from "@/lib/moncafe/server/files";
+import { CLAUDE_PIECE, LOG_PIECE, PERSON_PIECE, record } from "@/lib/moncafe/server/people";
 import type { ConnectionRow, FlowRow } from "@/lib/moncafe/server/engine";
 
 export const dynamic = "force-dynamic";
 
 export const GET = handler(async () => {
-  const [rows, flows] = await Promise.all([db.select<ConnectionRow>("mc_connections", { org: "eq.moncafe", piece: `not.in.(${KNOWLEDGE_PIECE},${INVITES_PIECE},${FILES_PIECE})`, order: "created_at.desc" }), db.select<FlowRow>("mc_flows", { org: "eq.moncafe" })]);
+  const [rows, flows] = await Promise.all([db.select<ConnectionRow>("mc_connections", { org: "eq.moncafe", piece: `not.in.(${KNOWLEDGE_PIECE},${INVITES_PIECE},${FILES_PIECE},${PERSON_PIECE},${LOG_PIECE},${CLAUDE_PIECE})`, order: "created_at.desc" }), db.select<FlowRow>("mc_flows", { org: "eq.moncafe" })]);
   // Which agents read each sheet, so Integrations can say what a disconnect breaks.
   const defs = flows.map((f) => ({ name: f.name, json: JSON.stringify(f.definition ?? {}) }));
   return Response.json(rows.map((c) => (c.piece === "google-sheets" ? { ...view(c), usedBy: defs.filter((d) => d.json.includes(`"${c.id}"`)).map((d) => d.name) } : view(c))));
@@ -33,6 +34,7 @@ export const POST = handler(async (req: Request) => {
     const row = existing
       ? await db.update<ConnectionRow>("mc_connections", existing.id, { name, meta: { sheetUrl: url } })
       : await db.insert<ConnectionRow>("mc_connections", { org: "moncafe", piece: "google-sheets", name, secret: "", meta: { sheetUrl: url } });
+    await record(req, { action: "integration", text: `Connected the sheet ${row.name}` });
     return Response.json(view(row));
   }
 
@@ -50,7 +52,9 @@ export const POST = handler(async (req: Request) => {
     if (other) return Response.json({ error: `@${bot.username} already plays ${DEMO_STAFF.find((d) => d.id === other.meta.plays)?.name ?? "someone else"}.` }, { status: 400 });
     const row = { name: `@${bot.username}`, secret: t, meta: { botId: bot.id, username: bot.username, plays: who.id } };
     const was = (await db.select<ConnectionRow>("mc_connections", { org: "eq.moncafe", piece: `eq.${STAFF_PIECE}` })).find((c) => c.meta.plays === who.id);
-    return Response.json(view(was ? await db.update<ConnectionRow>("mc_connections", was.id, row) : await db.insert<ConnectionRow>("mc_connections", { org: "moncafe", piece: STAFF_PIECE, ...row })));
+    const staff = was ? await db.update<ConnectionRow>("mc_connections", was.id, row) : await db.insert<ConnectionRow>("mc_connections", { org: "moncafe", piece: STAFF_PIECE, ...row });
+    await record(req, { action: "integration", text: `Connected ${staff.name} to play ${who.name}` });
+    return Response.json(view(staff));
   }
   if (mine.some((c) => c.piece === STAFF_PIECE)) return Response.json({ error: `@${bot.username} plays a staff member. Use another bot for KoreFi.` }, { status: 400 });
 
@@ -59,5 +63,6 @@ export const POST = handler(async (req: Request) => {
   const row = existing
     ? await db.update<ConnectionRow>("mc_connections", existing.id, { secret: t, name: `@${bot.username}`, meta: { ...existing.meta, ...meta } })
     : await db.insert<ConnectionRow>("mc_connections", { org: "moncafe", piece: "telegram-bot", name: `@${bot.username}`, secret: t, meta });
+  await record(req, { action: "integration", text: `Connected Telegram bot ${row.name}` });
   return Response.json(view(row));
-});
+}, "admin");

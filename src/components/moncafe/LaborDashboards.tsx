@@ -160,7 +160,7 @@ function LeakagePage({ d, actions }: Props) {
             <section ref={table} aria-label="Hours and leakage each day, by outlet">
               <LeakageTable p={p} outlets={outlets} query={query} open={open} toggle={toggle} setOpen={setOpen} scrolled={scrolled} />
             </section>
-            <Footer d={d}>Clock-ins and meal breaks from the POS (a Google Sheet stands in for it for now), pay per role from Settings. A missed meal break costs the hours of pay set in Settings (a meal-break premium). Overtime is the extra half paid over the weekly limit. Outside shifts counts minutes more than 7 before or after a shift. Overstaffed: a day whose sales per labor hour were 15% or more below the outlet&apos;s usual.</Footer>
+            <Footer d={d}>Clock-ins and meal breaks from the POS (a Google Sheet stands in for it for now), pay per role from My restaurant. A missed meal break costs the hours of pay set in My restaurant (a meal-break premium). Overtime is the extra half paid over the weekly limit. Outside shifts counts minutes more than 7 before or after a shift. Overstaffed: a day whose sales per labor hour were 15% or more below the outlet&apos;s usual.</Footer>
           </>
         )}
       </div>
@@ -512,7 +512,7 @@ function ForecastPage({ d, actions }: Props) {
             <section ref={table} aria-label="People each shift needs, by outlet">
               <ForecastTable p={p} outlets={outlets} query={query} open={open} toggle={toggle} setOpen={setOpen} scrolled={scrolled} />
             </section>
-            <Footer d={d}>Expected sales: the same weekday over the last 4 weeks, with the busy and quiet days the Schedule agent uses. People per shift: the sales per person each outlet usually has, from its clock-ins. Changes are to baristas only, never below one. Managers decide the schedule; staffing per shift is set in Settings.</Footer>
+            <Footer d={d}>Expected sales: the same weekday over the last 4 weeks, with the busy and quiet days the Schedule agent uses. People per shift: the sales per person each outlet usually has, from its clock-ins. Changes are to baristas only, never below one. Managers decide the schedule; staffing per shift is set in My restaurant.</Footer>
           </>
         )}
       </div>
@@ -595,7 +595,7 @@ function ForecastCards({ d, p, outlets, all, onView }: { d: Dashboard; p: LaborF
             <Sparkles aria-hidden className="size-4 text-(--color-primary)" />
             AI insights
           </p>
-          <p className={sub}>{changes.length ? <span className="text-(--color-text-danger)">{`${changes.length} shifts to change: ${more} need one more, ${changes.length - more} one fewer`}</span> : "Settings' staffing fits every shift"}</p>
+          <p className={sub}>{changes.length ? <span className="text-(--color-text-danger)">{`${changes.length} shifts to change: ${more} need one more, ${changes.length - more} one fewer`}</span> : "Your staffing fits every shift"}</p>
         </div>
         {lines.length > 0 && (
           <ul className="space-y-1 text-body-sm text-(--color-text-primary)">
@@ -655,7 +655,7 @@ function ForecastCards({ d, p, outlets, all, onView }: { d: Dashboard; p: LaborF
         <p className="flex flex-wrap items-baseline gap-x-2 tabular-nums">
           <span className={cn(big, "text-(--color-text-primary)")}>{pct.toFixed(1)}%</span>
           <span className={sub}>
-            {usd(cost)}, against {usd(planned)} as Settings staff it
+            {usd(cost)}, against {usd(planned)} as you staff it now
           </span>
         </p>
         {outlets.length > 1 && (
@@ -929,7 +929,7 @@ export function PayrollCheckDashboard({ d, actions }: Props) {
                   <td className={figure}>{hrs(x.clocked)}</td>
                   <td className={figure}>{hrs(x.paid)}</td>
                   <td className={cn(figure, Math.abs(x.diff) > 0.25 && cn(bad, "text-(--color-text-danger)"))}>{x.diff ? `${x.diff > 0 ? "+" : "−"}${hrs(Math.abs(x.diff))}` : "–"}</td>
-                  <td className={cn(figure, x.expectedRate != null && Math.abs(x.rate - x.expectedRate) >= 0.01 && cn(bad, "text-(--color-text-danger)"))} title={x.expectedRate != null ? `Settings: ${rateText(x.expectedRate)}` : undefined}>
+                  <td className={cn(figure, x.expectedRate != null && Math.abs(x.rate - x.expectedRate) >= 0.01 && cn(bad, "text-(--color-text-danger)"))} title={x.expectedRate != null ? `My restaurant: ${rateText(x.expectedRate)}` : undefined}>
                     {rateText(x.rate)}
                   </td>
                   <td className={figure}>{x.gross ? usd(x.gross) : "–"}</td>
@@ -946,7 +946,7 @@ export function PayrollCheckDashboard({ d, actions }: Props) {
             </tbody>
           </table>
         </section>
-        <Footer d={d}>Hours paid and pay rates from the payroll provider, clock-ins from the POS (each a Google Sheet for now). A difference counts when it&apos;s more than 15 minutes in the week. Rates are compared with the pay per role in Settings. Overtime is paid at time and a half over the weekly limit.</Footer>
+        <Footer d={d}>Hours paid and pay rates from the payroll provider, clock-ins from the POS (each a Google Sheet for now). A difference counts when it&apos;s more than 15 minutes in the week. Rates are compared with the pay per role in My restaurant. Overtime is paid at time and a half over the weekly limit.</Footer>
       </div>
     </Page>
   );

@@ -27,7 +27,7 @@ const who = (v: unknown, fallback: string) => {
 export const AGENT_GROUPS = [
   { id: "sales", label: "Sales, chargebacks and costs", reads: ["Sales", "Chargebacks", "Costs"] },
   { id: "labor", label: "Labor and staff", reads: ["Labor and timesheets", "Staff"] },
-  { id: "base", label: "Your Settings (outlets, managers, menu, rules)", reads: ["Your Settings"] },
+  { id: "base", label: "My restaurant (outlets, managers, menu, rules)", reads: ["My restaurant"] },
 ] as const;
 const PRESETS: Record<string, string[]> = { all: ["sales", "labor", "base"], sales: ["sales", "base"], labor: ["labor", "base"] };
 export function agentGroups(v: unknown): string[] {
@@ -66,7 +66,7 @@ export function accessOf(s: Pick<Step, "piece" | "op" | "input">): Access {
     case "korefi/build_pnl":
       return { reads: [FROM_EARLIER, "Your cost settings"] };
     case "korefi/build_schedule":
-      return { reads: [FROM_EARLIER, "Your Settings (hours, labor limits)"] };
+      return { reads: [FROM_EARLIER, "My restaurant (hours, labor limits)"] };
     case "korefi/get_order_list":
       return { reads: ["Order list and suppliers"] };
     case "korefi/get_timesheets":
@@ -100,15 +100,15 @@ export function accessOf(s: Pick<Step, "piece" | "op" | "input">): Access {
     case "telegram-bot/ask_count":
       return { reads: [FROM_EARLIER, "Staff contacts"], sends: "staff on shift, on Telegram" };
     case "telegram-bot/ask_stock_list":
-      return { reads: ["Stock items (Settings)", "Sales by item (POS)"], sends: "the outlet's manager, on Telegram (only when there's no stock list)" };
+      return { reads: ["Stock items (My restaurant)", "Sales by item (POS)"], sends: "the outlet's manager, on Telegram (only when there's no stock list)" };
     case "gmail/send_order_emails":
       return { reads: [FROM_EARLIER], sends: "suppliers' orders, by email (the test inbox in the demo)" };
     case "korefi/get_stock_items":
-      return { reads: ["Stock items and suppliers (Settings)"] };
+      return { reads: ["Stock items and suppliers (My restaurant)"] };
     case "korefi/get_menu_usage":
-      return { reads: ["What each menu item uses (Settings)"] };
+      return { reads: ["What each menu item uses (My restaurant)"] };
     case "korefi/get_sales_forecast":
-      return { reads: ["Sales by item (POS)", "Big orders (Settings)"] };
+      return { reads: ["Sales by item (POS)", "Big orders (My restaurant)"] };
     case "google-sheets/update_week_ahead":
       return { reads: [FROM_EARLIER], sends: "the Week ahead tab of the Daily Inventory Check sheet (rewritten every run)" };
     case "google-sheets/update_count_sheet":

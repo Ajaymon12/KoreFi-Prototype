@@ -1,4 +1,4 @@
-// Answers staff questions ("How do we make a matcha latte?") from the Staff guide in Settings. Server only.
+// Answers staff questions ("How do we make a matcha latte?") from the Staff guide in My restaurant. Server only.
 // The Schedule agent calls it for questions in the staff group or on WhatsApp (cover.ts, `ctx.answer`). Staff see only
 // the guide, the menu and the suppliers: not pay, costs or the other managers' notes.
 

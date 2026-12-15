@@ -7,7 +7,7 @@
 //   dashboard → delivery check (the Auto ordering nodes) → the day's summary.
 //
 // Demand is last 4 weeks of sales for the same weekday (data.dayFor split over the menu, as the sales sheets are),
-// turned into stock with Settings → What each menu item uses. Runs against the Schedule agent's store (server/invites),
+// turned into stock with My restaurant → What each menu item uses. Runs against the Schedule agent's store (server/invites),
 // like the other ordering nodes. Server only.
 
 import { MENU } from "../menu";
@@ -300,10 +300,10 @@ async function say(c: StockCount, ctx: Ctx, html: string, buttons?: Button[][]) 
 
 // ───────── The nodes ─────────
 
-/** KoreFi → Get Stock Items: Settings → Stock items and Suppliers. */
+/** KoreFi → Get Stock Items: My restaurant → Stock items and Suppliers. */
 function getStockItems(ctx: Ctx) {
   const items = stockItemsOf(ctx.knowledge);
-  if (!items.length) throw new Error("There are no stock items. Add them in Settings → Stock items, one a line, like “Whole milk: gallon, case of 4, keep 10, shelf 32, Milk and dairy, $18 a case”.");
+  if (!items.length) throw new Error("There are no stock items. Add them in My restaurant → Stock items, one a line, like “Whole milk: gallon, case of 4, keep 10, shelf 32, Milk and dairy, $18 a case”.");
   const suppliers = suppliersOf(ctx.knowledge);
   const missing = [...new Set(items.map((i) => i.supplier).filter((s) => !suppliers.some((r) => keyOf(r.name) === keyOf(s))))];
   return {
@@ -315,18 +315,18 @@ function getStockItems(ctx: Ctx) {
       lines: [
         ...items.map((i) => `${i.name}: counted in ${unitName(i, 1) || "each"}, ${i.pack > 1 ? `case of ${i.pack}` : "single"}, keep ${fmtNum(i.keep)}${i.shelf ? `, shelf ${i.shelf}` : ""}, ${i.supplier}${i.price ? `, ${usd(i.price)}` : ""}`),
         ...suppliers.map((s) => `${s.name}: ${s.lead}-day delivery${s.orderDays ? `, orders ${s.orderDays.map((d) => DAY_SHORT[d]).join(" & ")}` : ""}${s.cutoff != null ? `, by ${timeWord(s.cutoff)}` : ""}`),
-        ...(missing.length ? [`No line in Settings → Suppliers for ${list(missing)}: next-day delivery assumed`] : []),
+        ...(missing.length ? [`No line in My restaurant → Suppliers for ${list(missing)}: next-day delivery assumed`] : []),
       ].join("\n"),
     },
   };
 }
 
-/** KoreFi → Get Menu Usage: Settings → What each menu item uses, in each stock item's count unit. */
+/** KoreFi → Get Menu Usage: My restaurant → What each menu item uses, in each stock item's count unit. */
 function getUsage(input: Record<string, unknown>, ctx: Ctx) {
   const items = (Array.isArray(input.items) ? input.items : []) as StockItem[];
   if (!items.length) throw new Error("This step needs Get Stock Items' items.");
   const { usage, problems } = usageOf(ctx.knowledge, items);
-  if (!usage.length) throw new Error("Settings → What each menu item uses is empty. Add lines like “Latte: whole milk 9 oz, espresso beans 18 g”.");
+  if (!usage.length) throw new Error("My restaurant → What each menu item uses is empty. Add lines like “Latte: whole milk 9 oz, espresso beans 18 g”.");
   const used = new Set(usage.map((u) => keyOf(u.menu)));
   const none = MENU.filter((m) => !used.has(keyOf(m.name))).map((m) => m.name);
   return {

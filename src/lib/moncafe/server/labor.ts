@@ -303,7 +303,7 @@ export function findLeakage(rows: Punch[], k: Knowledge, costs: Costs, planned: 
   }
 
   // Missed meal breaks: a rule broken, and where meal-break premiums apply (California: an hour's pay) a cost too.
-  // Settings → Limits → "Missed meal break costs (hours of pay)"; 0 lists them without a cost.
+  // My restaurant → Limits → "Missed meal break costs (hours of pay)"; 0 lists them without a cost.
   const premium = k.limits.breakPremiumHours ?? 0;
   for (const r of rows.filter((x) => x.breakSkipped)) items.push({ kind: "break", outlet: r.outlet, who: r.name, when: r.date, text: `${r.name} worked ${r1((r.clockOut - r.clockIn) / 60)} hours with no meal break, ${dayText(r.date)} at ${r.outlet}${premium ? `: ${premium === 1 ? "an hour's" : `${premium} hours'`} pay owed as a meal-break premium` : ""}`, cost: Math.round(premium * r.pay) });
 
@@ -567,8 +567,8 @@ export function forecastLabor(rows: Punch[], k: Knowledge, costs: Costs, now = n
       week: label,
       sales: `${usd(sales)} expected (last week ${usd(lastWeek)})`,
       accuracy: `Off by ${off}% on a typical day over the last 4 weeks, within 10% on ${within10}% of days`,
-      labor: `${usd(plannedCost)} as Settings staff it (${r1((plannedCost / sales) * 100)}% of sales) → ${usd(neededCost)} as the forecast staffs it (${r1((neededCost / sales) * 100)}%)`,
-      changes: sorted.length ? `${sorted.slice(0, 6).map((c) => `• ${c.text}`).join("\n")}${sorted.length > 6 ? `\n…and ${sorted.length - 6} more` : ""}` : "• Settings' staffing fits every shift",
+      labor: `${usd(plannedCost)} as you staff it now (${r1((plannedCost / sales) * 100)}% of sales) → ${usd(neededCost)} as the forecast staffs it (${r1((neededCost / sales) * 100)}%)`,
+      changes: sorted.length ? `${sorted.slice(0, 6).map((c) => `• ${c.text}`).join("\n")}${sorted.length > 6 ? `\n…and ${sorted.length - 6} more` : ""}` : "• Your staffing fits every shift",
       counts: `${more.length} ${more.length === 1 ? "shift needs" : "shifts need"} one more, ${fewer.length} one fewer`,
       vsSchedule: vsText ? `\n📋 Vs the schedule: ${vsText}` : "\n📋 Next week's schedule isn't built yet: the Schedule agent builds it on Thursday",
     },
@@ -704,7 +704,7 @@ export function checkPayroll(punches: Punch[], payroll: Record<string, unknown>[
       if (expectedRate != null && Math.abs(rate - expectedRate) >= 0.01) {
         const extra = Math.round((rate - expectedRate) * row.hours);
         kind ??= "rate";
-        items.push({ kind: "rate", name, outlet, text: `${name} is paid $${rate.toFixed(2)} an hour, but a ${ROLES[role!].toLowerCase()}'s pay in Settings is $${expectedRate.toFixed(2)}`, cost: Math.max(0, extra), owed: Math.max(0, -extra) });
+        items.push({ kind: "rate", name, outlet, text: `${name} is paid $${rate.toFixed(2)} an hour, but a ${ROLES[role!].toLowerCase()}'s pay in My restaurant is $${expectedRate.toFixed(2)}`, cost: Math.max(0, extra), owed: Math.max(0, -extra) });
       }
     }
     return { name, outlet, role, clocked: hours, paid: row?.hours ?? 0, rate, expectedRate, gross: Math.round(gross), diff: r1((row?.hours ?? 0) - hours), kind };

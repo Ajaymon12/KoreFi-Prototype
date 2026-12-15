@@ -1,5 +1,6 @@
 import { NextResponse, type NextRequest } from "next/server";
-import { GATE_COOKIE, gateEnabled, validSession } from "@/lib/gate";
+import { GATE_COOKIE, gateEnabled } from "@/lib/gate";
+import { personOf } from "@/lib/moncafe/server/people";
 
 // Site gate: with DEMO_USERS set (Vercel), every page and API route needs the kf_gate session cookie from /access.
 // Named .api.ts so it only exists in the normal build; the static GitHub Pages export never sees it.
@@ -12,7 +13,11 @@ export default async function proxy(req: NextRequest) {
   if (pathname.startsWith("/api/moncafe/hooks/")) return NextResponse.next();
   // The hosted clock (Vercel Cron) checks CRON_SECRET itself.
   if (pathname === "/api/moncafe/cron") return NextResponse.next();
-  if (await validSession(req.cookies.get(GATE_COOKIE)?.value)) return NextResponse.next();
+  // Claude has no cookie: the connector checks its own sign-in (server/claude/auth). Approving it (/connect) needs ours.
+  if (pathname === "/api/mcp" || pathname === "/api/oauth/token" || pathname === "/api/oauth/register") return NextResponse.next();
+  // Removed people lose access here. What each role may change is checked by each route (server/http handler).
+  const me = await personOf(req.cookies.get(GATE_COOKIE)?.value).catch((e) => (console.error("[gate]", e), null));
+  if (me) return NextResponse.next();
   if (pathname.startsWith("/api/")) return Response.json({ error: "Sign in required." }, { status: 401 });
   const url = new URL("/access", req.url);
   url.searchParams.set("next", pathname + search);

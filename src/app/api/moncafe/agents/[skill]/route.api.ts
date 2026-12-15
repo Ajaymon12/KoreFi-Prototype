@@ -8,4 +8,4 @@ export const POST = handler(async (_req: Request, { params }: Params<"skill">) =
   const { skill } = await params;
   const f = await skillFlow(skill);
   return f ? Response.json(f) : Response.json({ error: "This agent isn't a live flow yet." }, { status: 404 });
-});
+}, "viewer");

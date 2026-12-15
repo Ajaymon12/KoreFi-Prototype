@@ -1,14 +1,16 @@
 "use client";
 // The agent screen's status and actions, the same on every tab (Overview, Workflow, Runs) so nothing moves
-// when the owner switches tabs: status · Runs on its own · Versions · Run now · Publish.
+// when the owner switches tabs: status · Runs on its own · Versions · Duplicate · Run now · Publish. Viewers get Versions only.
 // Run now runs the latest edits (the draft) straight away; Publish makes them the version that runs on its
 // own, asking the owner to approve steps that send to someone first (ApproveDialog, lib/moncafe/access).
 import { useState } from "react";
-import { Loader, Play } from "lucide-react";
+import { useRouter } from "next/navigation";
+import { Copy, Loader, Play } from "lucide-react";
 import { Badge } from "@/components/shadcn/badge";
 import { Switch } from "@/components/shadcn/switch";
 import { TipButton } from "@/components/mvp3/controls";
-import { mc } from "@/lib/moncafe/client";
+import { mc, useMe } from "@/lib/moncafe/client";
+import { allows } from "@/lib/moncafe/people";
 import { missing, sameFlow, toSteps, type FlowDefinition, type FlowView, type RunView } from "@/lib/moncafe/pieces";
 import { pendingApproval } from "@/lib/moncafe/access";
 import { ApproveDialog } from "./ApproveDialog";
@@ -36,7 +38,9 @@ type Props = {
 };
 
 export function AgentActions({ flow, draft, setFlow, save, onRan, onRestored, toast }: Props) {
-  const [busy, setBusy] = useState<"run" | "publish" | null>(null);
+  const [busy, setBusy] = useState<"run" | "publish" | "copy" | null>(null);
+  const router = useRouter();
+  const me = useMe();
   const [approving, setApproving] = useState(false);
   const steps = toSteps(draft);
   const unpublished = !sameFlow(flow.state?.published, draft);
@@ -76,6 +80,17 @@ export function AgentActions({ flow, draft, setFlow, save, onRan, onRestored, to
       fail(e);
     }
   };
+  const duplicate = async () => {
+    setBusy("copy");
+    try {
+      await save?.();
+      const copy = await mc.duplicateFlow(flow.id);
+      router.push(`/agent?id=flow:${copy.id}&tab=workflow`);
+    } catch (e) {
+      fail(e);
+      setBusy(null);
+    }
+  };
   const toggle = async () => {
     try {
       setFlow(await mc.saveFlow(flow.id, { enabled: !flow.enabled }));
@@ -85,13 +100,27 @@ export function AgentActions({ flow, draft, setFlow, save, onRan, onRestored, to
     }
   };
 
+  const versions = (canRestore: boolean) => <Versions versions={flow.state?.versions ?? []} live={flow.state?.published} draft={draft} canRestore={canRestore} onRestore={restore} />;
+  if (!me) return null;
+  if (!allows(me.role, "editor"))
+    return (
+      <>
+        {versions(false)}
+        <Badge variant="secondary">View only</Badge>
+      </>
+    );
+
   return (
     <>
       <span className="mr-1 flex items-center gap-2 text-body-sm text-(--color-text-secondary)">
         <Switch aria-label="Runs on its own" checked={!!flow.state?.published && flow.enabled} disabled={!flow.state?.published} onCheckedChange={toggle} />
         Runs on its own
       </span>
-      <Versions versions={flow.state?.versions ?? []} live={flow.state?.published} draft={draft} onRestore={restore} />
+      {versions(true)}
+      <TipButton variant="ghost" size="sm" loading={busy === "copy"} tip="Makes a copy, switched off, that you can change without touching this one" onClick={duplicate}>
+        <Copy className="size-4" aria-hidden />
+        Duplicate
+      </TipButton>
       <TipButton variant="secondary" size="sm" disabled={busy === "run"} tip={unpublished && flow.state?.published ? "Runs your latest edits now, as a test. Publish makes them the version that runs on its own" : "Runs it once now"} onClick={run}>
         {busy === "run" ? <Loader className="size-4 animate-spin" aria-hidden /> : <Play className="size-4" aria-hidden />}
         {busy === "run" ? "Running…" : "Run now"}

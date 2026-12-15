@@ -9,4 +9,4 @@ export const POST = handler(async (req) => {
   const { text, history, view } = (await req.json().catch(() => ({}))) as { text?: string; history?: Turn[]; view?: ScheduleFilter };
   if (!text?.trim()) return Response.json({ error: "Nothing was asked." }, { status: 400 });
   return Response.json(await askSchedule(text.trim().slice(0, 1000), Array.isArray(history) ? history : [], view));
-});
+}, "viewer");

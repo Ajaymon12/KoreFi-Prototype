@@ -1,7 +1,9 @@
 "use client";
-import { useRef, useState } from "react";
-import { ChevronDown, ChevronLeft, ChevronRight, Info, Sparkles, SquareMousePointer } from "lucide-react";
+import { useId, useRef, useState } from "react";
+import { Button } from "@/components/shadcn/button";
+import { ChevronDown, ChevronLeft, ChevronRight, Info, Pencil, Sparkles, SquareMousePointer } from "lucide-react";
 import { cn } from "@/lib/utils";
+import { parseLimit } from "@/lib/mvp3/chargebackLimit";
 import * as FX from "@/lib/mvp3/masaFixture";
 import { versusUsual } from "@/lib/mvp3/outletDive";
 import type { WidgetId } from "@/lib/mvp3/dashboards";
@@ -19,7 +21,6 @@ const money = (n: number) => (Number.isInteger(n) ? usd(n) : FX.usd2(n));
 const pct = (a: number, b: number) => (b ? Math.round((a / b) * 100) : 0);
 const and = (xs: string[]) => new Intl.ListFormat("en", { type: "conjunction" }).format(xs);
 const plural = (n: number, w: string) => `${n} ${w}${n === 1 ? "" : "s"}`;
-const over = (x: FX.FxOutlet) => FX.rate(x) > FX.LIMIT;
 const fullName = (x: FX.FxOutlet) => x.store.split(" – ").pop() ?? x.name;
 const chargesAt = (names: readonly string[]) => FX.CHARGES.filter((c) => names.includes(c.outlet));
 const sum = (xs: FX.FxCharge[]) => xs.reduce((n, c) => n + c.amount, 0);
@@ -64,7 +65,7 @@ function InfoTip({ text }: { text: string }) {
 
 function CardHeader({ title, info, action, widget, edit }: { title: string; info?: string; action?: React.ReactNode; widget: WidgetId; edit: EditCard }) {
   return (
-    <div className="flex items-center justify-between gap-3 border-b border-(--color-border-default) px-5 py-3">
+    <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 border-b border-(--color-border-default) px-5 py-3">
       <div className="flex min-w-0 items-center gap-1.5">
         <h3 className="truncate text-body-md font-medium text-(--color-text-primary)">{title}</h3>
         {info && <InfoTip text={info} />}
@@ -327,7 +328,7 @@ export function HeadlineCards({ rows, ranked, all }: { rows: FX.FxOutlet[]; rank
 
 type Problem = { title: string; text: string; value: string; unit: string; outlet?: string };
 
-export function biggestProblems(rows: FX.FxOutlet[]): Problem[] {
+export function biggestProblems(rows: FX.FxOutlet[], limit: number): Problem[] {
   const names = rows.map((x) => x.name);
   const xs = chargesAt(names);
   const total = sum(xs);
@@ -337,8 +338,8 @@ export function biggestProblems(rows: FX.FxOutlet[]): Problem[] {
     cs.forEach((c) => m.set(c.outlet, (m.get(c.outlet) ?? 0) + 1));
     return [...m.entries()].sort((a, b) => b[1] - a[1]);
   };
-  const out: Problem[] = rows.filter(over).map((x) => ({
-    title: `${x.name} is over your ${FX.LIMIT}% limit`,
+  const out: Problem[] = rows.filter((x) => FX.overLimit(x, limit)).map((x) => ({
+    title: `${x.name} is over your ${limit}% limit`,
     text: `${FX.rateLabel(x)} of app sales from ${plural(x.errors, "order")}.`,
     value: usd(x.charged),
     unit: ofAll(x.charged),
@@ -424,12 +425,62 @@ export function Problems({ items, onOpen, edit }: { items: Problem[]; onOpen: (o
 
 // ───────── 3. Chargebacks by outlet ─────────
 
-export function OutletRanks({ rows, ranked, all, onOpen, edit }: { rows: FX.FxOutlet[]; ranked: FX.FxOutlet[]; all: boolean; onOpen: (outlet: string) => void; edit: EditCard }) {
+/** The owner's own limit: type a share of sales, and every outlet over it is flagged. */
+function LimitForm({ limit, onSave, onClose }: { limit: number; onSave: (n: number) => void; onClose: () => void }) {
+  const id = useId();
+  const [text, setText] = useState(String(limit));
+  const value = parseLimit(text);
+  return (
+    <form
+      noValidate
+      onSubmit={(e) => {
+        e.preventDefault();
+        if (value === null) return;
+        onSave(value);
+        onClose();
+      }}
+      onKeyDown={(e) => e.key === "Escape" && onClose()}
+      className="flex flex-wrap items-center gap-x-3 gap-y-2 border-b border-(--color-border-default) px-5 py-3 text-body-md text-(--color-text-primary)"
+    >
+      <label htmlFor={id}>Flag an outlet when chargebacks go over</label>
+      <span className="flex items-center gap-2">
+        <input
+          id={id}
+          type="number"
+          inputMode="decimal"
+          min={0}
+          max={100}
+          step={0.1}
+          autoFocus
+          onFocus={(e) => e.target.select()}
+          value={text}
+          onChange={(e) => setText(e.target.value)}
+          aria-invalid={value === null}
+          aria-describedby={value === null ? `${id}-error` : undefined}
+          className={cn("h-9 w-20 rounded-medium border border-(--color-border-default) bg-(--color-background-secondary) px-2.5 text-right text-body-md text-(--color-text-primary) tabular-nums aria-invalid:border-(--color-text-danger)", focusRing)}
+        />
+        % of sales
+      </span>
+      <span className="ml-auto flex items-center gap-2">
+        <Button variant="ghost" size="sm" onClick={onClose}>Cancel</Button>
+        <Button size="sm" disabled={value === null || value === limit} type="submit">Save</Button>
+      </span>
+      {value === null && (
+        <p id={`${id}-error`} role="alert" className={cn(sm, "w-full text-(--color-text-danger)")}>
+          Enter a number from 0 to 100.
+        </p>
+      )}
+    </form>
+  );
+}
+
+export function OutletRanks({ rows, ranked, all, limit, onLimit, onOpen, edit }: { rows: FX.FxOutlet[]; ranked: FX.FxOutlet[]; all: boolean; limit: number; onLimit: (n: number) => void; onOpen: (outlet: string) => void; edit: EditCard }) {
   const charged = rows.reduce((n, x) => n + x.charged, 0);
   const errors = rows.reduce((n, x) => n + x.errors, 0);
   const sales = rows.reduce((n, x) => n + x.sales, 0);
   const won = rows.reduce((n, x) => n + x.won, 0);
   const zero = rows.filter((x) => !x.charged);
+  const [setting, setSetting] = useState(false);
   const cols: Col<FX.FxOutlet>[] = [
     { key: "outlet", header: "Outlet", cell: (x) => <span className="truncate">{x.name}</span> },
     { key: "charged", header: "Charged back", cell: (x) => usd(x.charged) },
@@ -438,7 +489,7 @@ export function OutletRanks({ rows, ranked, all, onOpen, edit }: { rows: FX.FxOu
       key: "rate",
       header: "% of sales",
       cell: (x) =>
-        over(x) ? (
+        FX.overLimit(x, limit) ? (
           <>
             <Dot color="var(--color-text-danger)" />
             <span className="font-medium text-(--color-text-danger)">{FX.rateLabel(x)}</span>
@@ -456,12 +507,21 @@ export function OutletRanks({ rows, ranked, all, onOpen, edit }: { rows: FX.FxOu
         widget="outlets"
         edit={edit}
         action={
-          <>
+          <button
+            type="button"
+            onClick={() => setSetting((o) => !o)}
+            aria-expanded={setting}
+            aria-label={`Over your ${limit}% limit. Change the limit`}
+            title="Change the limit"
+            className={cn("inline-flex h-7 items-center gap-1.5 rounded-medium px-2 hover:bg-(--color-neutral-lightest) hover:text-(--color-text-primary)", focusRing)}
+          >
             <Dot color="var(--color-text-danger)" />
-            Over your {FX.LIMIT}% limit
-          </>
+            Over your {limit}% limit
+            <Pencil className="size-3" aria-hidden />
+          </button>
         }
       />
+      {setting && <LimitForm limit={limit} onSave={onLimit} onClose={() => setSetting(false)} />}
       <DataTable
         label="Chargebacks by outlet"
         cols={cols}
@@ -542,7 +602,7 @@ function errorsBy(outlet: string, by: ErrorsBy) {
   return FX.daysFor(outlet).map((n, j) => ({ label: FX.WEEK_DAYS[j] as string, name: FULL_DAY[FX.WEEK_DAYS[j]], n, hint: "" }));
 }
 
-export function OutletTabs({ ranked, rows, sel, onSelect, sectionRef, onSeeOrders, edit }: { ranked: FX.FxOutlet[]; rows: FX.FxOutlet[]; sel: string; onSelect: (outlet: string) => void; sectionRef: React.Ref<HTMLElement>; onSeeOrders?: (outlet: string) => void; edit: EditCard }) {
+export function OutletTabs({ ranked, rows, limit, sel, onSelect, sectionRef, onSeeOrders, edit }: { ranked: FX.FxOutlet[]; rows: FX.FxOutlet[]; limit: number; sel: string; onSelect: (outlet: string) => void; sectionRef: React.Ref<HTMLElement>; onSeeOrders?: (outlet: string) => void; edit: EditCard }) {
   const tabs = useRef<HTMLDivElement>(null);
   const [more, setMore] = useState(false);
   const [by, setBy] = useState<ErrorsBy>("day");
@@ -620,7 +680,7 @@ export function OutletTabs({ ranked, rows, sel, onSelect, sectionRef, onSeeOrder
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div className="flex items-center gap-2">
             <p className="text-subtitle-md leading-normal font-medium text-(--color-text-primary)">{fullName(x)}</p>
-            {over(x) && <span className={cn(sm, "inline-flex h-6 items-center rounded-circle bg-(--color-neutral-light) px-2.5 font-medium text-(--color-text-primary)")}>Over {FX.LIMIT}% limit</span>}
+            {FX.overLimit(x, limit) && <span className={cn(sm, "inline-flex h-6 items-center rounded-circle bg-(--color-neutral-light) px-2.5 font-medium text-(--color-text-primary)")}>Over {limit}% limit</span>}
           </div>
           {onSeeOrders && (
             <button type="button" onClick={() => onSeeOrders(x.name)} className={cn(sm, "inline-flex items-center gap-0.5 text-(--color-text-clickable) hover:underline", focusRing)}>
@@ -633,7 +693,7 @@ export function OutletTabs({ ranked, rows, sel, onSelect, sectionRef, onSeeOrder
         <div className="grid grid-cols-2 gap-3 @xl:grid-cols-4">
           <Stat label="Charged back" value={usd(x.charged)} sub={`${pct(x.charged, total)}% of all chargebacks`} />
           <Stat label="Error orders" value={String(x.errors)} sub={versusUsual(x.errors, x.usual)} />
-          <Stat label="Chargeback rate" value={FX.rateLabel(x)} tone={over(x) ? "danger" : undefined} sub={`Your limit ${FX.LIMIT}%`} />
+          <Stat label="Chargeback rate" value={FX.rateLabel(x)} tone={FX.overLimit(x, limit) ? "danger" : undefined} sub={`Your limit ${limit}%`} />
           <Stat label="Won back" value={usd(x.won)} tone="success" sub={st.disputed ? `${pct(st.won, st.disputed)}% of ${money(st.disputed)} disputed` : "Nothing disputed yet"} />
         </div>
 

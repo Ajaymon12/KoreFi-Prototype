@@ -1,5 +1,6 @@
 import { readFile as readFile_ } from "node:fs/promises";
 import { handler } from "@/lib/moncafe/server/http";
+import { record } from "@/lib/moncafe/server/people";
 import { fileAsked, readStore, receiveFile } from "@/lib/moncafe/server/invites";
 import { FileError, isFileKind, readFile, sheetLinkIn, toCsv } from "@/lib/moncafe/server/files";
 import { suppliersOf } from "@/lib/moncafe/server/ordering";
@@ -14,7 +15,7 @@ const MAX = 5 * 1024 * 1024;
 
 /**
  * The Auto ordering agent's files (server/files). GET ?sample=shifts|order-list|staff: a CSV to try it with (this
- * week's shifts from the KoreFi schedule; the order list in Settings; the staff list). GET ?kind=…: the file kept for it. GET: what's asked for.
+ * week's shifts from the KoreFi schedule; the order list in My restaurant; the staff list). GET ?kind=…: the file kept for it. GET: what's asked for.
  */
 export const GET = handler(async (req: Request) => {
   const q = new URL(req.url).searchParams;
@@ -55,10 +56,14 @@ export const POST = handler(async (req: Request) => {
     const kind = form.get("kind");
     if (!(file instanceof File)) throw new FileError("Add a file.");
     if (file.size > MAX) throw new FileError("That file is over 5 MB.");
-    return Response.json(await receiveFile({ kind: isFileKind(kind) ? kind : undefined, name: file.name, bytes: new Uint8Array(await file.arrayBuffer()), from: "chat" }));
+    const got = await receiveFile({ kind: isFileKind(kind) ? kind : undefined, name: file.name, bytes: new Uint8Array(await file.arrayBuffer()), from: "chat" });
+    await record(req, { action: "restaurant", text: `Sent ${file.name}`, detail: got.summary });
+    return Response.json(got);
   }
   const body = (await req.json().catch(() => ({}))) as { sheetUrl?: string; kind?: string };
   const url = sheetLinkIn(body.sheetUrl ?? "");
   if (!url) throw new FileError("Paste a Google Sheet link (docs.google.com/spreadsheets/…).");
-  return Response.json(await receiveFile({ kind: isFileKind(body.kind) ? body.kind : undefined, name: "Google Sheet", sheetUrl: url, from: "chat" }));
+  const got = await receiveFile({ kind: isFileKind(body.kind) ? body.kind : undefined, name: "Google Sheet", sheetUrl: url, from: "chat" });
+  await record(req, { action: "restaurant", text: `Sent a Google Sheet`, detail: got.summary });
+  return Response.json(got);
 });

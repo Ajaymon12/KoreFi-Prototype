@@ -3,21 +3,23 @@
 // workflow and Flows canvas (Mobbin), built from KoreFi's components:
 //  header  — Agents / name ▾ (rename, delete), status, Saved; "Runs on its own", Test run, Publish.
 //  canvas  — the steps as nodes showing what each last made, each with its own Run (Canvas.tsx).
-//  panel   — the selected step's settings on the right (StepPanel.tsx).
+//  panel   — the selected step's settings on the right (StepPanel.tsx), or "Edit with chat" (EditChat.tsx).
 // Edits save to the draft automatically; only Publish changes what runs on its own. ?run=<id> shows that run
 // on the canvas (from the Runs tab).
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
-import { ChevronDown, Info, Loader, Pencil, Trash2, X } from "lucide-react";
+import { ChevronDown, Info, Loader, MessageSquare, Pencil, Trash2, X } from "lucide-react";
 import { Button } from "@/components/shadcn/button";
 import { Toast } from "@/components/ui/Toast";
-import { mc, useMc } from "@/lib/moncafe/client";
-import { defaultsFor, fromSteps, sameFlow, withTemplateNotes, toSteps, type FlowView, type Op, type Piece, type RunView, type Step } from "@/lib/moncafe/pieces";
+import { mc, useMc, useMe } from "@/lib/moncafe/client";
+import { allows } from "@/lib/moncafe/people";
+import { defaultsFor, fromSteps, sameFlow, withTemplateNotes, toSteps, type FlowDefinition, type FlowView, type Op, type Piece, type RunView, type Step } from "@/lib/moncafe/pieces";
 import { SetupNotice, ago } from "../parts";
 import { AgentHeader } from "../AgentHeader";
 import { FollowUps } from "./FollowUps";
 import { Canvas, type NodeState } from "./Canvas";
 import { PiecePicker } from "./PiecePicker";
+import { EditChat } from "./EditChat";
 import { StepPanel } from "./StepPanel";
 import { AgentActions, AgentStatus } from "./AgentActions";
 import { pendingApproval } from "@/lib/moncafe/access";
@@ -27,28 +29,45 @@ type Props = { flowId: string; agentId: string; title?: string; runId?: string |
 
 export function FlowBuilder({ flowId, agentId, title, runId }: Props) {
   const flow = useMc(() => mc.flow(flowId), flowId);
+  const me = useMe();
   if (flow.error) return <SetupNotice className="m-6" error={flow.error.message} />;
-  if (!flow.data)
+  if (!flow.data || !me)
     return (
       <div className="grid flex-1 place-items-center">
         <Loader className="size-6 animate-spin text-(--color-text-tertiary)" />
       </div>
     );
-  return <Builder initial={flow.data} agentId={agentId} title={title} runId={runId ?? null} />;
+  return <Builder key={flow.data.id} canEdit={allows(me.role, "editor")} initial={flow.data} agentId={agentId} title={title} runId={runId ?? null} />;
 }
 
 type Picker = { anchor: DOMRect; after: number; replace?: boolean } | null;
 type Tested = Record<string, { output?: unknown; error?: string; at: number; ms?: number }>;
 
-function Builder({ initial, agentId, title, runId }: { initial: FlowView; agentId: string; title?: string; runId: string | null }) {
+function Builder({ initial, canEdit, agentId, title, runId }: { initial: FlowView; /** False for viewers: everything shows, nothing changes. */ canEdit: boolean; agentId: string; title?: string; runId: string | null }) {
   const router = useRouter();
   const fileChat = useFileChat(agentId);
   const id = initial.id;
-  const [flow, setFlow] = useState(initial);
+  const [flow, setFlowState] = useState(initial);
+  // Saves go one at a time, each on top of the last, so the server can tell someone else's change from our own.
+  const base = useRef(initial.updated_at);
+  const queue = useRef<Promise<unknown>>(Promise.resolve());
+  const setFlow = useCallback((f: FlowView) => {
+    base.current = f.updated_at;
+    setFlowState(f);
+  }, []);
+  const saveDraft = useCallback(
+    (patch: { name: string; definition: FlowDefinition }) => {
+      const next = queue.current.then(async () => setFlow(await mc.saveFlow(id, { ...patch, base: base.current })));
+      queue.current = next.catch(() => {});
+      return next;
+    },
+    [id, setFlow],
+  );
   const [name, setName] = useState(initial.name);
   const [steps, setSteps] = useState<Step[]>(() => toSteps(initial.definition));
   const [sel, setSel] = useState<number | null>(null);
   const [panel, setPanel] = useState(false);
+  const [chat, setChat] = useState(false);
   const [picker, setPicker] = useState<Picker>(null);
   const [saving, setSaving] = useState(false);
   const [testing, setTesting] = useState<number | null>(null);
@@ -95,7 +114,7 @@ function Builder({ initial, agentId, title, runId }: { initial: FlowView; agentI
     setSaving(true);
     const t = setTimeout(async () => {
       try {
-        setFlow(await mc.saveFlow(id, { name, definition: fromSteps(steps) }));
+        await saveDraft({ name, definition: fromSteps(steps) });
       } catch (e) {
         setToast(e instanceof Error ? e.message : String(e));
       } finally {
@@ -103,17 +122,19 @@ function Builder({ initial, agentId, title, runId }: { initial: FlowView; agentI
       }
     }, 600);
     return () => clearTimeout(t);
-  }, [steps, name, id]);
+  }, [steps, name, saveDraft]);
 
   const draft = fromSteps(steps);
+  const agentSkill = flow.state?.skillId ?? flow.state?.copyOf?.skillId;
   // Purpose lines and stages from the agent's template, for steps saved before they had their own (display only).
-  const shown = useMemo(() => withTemplateNotes(steps, flow.state?.skillId), [steps, flow.state?.skillId]);
-  const saveLayout = useCallback((layout: Record<string, { x: number; y: number }>) => void mc.saveFlow(id, { layout }).catch(() => {}), [id]);
+  const shown = useMemo(() => withTemplateNotes(steps, agentSkill), [steps, agentSkill]);
+  const saveLayout = useCallback((layout: Record<string, { x: number; y: number }>) => void (canEdit && mc.saveFlow(id, { layout }).catch(() => {})), [id, canEdit]);
   const unpublished = !sameFlow(flow.state?.published, draft);
   // Steps that send to someone and aren't approved as they are now (Canvas tag, step panel).
   const pendingNames = new Set(pendingApproval(flow.state, draft).map((s) => s.name));
 
   const edit = (fn: (s: Step[]) => Step[]) => {
+    if (!canEdit) return;
     setViewing(null);
     setSteps(fn);
   };
@@ -136,7 +157,7 @@ function Builder({ initial, agentId, title, runId }: { initial: FlowView; agentI
     setPicker(null);
   };
 
-  const flush = async () => setFlow(await mc.saveFlow(id, { name, definition: fromSteps(steps) }));
+  const flush = () => saveDraft({ name, definition: fromSteps(steps) });
   const fail = (e: unknown) => setToast(e instanceof Error ? e.message : String(e));
 
   const onRestored = (f: FlowView, n: number) => {
@@ -215,7 +236,7 @@ function Builder({ initial, agentId, title, runId }: { initial: FlowView; agentI
   const stepIndex = sel !== null ? Math.min(sel, steps.length - 1) : null;
   const runResult = viewing && stepIndex !== null ? viewing.steps.find((s) => s.name === (stepIndex === 0 ? "trigger" : `step_${stepIndex}`)) ?? null : null;
 
-  const nameControl = renaming ? (
+  const nameControl = !canEdit ? (title ?? name) : renaming ? (
     <input autoFocus defaultValue={name} aria-label="Agent name" onBlur={(e) => (setName(e.target.value.trim() || name), setRenaming(false))} onKeyDown={(e) => e.key === "Enter" && (e.target as HTMLInputElement).blur()} className="rounded-small border border-(--color-primary) px-1.5 py-0.5 outline-none" />
   ) : (
     <span className="relative inline-flex">
@@ -270,7 +291,7 @@ function Builder({ initial, agentId, title, runId }: { initial: FlowView; agentI
             runningStep={testing}
             nodes={nodes}
             pending={pendingNames}
-            readOnly={!!viewing}
+            readOnly={!!viewing || !canEdit}
             after={steps.some((s) => s.op === "build_schedule") ? <FollowUps /> : undefined}
             top={
               fileRun && fileKind ? (
@@ -285,6 +306,11 @@ function Builder({ initial, agentId, title, runId }: { initial: FlowView; agentI
                     Back to editing
                   </Button>
                 </Notice>
+              ) : !canEdit ? (
+                <Notice>
+                  <Info className="size-4 shrink-0 text-(--color-text-secondary)" aria-hidden />
+                  <span className="pr-2.5">You can look around but not change this agent. Ask an admin for Editor access.</span>
+                </Notice>
               ) : unpublished && !flow.state?.published ? (
                 <Notice>
                   <Info className="size-4 shrink-0 text-(--color-text-secondary)" aria-hidden />
@@ -293,9 +319,23 @@ function Builder({ initial, agentId, title, runId }: { initial: FlowView; agentI
               ) : null
             }
           />
+          {canEdit && (!chat || panel) && (
+            <Button
+              variant="outline"
+              onClick={() => {
+                select(null);
+                setChat(true);
+              }}
+              className="absolute top-3 left-3 z-10 bg-(--color-background-secondary)"
+            >
+              <MessageSquare className="size-4" aria-hidden />
+              Edit with chat
+            </Button>
+          )}
           {picker && <PiecePicker anchor={picker.anchor} trigger={picker.replace ? picker.after === 0 : false} onPick={pick} onClose={() => setPicker(null)} />}
         </div>
 
+        {canEdit && chat && <EditChat flowId={id} steps={steps} hidden={panel && stepIndex !== null} onApply={(next) => edit(() => next)} onClose={() => setChat(false)} />}
         {panel && stepIndex !== null && (
           <StepPanel
             key={`${stepIndex}-${steps[stepIndex].piece}-${steps[stepIndex].op}-${viewing?.id ?? ""}`}
@@ -312,6 +352,7 @@ function Builder({ initial, agentId, title, runId }: { initial: FlowView; agentI
             tested={tested[steps[stepIndex].name] ?? null}
             result={viewing ? runResult ?? { name: "", title: "", status: "skipped", ms: 0 } : null}
             runSteps={viewing?.steps}
+            locked={!canEdit}
             approval={pendingNames.has(steps[stepIndex].name) ? "pending" : "approved"}
           />
         )}

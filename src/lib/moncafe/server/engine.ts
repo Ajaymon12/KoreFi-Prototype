@@ -17,7 +17,9 @@ import { orderingNow, orderingWaitOver, readStore, saveSchedule } from "./invite
 import { fileKindOf, ORDERING_STEPS, type Source } from "./ordering";
 import { INVENTORY_STEPS } from "./inventory";
 import { readFile } from "./files";
-import { placeCall, sendWhatsApp, whatsappConfigured } from "./twilio";
+import { placeCall, whatsappConfigured } from "./twilio";
+import { sendblueConfigured } from "./sendblue";
+import { sendToPhone } from "./phone";
 import { toWhatsApp } from "./whatsapp";
 import { forecastFrom, getTimesheets, leakageFrom, payrollFrom, watchOvertime } from "./labor";
 import { DAY, isoDay, lastWeekMonday } from "../time";
@@ -226,14 +228,15 @@ async function runAction(piece: string, op: string, input: Record<string, unknow
       return { message_id: m.message_id, chat_id: m.chat.id, text: m.text };
     }
     case "whatsapp/send_message": {
-      if (!whatsappConfigured()) throw new Error("Add the TWILIO_ settings to .env.local to send WhatsApp messages.");
+      if (!whatsappConfigured() && !sendblueConfigured()) throw new Error("Add the TWILIO_ or SENDBLUE_ settings to .env.local to message phones.");
       const to = asText(input.to).trim() || "manager";
-      const phone = to.toLowerCase() === "manager" ? (await readStore()).wa?.manager : Number(to.replace(/\D/g, "")) || undefined;
-      if (!phone) throw new Error(to.toLowerCase() === "manager" ? "No manager on WhatsApp yet. From the manager's phone, write “manager” to the KoreFi WhatsApp number." : "Write the number with its country code, like 13125550183.");
+      const store = await readStore();
+      const phone = to.toLowerCase() === "manager" ? store.wa?.manager : Number(to.replace(/\D/g, "")) || undefined;
+      if (!phone) throw new Error(to.toLowerCase() === "manager" ? "No manager on a phone yet. From the manager's phone, write “manager” to the KoreFi WhatsApp or Sendblue number." : "Write the number with its country code, like 13125550183.");
       const text = asText(input.text);
       if (!text.trim()) throw new Error("The message is empty.");
       const body = `${toWhatsApp(text)}${asText(input.invite_week) ? "\n\nReply *invite* to send staff their shifts." : ""}`;
-      await sendWhatsApp(phone, body);
+      await sendToPhone(store)(phone, body);
       return { to: phone, text: body };
     }
     case "phone/call": {
@@ -529,7 +532,7 @@ export async function alertFailure(flowId: string, kind: string, error: string) 
     if (Date.now() - at < ALERT_EVERY) return;
     const c = await telegramConnection("").catch(() => null);
     const chat = c?.meta.defaultChatId;
-    if (!c || !chat) return;
+    if (!c || !chat || !(await getKnowledge()).alertOnFailure) return;
     await db.update("mc_flows", f.id, { state: { ...f.state, alertedAt: Date.now() } });
     const text = `⚠️ <b>${escapeHtml(f.name)}</b> didn't finish (${KIND_WORDS[kind] ?? "run"}).\n${escapeHtml(error.slice(0, 600))}\n\nKoreFi → Agents → ${escapeHtml(f.name)} → Runs shows where it stopped. You won't hear about this agent again for an hour.`;
     await sendMessage(c.secret, String(chat), text, true);

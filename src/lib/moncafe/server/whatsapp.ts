@@ -1,4 +1,4 @@
-// The Schedule agent on WhatsApp: everyone gets private messages, there's no group. It sits on top of server/cover
+// The Schedule agent on people's own phones (WhatsApp, or Sendblue: server/phone): everyone gets private messages, there's no group. It sits on top of server/cover
 // without changing its rules. A WhatsApp person is a staff member whose id is their phone number, and buttons become
 // "Reply 3 for Yes". Takes its own `send`, so it can be tested without Twilio.
 //
@@ -12,8 +12,8 @@ import { parseManager, parseStaff } from "./phrases";
 import type { Button } from "./telegram";
 import type { ChatTurn } from "./agent";
 
-/** `ids`: phones that have written. `buttons`: what each number means, per phone. */
-export type WhatsApp = { ids: number[]; manager?: number; buttons: Record<string, Record<string, string>>; next: number; since?: number; seen: string[] };
+/** `ids`: phones that have written. `sendblue`: the ones that wrote there; `sbSince`: when its messages started being read. `buttons`: what each number means, per phone. */
+export type WhatsApp = { ids: number[]; manager?: number; buttons: Record<string, Record<string, string>>; next: number; since?: number; seen: string[]; sendblue?: number[]; sbSince?: number };
 export const emptyWhatsApp = (): WhatsApp => ({ ids: [], buttons: {}, next: 1, seen: [] });
 export type Send = (phone: number, body: string) => Promise<unknown>;
 
@@ -54,7 +54,7 @@ export function withWhatsApp(ctx: Ctx, store: Store, send: Send, from?: number |
       await send(phone, withNumbers(wa, phone, html, buttons));
     } catch (e) {
       // The rest still goes out. Most likely they haven't written in 24 hours, or the trial's messages ran out.
-      await base.manager(ctx.chat, `⚠️ A WhatsApp message wasn't sent. ${e instanceof Error ? e.message : String(e)}`).catch(() => {});
+      await base.manager(ctx.chat, `⚠️ A message to a phone wasn't sent. ${e instanceof Error ? e.message : String(e)}`).catch(() => {});
     }
   };
   return {
@@ -152,8 +152,9 @@ async function askKoreFi(phone: number, text: string, reply: (html: string) => P
     const r = await chatAgent(text, history);
     const flow = r.flow ? `\n\n📝 ${r.flow.on ? "Updated" : "Saved as a draft, switched off"}: *${r.flow.name}* (${r.flow.runs}). ${r.flow.on ? "" : "Turn it on in KoreFi → Agents when it looks right."}` : "";
     const choices = r.choices?.length ? `\n\n${r.choices.map((c) => `• ${c}`).join("\n")}` : "";
+    const saved = r.remembered?.length ? `\n\n🧠 Saved: ${r.remembered.map((f) => f.text).join(" · ")}` : "";
     talk.set(phone, [...history, { role: "user" as const, text }, { role: "assistant" as const, text: r.text }].slice(-8));
-    await reply(`${escapeHtml(mdToWhatsApp(r.text))}${flow.trim() ? escapeHtml(flow) : ""}${escapeHtml(choices)}`);
+    await reply(`${escapeHtml(mdToWhatsApp(r.text))}${flow.trim() ? escapeHtml(flow) : ""}${escapeHtml(saved)}${escapeHtml(choices)}`);
   } catch (e) {
     console.warn("[moncafe] WhatsApp question not answered:", e instanceof Error ? e.message : e);
     await reply("Sorry, I couldn't answer that just now. Try again in a minute.");

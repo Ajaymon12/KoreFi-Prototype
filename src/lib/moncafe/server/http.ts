@@ -6,8 +6,10 @@ import { SheetError } from "./sheets";
 import { FileError } from "./files";
 import type { ConnectionRow } from "./engine";
 import type { ConnectionView } from "../pieces";
+import { allows, type AccessRole } from "../people";
+import { whoIs } from "./people";
 
-/** These routes have no sign-in: they answer only on this machine unless MONCAFE_ALLOW_REMOTE=true. */
+/** These routes answer only on this machine unless MONCAFE_ALLOW_REMOTE=true (the hosted demo, behind its sign-in). */
 const LOCAL = /^(localhost|127\.0\.0\.1|\[::1\])(:\d+)?$/;
 
 export function guard(req: Request): Response | null {
@@ -24,12 +26,25 @@ export function fail(e: unknown): Response {
   return Response.json({ error: message }, { status: e instanceof TelegramError || e instanceof SheetError || e instanceof FileError ? 400 : 500 });
 }
 
-/** Wraps a handler with the localhost/setup guard and error → JSON. */
-export function handler<A extends unknown[]>(fn: (req: Request, ...rest: A) => Promise<Response>) {
+/** What someone needs to be for this; null when they may go on. */
+async function refuse(req: Request, need: AccessRole): Promise<Response | null> {
+  const me = await whoIs(req);
+  if (!me) return Response.json({ error: "Sign in required." }, { status: 401 });
+  if (allows(me.role, need)) return null;
+  return Response.json({ error: need === "admin" ? "Only an admin can change this." : "You can look but not change things here. Ask an admin for Editor access." }, { status: 403 });
+}
+
+/**
+ * Wraps a handler with the localhost/setup guard, the role check and error → JSON. `need`: the role it takes. Left out,
+ * reading takes a viewer and anything else an editor, so a new route that changes something is never open to viewers.
+ */
+export function handler<A extends unknown[]>(fn: (req: Request, ...rest: A) => Promise<Response>, need?: AccessRole) {
   return async (req: Request, ...rest: A) => {
     const blocked = guard(req);
     if (blocked) return blocked;
     try {
+      const refused = await refuse(req, need ?? (req.method === "GET" ? "viewer" : "editor"));
+      if (refused) return refused;
       return await fn(req, ...rest);
     } catch (e) {
       return fail(e);

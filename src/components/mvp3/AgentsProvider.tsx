@@ -25,7 +25,8 @@ const TOOL_WORK: Record<string, string> = {
   get_chargebacks: "Looked up chargebacks",
   get_costs: "Read your cost settings",
   check_labor: "Checked labor",
-  get_restaurant_info: "Read your Settings",
+  get_restaurant_info: "Read My restaurant",
+  remember_preference: "Saved your preference",
   list_flows: "Read your agents",
   draft_flow: "Built a draft flow",
   change_flow_schedule: "Changed the flow's schedule",
@@ -331,7 +332,9 @@ export function AgentsProvider({ children }: { children: React.ReactNode }) {
           if (!alive) return;
           setDashboards((ds) =>
             ds.map((d) => {
-              const f = flows.find((x) => x.enabled && x.state?.dashboard?.id === d.id);
+              const keeps = flows.filter((x) => x.enabled && x.state?.dashboard?.id === d.id);
+              // A duplicate only takes a dashboard over when the original is off.
+              const f = keeps.find((x) => !x.state.copyOf) ?? keeps[0];
               const dash = f?.state?.dashboard;
               if (!f || !dash) return d;
               const at = new Date(dash.updatedAt);
@@ -692,7 +695,9 @@ export function AgentsProvider({ children }: { children: React.ReactNode }) {
             lines: rest,
             work: work.length ? work : ["Read your question"],
             ...(r.choices?.length && { followUps: r.choices }),
-            ...(r.flow && { link: { label: `Review ${r.flow.name} (${r.flow.on ? "on" : "off"}, ${r.flow.runs})`, href: r.flow.link } }),
+            ...(r.flow
+              ? { link: { label: `Review ${r.flow.name} (${r.flow.on ? "on" : "off"}, ${r.flow.runs})`, href: r.flow.link } }
+              : r.remembered?.length && { link: { label: "See your preferences", href: "/settings?section=preferences" } }),
             ...(r.numbers.unverified.length && { look: { tone: "warning" as const, text: `Not found in KoreFi's numbers: ${r.numbers.unverified.join(", ")}. Treat these as estimates.` } }),
           };
         },

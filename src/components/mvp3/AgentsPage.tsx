@@ -16,7 +16,8 @@ import { focusRing, iconButton } from "@/components/mvp3/styles";
 import { Button } from "@/components/ui/Button";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/shadcn/dropdown-menu";
 import { MONCAFE_SKILL_FLOWS } from "@/components/moncafe/AgentFlow";
-import { mc, useMc } from "@/lib/moncafe/client";
+import { mc, useMc, useMe } from "@/lib/moncafe/client";
+import { allows } from "@/lib/moncafe/people";
 import { TEMPLATES, fromSteps, toSteps, triggerLabel, type FlowView } from "@/lib/moncafe/pieces";
 
 /** Mon' Cafe's agents are real flows (components/moncafe): its cards follow the flows in Supabase. */
@@ -130,6 +131,18 @@ export function AgentCard({ c, real, plain = false }: { c: Card; real: boolean; 
   const limited = !!account.limited;
   const flowCard = isFlowCard(account.id, c.id);
   const w = flowCard ? null : getWorkflow(c.id);
+  const me = useMe();
+  const [copyError, setCopyError] = useState<string | null>(null);
+  const duplicateFlow = async () => {
+    setCopyError(null);
+    try {
+      // A KoreFi agent nobody has opened yet gets its flow first.
+      const from = c.id.startsWith("flow:") ? c.id.slice(5) : (await mc.agentFlow(c.id)).id;
+      router.push(`/agent?id=flow:${(await mc.duplicateFlow(from)).id}&tab=workflow`);
+    } catch (e) {
+      setCopyError(e instanceof Error ? e.message : String(e));
+    }
+  };
   const b = BADGE[c.kind];
   return (
     <li
@@ -151,6 +164,7 @@ export function AgentCard({ c, real, plain = false }: { c: Card; real: boolean; 
         <Link href={`/agent?id=${c.id}`} className="min-w-0 flex-1 truncate text-body-lg font-medium text-(--color-text-primary) outline-none after:absolute after:inset-0 after:rounded-xlarge focus-visible:after:outline-2 focus-visible:after:outline-offset-2 focus-visible:after:outline-(--color-focus-primary)">
             {c.title}
           </Link>
+        {flowCard && <CardMenu c={c} onDuplicate={me && allows(me.role, "editor") ? () => void duplicateFlow() : undefined} />}
         {w && (
           <CardMenu
             c={c}
@@ -167,6 +181,11 @@ export function AgentCard({ c, real, plain = false }: { c: Card; real: boolean; 
         )}
       </div>
       <p className="mt-3 line-clamp-2 min-h-[2lh] text-body-md text-(--color-text-secondary)">{c.blurb}</p>
+      {copyError && (
+        <p role="alert" className="mt-2 text-body-sm text-(--color-text-danger)">
+          {copyError}
+        </p>
+      )}
       <div className="mt-4 flex min-w-0 items-center gap-2 text-body-sm text-(--color-text-secondary)">
         {(!plain || c.kind === "draft") && (
           <span className={cn("inline-flex shrink-0 items-center gap-1 rounded-circle px-2 py-0.5 text-body-sm font-medium shadow-[0_0_0_1px_var(--color-border-default)]", b.cls)}>
@@ -227,7 +246,7 @@ export function useAgentCards(): Card[] {
       }),
     );
     // Mon' Cafe: the flows it made from templates are agents too.
-    const own: Card[] = (flows ?? []).filter((x) => !x.state?.skillId).map((x) => ({ id: `flow:${x.id}`, title: x.name, blurb: `${toSteps(x.definition).length - 1} steps · ${toSteps(x.definition).slice(1).map((st) => st.displayName).join(" → ")}`, kind: flowKind(x) === "live" ? "live" : "draft", meta: flowMeta(x) }));
+    const own: Card[] = (flows ?? []).filter((x) => !x.state?.skillId).map((x) => ({ id: `flow:${x.id}`, title: x.name, blurb: `${toSteps(x.definition).length - 1} steps · ${toSteps(x.definition).slice(1).map((st) => st.displayName).join(" → ")}`, kind: flowKind(x) === "live" ? "live" : "draft", agent: FOLDERS.find((f) => f.skills.some((s) => s.id === x.state?.copyOf?.skillId))?.agent, meta: flowMeta(x) }));
     skills.push(...own);
     const drafts: Card[] = [
       ...created.map((w): Card => ({ id: w.id, title: w.title, blurb: w.overview, kind: "draft", agent: w.agent, hue: w.hue, meta: "Edited just now" })),
@@ -248,6 +267,7 @@ export function AgentsPage() {
   const router = useRouter();
   const { account } = useAccount();
   const { newAgent } = useAgents();
+  const me = useMe();
   const isNew = account.stage === "new";
   // Agave Kitchen and Mon' Cafe: grouped by category, with no status and a Run button on the cards.
   const flat = account.id === "masa" || account.id === "moncafe";
@@ -270,7 +290,7 @@ export function AgentsPage() {
       <PageHeader
         title="Agents"
         actions={
-          !account.limited && (
+          !account.limited && (account.id !== "moncafe" || (me && allows(me.role, "editor"))) && (
             <Button type="primary" size="small" className="[&_svg]:size-4" iconLeft={<Plus aria-hidden />} onClick={() => router.push(account.id === "moncafe" ? "/agent?id=new-flow" : `/agent?id=${newAgent()}`)}>
               New agent
             </Button>

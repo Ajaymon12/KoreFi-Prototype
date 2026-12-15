@@ -17,7 +17,9 @@ import { getKnowledge } from "./knowledge";
 import { followUpOn } from "../knowledge";
 import { answerStaff } from "./staffGuide";
 import { parseManager, parseStaff } from "./phrases";
-import { inboundWhatsApp, placeCall, sendWhatsApp, whatsappConfigured } from "./twilio";
+import { inboundWhatsApp, placeCall, whatsappConfigured } from "./twilio";
+import { inboundSendblue, sendblueConfigured } from "./sendblue";
+import { sendToPhone } from "./phone";
 import { emptyWhatsApp, handleWhatsApp, withWhatsApp } from "./whatsapp";
 import { answerTap, downloadFile, editMessage, escapeHtml, getUpdates, sendMessage, type TgMessage, type TgTap } from "./telegram";
 
@@ -134,7 +136,7 @@ export async function runDueReplies() {
   await change(async (store) => {
     const jobs = store.queue.filter(due).sort((a, b) => a.at - b.at);
     store.queue = store.queue.filter((j) => !jobs.includes(j));
-    const both = withWhatsApp(ctx, store, sendWhatsApp);
+    const both = withWhatsApp(ctx, store, sendToPhone(store));
     for (const j of jobs) await (isCountJob(j) ? runCountJob : isOrderJob(j) ? runOrderJob : runJob)(store, j, both).catch((e) => console.warn("[moncafe] staff reply failed:", e instanceof Error ? e.message : e));
   });
 }
@@ -153,7 +155,7 @@ export async function handleTap(c: ConnectionRow, tap: TgTap) {
       if (staff) {
         const ctx = await context();
         const r = await change((store) => {
-          const both = withWhatsApp(ctx, store, sendWhatsApp, "telegram");
+          const both = withWhatsApp(ctx, store, sendToPhone(store), "telegram");
           if (kind === "skip") return staffSkip(store, a, Number(b), d, tap.from.id, both);
           if (kind === "eta") return staffLate(store, a, b, Number(d), tap.from.id, both);
           return kind === "take" ? staffTake(store, a, tap.from.id, both) : staffTap(store, kind, a, Number(b), d === "y", tap.from.id, both);
@@ -163,7 +165,7 @@ export async function handleTap(c: ConnectionRow, tap: TgTap) {
       } else {
         const ctx = await context(chat);
         notice = await change((store) => {
-          const both = withWhatsApp(ctx, store, sendWhatsApp);
+          const both = withWhatsApp(ctx, store, sendToPhone(store));
           // Hands-on demo: the manager who taps Invite staff is the one who hears how it goes.
           if (kind === "invite" && store.handsOn?.week === a) store.handsOn.chat = chat;
           if (kind === "fill") return fillShift(store, a, b, both);
@@ -197,7 +199,7 @@ export async function takeStockSetup(chat: string, input: SetupInput): Promise<b
   const ctx = await context(chat);
   if (input.file || input.rows) await ctx.io.manager(chat, `📖 Reading ${input.file && !/pdf/i.test(input.file.mimeType) ? "the photo" : "it"}…`).catch(() => 0);
   const read = await readSetupInput(input, before.stockSetup!.items).catch((e) => (e instanceof Error ? e : new Error(String(e))));
-  await change((store) => applySetupInput(store, chat, input, read, withWhatsApp(ctx, store, sendWhatsApp)));
+  await change((store) => applySetupInput(store, chat, input, read, withWhatsApp(ctx, store, sendToPhone(store))));
   return true;
 }
 
@@ -220,7 +222,7 @@ export async function handleManagerMessage(m: TgMessage, text: string): Promise<
     return true;
   }
   await change((store) => {
-    const both = withWhatsApp(ctx, store, sendWhatsApp);
+    const both = withWhatsApp(ctx, store, sendToPhone(store));
     if (says.do === "summary") return summaryNow(store, both);
     if (says.do === "late") return simulateLate(store, says.who, both);
     return says.do === "sick" ? sickCall(store, says, both) : says.do === "swap" ? swapShift(store, says, both) : says.do === "clock" ? clockReport(store, both) : says.do === "checklist" ? openingNow(store, both) : askTimeOff(store, both);
@@ -253,8 +255,8 @@ export async function startStockRun() {
 export async function orderingNow(key: string, input: Record<string, unknown>, gate: Gate, src?: Source): Promise<StepResult> {
   touch();
   const ctx = await context();
-  if (key === SETUP_STEP) return change((store) => stockSetupStep(input, store, withWhatsApp(ctx, store, sendWhatsApp), gate));
-  return change((store) => (INVENTORY_STEPS.includes(key) ? inventoryStep(key, input, store, withWhatsApp(ctx, store, sendWhatsApp), gate) : orderingStep(key, input, store, withWhatsApp(ctx, store, sendWhatsApp), gate, src)));
+  if (key === SETUP_STEP) return change((store) => stockSetupStep(input, store, withWhatsApp(ctx, store, sendToPhone(store)), gate));
+  return change((store) => (INVENTORY_STEPS.includes(key) ? inventoryStep(key, input, store, withWhatsApp(ctx, store, sendToPhone(store)), gate) : orderingStep(key, input, store, withWhatsApp(ctx, store, sendToPhone(store)), gate, src)));
 }
 
 /** Whether a paused node of the Auto ordering flow can go on. Only reads, so the clock can ask on every tick. */
@@ -311,7 +313,7 @@ export async function fromKoreFi(a: ScheduleAction): Promise<string> {
   touch();
   const ctx = await context();
   return change((store) => {
-    const both = withWhatsApp(ctx, store, sendWhatsApp);
+    const both = withWhatsApp(ctx, store, sendToPhone(store));
     return a.do === "invite" ? inviteStaff(store, a.week, both) : a.do === "out" ? markOut(store, a.week, a.shift, both) : takeShift(store, a.week, a.shift, a.name, both);
   });
 }
@@ -342,7 +344,7 @@ export async function handleStaffMessage(m: TgMessage) {
   touch();
   const ctx = await context();
   await change(async (store) => {
-    const both = withWhatsApp(ctx, store, sendWhatsApp, "telegram");
+    const both = withWhatsApp(ctx, store, sendToPhone(store), "telegram");
     if (name && (await inventorySays(store, name, text, both, { voice: !m.text && !!m.transcript }))) return;
     if (name && (await orderingSays(store, name, text, both))) return;
     // They have a question open (their shifts, a cover ask): read what they wrote in their own words first.
@@ -351,24 +353,36 @@ export async function handleStaffMessage(m: TgMessage) {
   });
 }
 
-/** New WhatsApp messages, read on every tick. Does nothing without the TWILIO_ settings. */
-export async function pollWhatsApp() {
-  if (!whatsappConfigured()) return;
-  const messages = await inboundWhatsApp();
+/** New WhatsApp and Sendblue messages, read on every tick. A channel without its settings is skipped. */
+export async function pollPhones() {
+  const channels = [
+    ...(whatsappConfigured() ? [pollPhone("WhatsApp", inboundWhatsApp)] : []),
+    ...(sendblueConfigured() ? [pollPhone("Sendblue", inboundSendblue)] : []),
+  ];
+  // One failing doesn't stop the other.
+  for (const r of await Promise.allSettled(channels)) if (r.status === "rejected") throw r.reason;
+}
+
+async function pollPhone(channel: "WhatsApp" | "Sendblue", inbound: () => Promise<{ sid: string; phone: number; text: string; at: number }[]>) {
+  const messages = await inbound();
+  const key = channel === "Sendblue" ? "sbSince" : "since";
   const before = (await readStore()).wa;
   // The first time, only the last few minutes: older messages were never meant for the agent.
-  const since = before?.since ?? Date.now() - 10 * 60_000;
+  const since = before?.[key] ?? Date.now() - 10 * 60_000;
   const fresh = messages.filter((m) => m.at >= since && !before?.seen.includes(m.sid));
-  if (!fresh.length && before?.since) return;
+  if (!fresh.length && before?.[key]) return;
   const ctx = fresh.length ? await context() : null;
   if (fresh.length) touch();
   await change(async (store) => {
     const wa = (store.wa ??= emptyWhatsApp());
-    wa.since ??= since;
+    wa[key] ??= since;
     for (const m of fresh.filter((x) => !wa.seen.includes(x.sid))) {
       // Marked first: a message that fails isn't answered again and again.
-      wa.seen = [...wa.seen, m.sid].slice(-60);
-      await handleWhatsApp(store, m.phone, m.text, ctx!, sendWhatsApp).catch((e) => console.warn("[moncafe] WhatsApp message failed:", e instanceof Error ? e.message : e));
+      wa.seen = [...wa.seen, m.sid].slice(-80);
+      // Answers go back the way the phone last wrote.
+      wa.sendblue = (wa.sendblue ?? []).filter((p) => p !== m.phone);
+      if (channel === "Sendblue") wa.sendblue.push(m.phone);
+      await handleWhatsApp(store, m.phone, m.text, ctx!, sendToPhone(store)).catch((e) => console.warn(`[moncafe] ${channel} message failed:`, e instanceof Error ? e.message : e));
     }
   });
 }
@@ -434,7 +448,7 @@ async function staffBotSays(r: ConnectionRow, name: string, text: string, chat: 
   // Their stock count first (voice or text), answered in this chat.
   const dmReply = async (html: string) => void (await sendMessage(r.secret, chat, html, true));
   const done = await change(async (store) => {
-    const both = withWhatsApp(ctx, store, sendWhatsApp);
+    const both = withWhatsApp(ctx, store, sendToPhone(store));
     if (await inventorySays(store, name, text, both, { voice, reply: dmReply }).catch((e) => (console.warn("[moncafe] count not read:", e instanceof Error ? e.message : e), false))) return true;
     return staffReply(store, name, text, both).catch((e) => (console.warn("[moncafe] staff reply not read:", e instanceof Error ? e.message : e), false));
   });
@@ -445,7 +459,7 @@ async function staffBotTap(r: ConnectionRow, name: string, tap: TgTap) {
   if (!tap.message) return void (await answerTap(r.secret, tap.id, "That message is too old."));
   touch();
   const ctx = await context();
-  const res = await change((store) => botTap(store, name, tap.data ?? "", withWhatsApp(ctx, store, sendWhatsApp)));
+  const res = await change((store) => botTap(store, name, tap.data ?? "", withWhatsApp(ctx, store, sendToPhone(store))));
   if (res.line || res.buttons) await editMessage(r.secret, tap.message.chat.id, tap.message.message_id, `${escapeHtml(tap.message.text ?? "")}${res.line ? `\n\n${res.line}` : ""}`, res.buttons ?? []).catch(() => {});
   await answerTap(r.secret, tap.id, res.notice);
 }

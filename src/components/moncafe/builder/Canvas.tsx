@@ -590,7 +590,9 @@ function oneLine(step: Step, state?: NodeState): string {
   // The Auto ordering nodes (server/ordering) each say what they did in fmt.counts; a waiting one, who it waits for.
   if (step.op === "tell_managers") return String(o.text);
   if (isObj(o.fmt) && typeof o.fmt.counts === "string") return o.fmt.counts;
-  if (isObj(o.fmt)) return `${(o.fmt as Record<string, string>).sales} sales · ${(o.fmt as Record<string, string>).profit} profit`;
+  // Chargebacks charged and won back (server/data); the P&L below has sales and profit. Never print a value a step didn't give.
+  if (isObj(o.fmt) && typeof o.fmt.charged === "string" && typeof o.fmt.wonBack === "string") return `${o.fmt.charged} charged · ${o.fmt.wonBack} won back`;
+  if (isObj(o.fmt) && typeof o.fmt.sales === "string" && typeof o.fmt.profit === "string") return `${o.fmt.sales} sales · ${o.fmt.profit} profit`;
   if (invites(step)) return "Sent to the managers";
   if (step.piece === "whatsapp") return "Sent on WhatsApp";
   if (step.piece === "phone") return "Called";
@@ -730,7 +732,7 @@ function summary(s: Step, isTrigger: boolean): string {
     case "korefi/auto_cover":
       return `Ask the next person · call after ${i.call_after ?? 15} min · no overtime`;
     case "korefi/get_order_list":
-      return `${i.source === "drive" ? "From Google Drive: the Order list sheet" : i.source === "ask" || i.source === "upload" ? "Asks you for a file" : "Settings: Suppliers, Order list"}${i.suppliers === "all" ? " · every supplier" : " · today's suppliers"}`;
+      return `${i.source === "drive" ? "From Google Drive: the Order list sheet" : i.source === "ask" || i.source === "upload" ? "Asks you for a file" : "My restaurant: Suppliers, Order list"}${i.suppliers === "all" ? " · every supplier" : " · today's suppliers"}`;
     case "korefi/find_on_shift":
       return "One person per outlet, the shift lead first";
     case "telegram-bot/ask_staff":

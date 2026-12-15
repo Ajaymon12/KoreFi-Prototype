@@ -1,5 +1,6 @@
 import { db } from "@/lib/moncafe/server/db";
 import { handler, type Params } from "@/lib/moncafe/server/http";
+import { record } from "@/lib/moncafe/server/people";
 import type { FlowRow } from "@/lib/moncafe/server/engine";
 
 export const dynamic = "force-dynamic";
@@ -15,5 +16,7 @@ export const POST = handler(async (req: Request, { params }: Params<"id">) => {
   if (!f) return Response.json({ error: "Flow not found." }, { status: 404 });
   const v = f.state?.versions?.find((x) => x.n === Number(n));
   if (!v) return Response.json({ error: "There's no such version." }, { status: 404 });
-  return Response.json(await db.update<FlowRow>("mc_flows", id, { definition: v.definition, updated_at: new Date().toISOString() }));
+  const saved = await db.update<FlowRow>("mc_flows", id, { definition: v.definition, updated_at: new Date().toISOString() });
+  await record(req, { action: "restore", text: `Brought back version ${v.n} of ${f.name}`, detail: "As a draft, not live until it's published", flowId: id });
+  return Response.json(saved);
 });

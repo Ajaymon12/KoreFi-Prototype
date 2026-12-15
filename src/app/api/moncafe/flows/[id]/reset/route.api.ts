@@ -1,5 +1,6 @@
 import { db } from "@/lib/moncafe/server/db";
 import { handler, type Params } from "@/lib/moncafe/server/http";
+import { record } from "@/lib/moncafe/server/people";
 import { TEMPLATES, fromSteps } from "@/lib/moncafe/pieces";
 import { fillSheetConnections, type FlowRow } from "@/lib/moncafe/server/engine";
 
@@ -13,5 +14,7 @@ export const POST = handler(async (req: Request, { params }: Params<"id">) => {
   const { templateId } = (await req.json().catch(() => ({}))) as { templateId?: string };
   const t = TEMPLATES.find((x) => x.id === templateId) ?? TEMPLATES.find((x) => x.skillId && x.skillId === f.state?.skillId);
   if (!t) return Response.json({ error: "No template for this flow." }, { status: 400 });
-  return Response.json(await db.update<FlowRow>("mc_flows", id, { definition: fromSteps(await fillSheetConnections(t.steps)), updated_at: new Date().toISOString() }));
+  const saved = await db.update<FlowRow>("mc_flows", id, { definition: fromSteps(await fillSheetConnections(t.steps)), updated_at: new Date().toISOString() });
+  await record(req, { action: "restore", text: `Reset ${f.name} to its original steps`, flowId: id });
+  return Response.json(saved);
 });

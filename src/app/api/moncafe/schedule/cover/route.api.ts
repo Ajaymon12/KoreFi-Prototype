@@ -9,4 +9,4 @@ export const POST = handler(async (req) => {
   const { week, shift } = (await req.json().catch(() => ({}))) as { week?: string; shift?: ShiftRef };
   if (!week || !shift) return Response.json({ error: "Which shift?" }, { status: 400 });
   return Response.json(await whoCanTake(week, shift));
-});
+}, "viewer");

@@ -3,7 +3,7 @@
 
 import { db } from "./db";
 import { fillSheetConnections, type FlowRow } from "./engine";
-import { approvalsFor } from "../access";
+import { approvalsFor, fingerprint, sendingSteps } from "../access";
 import { TEMPLATES, fromSteps, toSteps, type FlowDefinition, type Step } from "../pieces";
 
 /**
@@ -12,6 +12,15 @@ import { TEMPLATES, fromSteps, toSteps, type FlowDefinition, type Step } from ".
  */
 const SHEET_CLOCKINS = new Set(["labor-leakage", "labor-forecast"]);
 const VS_LINE_AFTER: Record<string, string> = { "labor-leakage": "{{step_2['fmt']['breaks']}}", "labor-forecast": "{{step_2['fmt']['changes']}}" };
+/** The Chargeback agent's message said only "Top dish" until 2026-12-14: it's the dish with the most errors. */
+const DISH_WAS = "Top dish: {{step_1['fmt']['topItem']}}";
+const DISH_NOW = "Top dish with errors: {{step_1['fmt']['topItem']}}";
+/** The approvals after that rename: a step approved as it was stays approved, since only KoreFi's label changed. */
+const keepApproved = (approved: Record<string, string>, was: FlowDefinition, now: FlowDefinition) => {
+  const before = new Map(sendingSteps(was).map((s) => [s.name, fingerprint(s)]));
+  return { ...approved, ...Object.fromEntries(sendingSteps(now).filter((s) => approved[s.name] && approved[s.name] === before.get(s.name)).map((s) => [s.name, fingerprint(s)])) };
+};
+
 /**
  * The 7shifts piece became the generic Scheduling app piece on 2026-12-08 (restaurants use different apps): saved
  * steps keep their settings, with 7shifts as their app.
@@ -34,7 +43,7 @@ function upgrade(skill: string | undefined, saved: Step[], swap = true): Step[] 
   if (skill === "auto-ordering" && !steps.some((s) => s.op === "order_maths")) return structuredClone(t.steps);
   // …and that day it gained the Daily Inventory Check sheet (Week ahead, Daily count, Orders by supplier, as the sample).
   if (skill === "auto-ordering" && !steps.some((s) => s.op === "update_count_sheet")) return structuredClone(t.steps);
-  // …and the stock list set up in chat when Settings has none (asked of the manager in Telegram).
+  // …and the stock list set up in chat when My restaurant has none (asked of the manager in Telegram).
   if (skill === "auto-ordering" && !steps.some((s) => s.op === "ask_stock_list")) return structuredClone(t.steps);
   // Schedule agent 2 invited everyone by itself until 2026-12-08's demo feedback: now the manager taps Invite staff.
   if (skill === "schedule-2" && !steps.some((s) => s.op === "invite_staff" && s.input.when === "manager" && s.input.manager)) return structuredClone(t.steps);
@@ -48,6 +57,7 @@ function upgrade(skill: string | undefined, saved: Step[], swap = true): Step[] 
     // Their Telegram message gains the schedule comparison line (fmt.vsSchedule), after the line it follows.
     const after = VS_LINE_AFTER[skill!];
     const text = String(s.input.text ?? "");
+    if (skill === "chargebacks" && s.piece === "telegram-bot" && text.includes(DISH_WAS)) return { ...s, input: { ...s.input, text: text.replace(DISH_WAS, DISH_NOW) } };
     if (after && s.piece === "telegram-bot" && text.includes(after) && !text.includes("['fmt']['vsSchedule']")) return { ...s, input: { ...s.input, text: text.replace(after, `${after}{{step_2['fmt']['vsSchedule']}}`) } };
     return s;
   });
@@ -73,7 +83,8 @@ async function withSheets(f: FlowRow): Promise<FlowRow> {
   const weekAdded = f.state?.skillId === "auto-ordering" && !!f.state?.published && !toSteps(f.state.published).some((s) => s.op === "ask_stock_list");
   if (definition === f.definition && published === f.state?.published && !renamed) return f;
   const swapped = (renamed || weekAdded) && published;
-  return db.update<FlowRow>("mc_flows", f.id, { definition, ...(renamed && { name: "Inventory agent" }), state: { ...f.state, published, ...(swapped && { approved: approvalsFor(published) }) } });
+  const approved = f.state?.skillId === "chargebacks" && f.state.approved && f.state.published && published ? keepApproved(f.state.approved, f.state.published, published) : undefined;
+  return db.update<FlowRow>("mc_flows", f.id, { definition, ...(renamed && { name: "Inventory agent" }), state: { ...f.state, published, ...(approved && { approved }), ...(swapped && { approved: approvalsFor(published) }) } });
 }
 
 const asks = ((globalThis as unknown as { __moncafeSkillAsks?: Map<string, Promise<FlowRow | null>> }).__moncafeSkillAsks ??= new Map());

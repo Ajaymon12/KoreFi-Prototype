@@ -1,7 +1,7 @@
 "use client";
 // Integrations → a scheduling app (7shifts, Homebase, When I Work, Deputy, Sling), Mon' Cafe only. None of them is
 // connected by API yet: agents that need staff or shifts ask for a file (CSV, Excel or a Google Sheet link) in the
-// KoreFi chat or on Telegram instead (server/files). The restaurant's own app is kept in Settings (schedulingApp).
+// KoreFi chat or on Telegram instead (server/files). The restaurant's own app is kept with the knowledge (schedulingApp).
 import { useState } from "react";
 import { ChevronRight, Download } from "lucide-react";
 import { Button } from "@/components/ui/Button";

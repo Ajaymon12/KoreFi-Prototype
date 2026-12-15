@@ -39,7 +39,7 @@ async function bot(auth: unknown): Promise<ConnectionRow> {
   return c;
 }
 
-/** The owner's chat, or a manager's (by name, from Settings → Managers) once their chat is set in Integrations. */
+/** The owner's chat, or a manager's (by name, from My restaurant → Managers) once their chat is set in Integrations. */
 async function chatFor(c: ConnectionRow, to: string): Promise<{ chat: string; who: string }> {
   const owner = String(c.meta.defaultChatId ?? "");
   const name = to.trim();
@@ -49,7 +49,7 @@ async function chatFor(c: ConnectionRow, to: string): Promise<{ chat: string; wh
   }
   const k = await getKnowledge();
   const m = k.managers.find((x) => x.name.trim().toLowerCase() === name.toLowerCase() || x.name.split(" ")[0].toLowerCase() === name.toLowerCase());
-  if (!m) throw new Error(`There's no manager called ${name} in Settings → Managers.`);
+  if (!m) throw new Error(`There's no manager called ${name} in My restaurant → Managers.`);
   const chat = ((c.meta.managerChats ?? {}) as ManagerChats)[m.id]?.id;
   if (!chat) throw new Error(`${m.name} has no Telegram chat yet. Set it in Integrations → Telegram.`);
   return { chat, who: m.name };

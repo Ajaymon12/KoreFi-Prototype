@@ -12,7 +12,7 @@ import { chatTitle, downloadFile, escapeHtml, getUpdates, sendChatAction, sendMe
 import { transcribe } from "./ai";
 import { parseCostCommand, runCostCommand } from "./costs";
 import { KIND_NAME, rowsFromFile, rowsFromSheet, sheetLinkIn } from "./files";
-import { busyWithSchedule, fileAsked, receiveFile, handleManagerMessage, stockSetupWaiting, takeStockSetup, handleStaffMessage, handleTap, managerChats, pollStaffBots, pollWhatsApp, runDueReplies } from "./invites";
+import { busyWithSchedule, fileAsked, receiveFile, handleManagerMessage, stockSetupWaiting, takeStockSetup, handleStaffMessage, handleTap, managerChats, pollStaffBots, pollPhones, runDueReplies } from "./invites";
 
 const TICK = 10_000;
 /** While a manager is inviting staff or finding cover. */
@@ -77,7 +77,7 @@ async function tick(busy: Set<string>) {
   try {
     const flows = await liveFlows();
     // Replies and taps first, so a paused run sees them on this tick.
-    await Promise.all([runDueSchedules(flows), checkThresholds().catch((e) => console.warn("[moncafe] thresholds failed:", e instanceof Error ? e.message : e)), pollTelegram(flows, busy), runDueReplies(), pollWhatsApp().catch((e) => console.warn("[moncafe] WhatsApp poll failed:", e instanceof Error ? e.message : e)), pollStaffBots().catch((e) => console.warn("[moncafe] staff bots poll failed:", e instanceof Error ? e.message : e))]);
+    await Promise.all([runDueSchedules(flows), checkThresholds().catch((e) => console.warn("[moncafe] thresholds failed:", e instanceof Error ? e.message : e)), pollTelegram(flows, busy), runDueReplies(), pollPhones().catch((e) => console.warn("[moncafe] phone poll failed:", e instanceof Error ? e.message : e)), pollStaffBots().catch((e) => console.warn("[moncafe] staff bots poll failed:", e instanceof Error ? e.message : e))]);
     await resumePausedRuns();
   } catch (e) {
     console.warn("[moncafe] tick failed:", e instanceof Error ? e.message : e);
@@ -88,7 +88,7 @@ async function tick(busy: Set<string>) {
 
 // ───────── Schedules ─────────
 
-/** When a scheduled flow is due, in the restaurant's time zone (Settings → Restaurant), else null. */
+/** When a scheduled flow is due, in the restaurant's time zone (Settings → General), else null. */
 export function dueAt(flow: FlowRow, now: Date, tz: string): number | null {
   const s = live(flow)!.trigger.settings;
   if (s.pieceName !== "schedule") return null;

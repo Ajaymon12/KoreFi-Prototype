@@ -25,7 +25,7 @@ import { FileWaitNotice, fileWaitOf, useFileChat } from "./FileWaitNotice";
 import { Readable, plainBlurb } from "./builder/Readable";
 
 const card = "rounded-large border border-(--color-border-default) bg-(--color-background-secondary) shadow-[0_1px_2px_rgb(0_0_0/0.04)]";
-const STARTED: Record<string, string> = { manual: "Run by you", schedule: "On schedule", telegram: "From a Telegram message", settings: "After a cost change" };
+const STARTED: Record<string, string> = { manual: "Run by hand", schedule: "On schedule", telegram: "From a Telegram message", settings: "After a cost change" };
 const took = (r: RunView) => {
   if (!r.finished_at) return "";
   const s = (Date.parse(r.finished_at) - Date.parse(r.started_at)) / 1000;
@@ -60,7 +60,7 @@ function Overview({ initial, agentId, w, tab }: { initial: FlowView; agentId: st
     levels(steps).forEach((l, i) => (cols[l] ??= []).push(i));
     return cols.filter(Boolean);
   }, [steps]);
-  const template = TEMPLATES.find((t) => t.skillId === flow.state?.skillId) ?? TEMPLATES.find((t) => t.name === flow.name);
+  const template = TEMPLATES.find((t) => t.skillId === (flow.state?.skillId ?? flow.state?.copyOf?.skillId)) ?? TEMPLATES.find((t) => t.name === flow.name);
   const about = w?.overview ?? (template ? plainBlurb(template.blurb) : "A Mon' Cafe agent.");
   const list = runs.data ?? [];
   // A run waiting on people: refresh every few seconds so it moves on as they answer.

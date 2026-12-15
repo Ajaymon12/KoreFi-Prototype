@@ -35,7 +35,7 @@ export function lastMonth(now = new Date()) {
 
 // ───────── The restaurant's time zone ─────────
 // Schedules ("every Monday at 8 AM") mean 8 AM where the restaurant is, not on the server's clock: a hosted server
-// runs in UTC. Settings → Restaurant holds it (Knowledge.timezone).
+// runs in UTC. Settings → General holds it (Knowledge.timezone).
 
 export const DEFAULT_TZ = "America/Chicago";
 export const TIMEZONES = [

@@ -1,9 +1,9 @@
-// The Inventory agent's first question (node "Set up the stock list"). When Settings → Stock items is empty, KoreFi
+// The Inventory agent's first question (node "Set up the stock list"). When My restaurant → Stock items is empty, KoreFi
 // asks the outlet's manager in Telegram for what they count and order, and they answer however is easiest: a voice
 // note, text, a photo of a supplier invoice, a PDF, an Excel or CSV file, or a Google Sheet link. Gemini reads it.
 // KoreFi works out what a manager doesn't know offhand (how much to keep on hand, from the sales forecast and the
 // recipes; shelf space), asks only for what it can't tell (price, supplier), shows the list with ✅ Looks right, and
-// saves it to Settings → Stock items (and Suppliers). Then the run carries on to the count. Server only.
+// saves it to My restaurant → Stock items (and Suppliers). Then the run carries on to the count. Server only.
 
 import { fmtNum, keyOf, stockItemsOf, suppliersOf, usageOf } from "../inventory";
 import { ask, askWithFile } from "./ai";
@@ -48,11 +48,11 @@ export const stockSetupOpen = (store: Store, chat: string) => store.stockSetup?.
 const askText = (outlet: string) =>
   `📦 <b>Let's set up your stock list</b>\nBefore I can work out orders for ${escapeHtml(outlet)}, I need what you count and order. Send it however is easiest:\n\n🎙 a voice note: “whole milk, gallons, cases of 4, $18 a case from the dairy”\n📸 a photo of a supplier invoice or order sheet\n📄 a PDF, an Excel file or a Google Sheet link\n\nI'll work out how much to keep on hand from your sales, and only ask what I can't tell.`;
 
-/** Telegram → Set Up the Stock List: passes when Settings has stock items; otherwise asks the manager and waits. */
+/** Telegram → Set Up the Stock List: passes when My restaurant has stock items; otherwise asks the manager and waits. */
 export async function stockSetupStep(input: Record<string, unknown>, store: Store, ctx: Ctx, gate: Gate): Promise<StepResult> {
   if (gate.first) {
     const have = stockItemsOf(ctx.knowledge);
-    if (have.length) return done({ skipped: true, items: have.length, fmt: { counts: `Already set up: ${have.length} stock items in Settings`, lines: "Nothing to ask the manager." } });
+    if (have.length) return done({ skipped: true, items: have.length, fmt: { counts: `Already set up: ${have.length} stock items in My restaurant`, lines: "Nothing to ask the manager." } });
     const want = String(input.outlet ?? "").trim();
     const outlet = ctx.knowledge.outlets.find((o) => keyOf(o.name) === keyOf(want))?.name ?? ctx.knowledge.outlets[0]?.name ?? want;
     const s: StockSetup = { id: String(store.nextId++), chat: ctx.chatFor(outlet), outlet, state: "asked", items: [], suppliers: [], heard: { voice: 0, text: 0, file: 0, photo: 0 } };
@@ -66,7 +66,7 @@ export async function stockSetupStep(input: Record<string, unknown>, store: Stor
     return done({
       items: s.saved,
       fmt: {
-        counts: `${s.saved} stock items saved to Settings`,
+        counts: `${s.saved} stock items saved to My restaurant`,
         lines: [`From ${[h.voice && `${h.voice} voice`, h.text && `${h.text} text`, h.photo && `${h.photo} photo`, h.file && `${h.file} file`].filter(Boolean).join(", ") || "the manager"}`, ...s.items.map((d) => d.name)].join("\n"),
       },
     });
@@ -158,7 +158,7 @@ const noteLine = (d: Draft, keep: number, shelf: number) =>
 
 /**
  * Keep levels the manager didn't give: about a day of use at the outlet (the same weekdays of the last 4 weeks of
- * sales, through Settings → What each menu item uses). An item no recipe uses keeps half a case. Shelf: 3 days.
+ * sales, through My restaurant → What each menu item uses). An item no recipe uses keeps half a case. Shelf: 3 days.
  */
 function levels(s: StockSetup, ctx: Ctx) {
   const ready = s.items.filter((d) => d.unit);
@@ -174,7 +174,7 @@ function levels(s: StockSetup, ctx: Ctx) {
   });
 }
 
-/** Suppliers named on the list with no line in Settings → Suppliers yet: next-morning delivery, order by 2 PM. */
+/** Suppliers named on the list with no line in My restaurant → Suppliers yet: next-morning delivery, order by 2 PM. */
 function supplierLines(s: StockSetup, ctx: Ctx) {
   const existing = (ctx.knowledge.suppliers ?? "").split("\n").map((l) => l.trim()).filter(Boolean);
   const known = suppliersOf(ctx.knowledge).map((r) => r.name);
@@ -231,12 +231,12 @@ export async function applySetupInput(store: Store, chat: string, input: SetupIn
   await say(s, ctx, r.html, r.buttons);
 }
 
-/** The Settings notes the list becomes: Stock items, and Suppliers with any new supplier's line. */
+/** The notes the list becomes: Stock items, and Suppliers with any new supplier's line. */
 export function setupNotes(s: StockSetup, ctx: Ctx) {
   return { stockItems: levels(s, ctx).map((r) => noteLine(r.d, r.keep, r.shelf)).join("\n"), suppliers: supplierLines(s, ctx).text };
 }
 
-/** ✅ Looks right: saves Settings → Stock items (and any new Suppliers lines), and the run carries on to the count. */
+/** ✅ Looks right: saves My restaurant → Stock items (and any new Suppliers lines), and the run carries on to the count. */
 export async function saveStockSetup(store: Store, ctx: Ctx): Promise<string> {
   const s = store.stockSetup;
   if (!s || s.state !== "asked") return s?.state === "done" ? "It's already saved." : "That stock list is too old.";
@@ -247,6 +247,6 @@ export async function saveStockSetup(store: Store, ctx: Ctx): Promise<string> {
   s.saved = s.items.length;
   if (s.messageId && s.text) await ctx.io.editManager(s.chat, s.messageId, s.text);
   s.messageId = undefined;
-  await ctx.io.manager(s.chat, `✅ <b>Saved ${s.items.length} stock items</b> to Settings → Stock items. Change them there or tell me any time.\n\nStarting today's count at ${escapeHtml(s.outlet)} now.`);
+  await ctx.io.manager(s.chat, `✅ <b>Saved ${s.items.length} stock items</b> to My restaurant → Stock items. Change them there or tell me any time.\n\nStarting today's count at ${escapeHtml(s.outlet)} now.`);
   return "Saved.";
 }

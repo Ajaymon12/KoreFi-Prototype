@@ -1,4 +1,4 @@
-// Stores what KoreFi knows about Mon' Cafe (Settings) and gives it to the AI. Server only.
+// Stores what KoreFi knows about Mon' Cafe (My restaurant) and gives it to the AI. Server only.
 // It's one mc_connections row (piece "knowledge-base", content in `meta`), so it needs no new table. The connections
 // API leaves that row out.
 
@@ -6,16 +6,18 @@ import { db, dbConfigured } from "./db";
 import { DEFAULT_TZ, tzName, tzOr } from "../time";
 import { MONCAFE_OUTLETS } from "./data";
 import type { ConnectionRow } from "./engine";
-import { NOTES, PRIVATE_NOTES, ROLE_IDS, ROLES, SHIFT_KEYS, SHIFTS, type Knowledge, type NoteKey } from "../knowledge";
+import { NOTES, PRIVATE_NOTES, ROLE_IDS, ROLES, SHIFT_KEYS, SHIFTS, PREFERENCES_MAX, type Knowledge, type NoteKey, type Preference, type PreferenceChange } from "../knowledge";
 
 export const KNOWLEDGE_PIECE = "knowledge-base";
 
-/** Demo content, like the rest of Mon' Cafe's data, until it's edited in Settings. The menu is the one in its sales. */
+/** Demo content, like the rest of Mon' Cafe's data, until it's edited in My restaurant. The menu is the one in its sales. */
 const NORTH = ["Carol Stream", "Damen & Chicago", "Montrose & N Elston", "Gurnee", "Oak Park"];
 const STARTER: Knowledge = {
   schedulingApp: "",
   timezone: DEFAULT_TZ,
   followUps: {},
+  preferences: [],
+  alertOnFailure: true,
   about: "Neighborhood cafes in and around Chicago serving coffee, bakery, breakfast and lunch. Sells in store, on its website, and on DoorDash, Uber Eats and Grubhub.",
   menu: "Coffee and tea: latte, oat latte, americano, cappuccino, cold brew, matcha latte\nBakery: butter croissant, almond croissant, pain au chocolat\nBreakfast: avocado toast, breakfast burrito, egg & cheese croissant\nLunch: turkey pesto panini, caprese sandwich, chicken club, quinoa bowl",
   suppliers: "Milk and dairy: order by 2 PM for next-morning delivery\nCoffee beans: order Monday and Thursday by noon, delivered in 2 days\nBakery: order by 1 PM, delivered daily at 5:30 AM\nProduce: order by 3 PM, delivered next morning",
@@ -59,7 +61,7 @@ const withStarter = (saved?: Record<string, unknown>) => {
 
 /**
  * The engine's "local time" is the restaurant's: shift timing in cover, ordering and labor reads the clock with
- * getHours() / getDay(), so the server process keeps its time zone set to Settings → Restaurant. Set whenever the
+ * getHours() / getDay(), so the server process keeps its time zone set to Settings → General. Set whenever the
  * knowledge is read or saved (every tick reads it), so a hosted server in UTC still says 8 AM in Chicago.
  */
 export function setRestaurantClock(tz: unknown) {
@@ -83,6 +85,34 @@ export async function saveKnowledge(patch: Partial<Knowledge>): Promise<Knowledg
   return meta;
 }
 
+/** Adds, edits, removes or puts back one preference. Returns the knowledge as saved, and the one that was written. */
+export async function changePreference(change: PreferenceChange, source: Preference["source"] = "owner"): Promise<{ knowledge: Knowledge; preference?: Preference }> {
+  const knowledge = await getKnowledge();
+  const list = knowledge.preferences;
+  const now = new Date().toISOString();
+  let next = list;
+  let preference: Preference | undefined;
+  if ("forget" in change) next = list.filter((p) => p.id !== change.forget);
+  else if ("restore" in change) next = [...list.filter((p) => p.id !== change.restore.id), change.restore].sort((a, b) => a.at.localeCompare(b.at));
+  else {
+    const { id, text } = change.preference;
+    const old = list.find((p) => p.id === id);
+    const same = list.find((p) => p.text.toLowerCase() === text.toLowerCase() && p.id !== id);
+    if (same) return { knowledge, preference: same };
+    // Said again in chat, it's what the owner said now; typed over in Settings, it keeps where it came from.
+    preference = old && source === "owner" ? { ...old, text, editedAt: now } : { id: old?.id ?? crypto.randomUUID().slice(0, 8), text, source, at: now };
+    next = old ? list.map((p) => (p.id === old.id ? preference! : p)) : [...list, preference];
+  }
+  if (next.length > PREFERENCES_MAX) throw new Error(`KoreFi keeps ${PREFERENCES_MAX} preferences at most. Remove one in Settings first.`);
+  return { knowledge: await saveKnowledge({ preferences: next }), preference };
+}
+
+/** How the owner likes their answers, with ids so the chat can replace one. Only for what answers the owner. */
+const preferenceText = ({ preferences }: Knowledge) =>
+  preferences.length
+    ? `How the owner wants to be answered. Apply each one to every answer it concerns, even when the question doesn't mention it. They come before the style and length above; they never change a figure:\n${preferences.map((p) => `- ${p.text} [${p.id}]`).join("\n")}`
+    : "";
+
 function asText(k: Knowledge) {
   const manager = new Map(k.managers.map((m) => [m.id, m.name]));
   return [
@@ -98,11 +128,14 @@ function asText(k: Knowledge) {
 /**
  * An AI step's instructions with the knowledge base after them. Agents are told to answer "only from the data given",
  * so it's introduced as part of that data. If it can't be read the agent still runs, without it.
+ * `owner`: the answer goes to the owner, so it also follows their preferences (never staff-facing text).
  */
-export async function withKnowledge(instructions = ""): Promise<string> {
+export async function withKnowledge(instructions = "", { owner = false } = {}): Promise<string> {
   if (!dbConfigured()) return instructions;
   try {
-    return `${instructions}\n\nThe restaurant's knowledge base is below. It counts as data given: answer questions about the restaurant from it, and use it as background when it helps. Figures in reports come first. Keep to the format above, and don't guess what it leaves out.\n<knowledge_base>\n${asText(await getKnowledge())}\n</knowledge_base>`.trim();
+    const k = await getKnowledge();
+    const preferences = owner ? preferenceText(k) : "";
+    return `${instructions}\n\nThe restaurant's knowledge base is below. It counts as data given: answer questions about the restaurant from it, and use it as background when it helps. Figures in reports come first. Keep to the format above, and don't guess what it leaves out.\n<knowledge_base>\n${asText(k)}\n</knowledge_base>${preferences ? `\n\n<owner_preferences>\n${preferences}\n</owner_preferences>` : ""}`.trim();
   } catch (e) {
     console.warn("[moncafe] knowledge base not read:", e instanceof Error ? e.message : e);
     return instructions;

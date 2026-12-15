@@ -8,9 +8,9 @@ import { cn } from "@/lib/utils";
 import { sameFlow, toSteps, type FlowDefinition, type FlowVersion } from "@/lib/moncafe/pieces";
 import { ago } from "../parts";
 
-type Props = { versions: FlowVersion[]; live?: FlowDefinition; draft: FlowDefinition; onRestore: (n: number) => Promise<void> };
+type Props = { versions: FlowVersion[]; live?: FlowDefinition; draft: FlowDefinition; /** Viewers see the history but can't bring a version back. */ canRestore: boolean; onRestore: (n: number) => Promise<void> };
 
-export function Versions({ versions, live, draft, onRestore }: Props) {
+export function Versions({ versions, live, draft, canRestore, onRestore }: Props) {
   const [open, setOpen] = useState(false);
   const [busy, setBusy] = useState<number | null>(null);
   const [confirm, setConfirm] = useState<number | null>(null);
@@ -63,7 +63,7 @@ export function Versions({ versions, live, draft, onRestore }: Props) {
                       <span className="text-body-md font-medium text-(--color-text-primary)">Version {v.n}</span>
                       {isLive && <span className="rounded-circle bg-(--color-success-lightest) px-2 py-0.5 text-body-sm text-(--color-text-success)">Live</span>}
                       <span className="ml-auto text-body-sm text-(--color-text-tertiary)" title={new Date(v.at).toLocaleString()}>
-                        {ago(v.at)}
+                        {v.by ? `${v.by}, ` : ""}{ago(v.at)}
                       </span>
                     </div>
                     <p className="mt-0.5 text-body-sm text-(--color-text-secondary)">{v.note}</p>
@@ -75,7 +75,7 @@ export function Versions({ versions, live, draft, onRestore }: Props) {
                         ))}
                       </ol>
                     </details>
-                    {!isDraft && (
+                    {!isDraft && canRestore && (
                       <div className="mt-2 flex items-center gap-2">
                         {confirm === v.n ? (
                           <>

@@ -603,8 +603,8 @@ function Schedule({ d, actions, view }: Props) {
                 ) : (
                   <>
                     Shift times, pay and rules come from{" "}
-                    <Link href="/settings?section=team" className="text-(--color-text-clickable) hover:underline">
-                      Settings
+                    <Link href="/restaurant?section=team" className="text-(--color-text-clickable) hover:underline">
+                      My restaurant
                     </Link>
                     .
                   </>

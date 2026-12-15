@@ -1,4 +1,4 @@
-// What the Inventory agent knows, read from Settings notes (Knowledge base): the stock items staff count, each
+// What the Inventory agent knows, read from My restaurant notes (Knowledge base): the stock items staff count, each
 // supplier's lead time and order days, what each menu item uses, and big orders coming up. Plain text in, so an owner
 // edits them like any other note. Shared by the server (server/inventory) and the dashboard.
 

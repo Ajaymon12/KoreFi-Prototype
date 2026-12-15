@@ -1,5 +1,5 @@
 // The manager's own judgment about their people ("Roy is my go-to closer", "don't ask Jasmine on Sundays"), written
-// in Settings › Team › Notes on your team, applied when the agent picks who to ask to cover a shift.
+// in My restaurant › Team and shifts › Notes on your team, applied when the agent picks who to ask to cover a shift.
 // The schedule rules have already decided who *can* work it; the notes only change the order, or leave someone out,
 // and every change carries the note it came from, so the manager sees why. Server only.
 

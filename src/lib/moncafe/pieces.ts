@@ -14,8 +14,8 @@ export type Piece = { name: string; title: string; blurb: string; version: strin
 const conn: Prop = { key: "auth", label: "Connection", type: "connection", required: true, hint: "Telegram bot to use. Connect one in Integrations → Telegram." };
 const sheetConn: Prop = { key: "auth", label: "Sheet", type: "connection", required: true, hint: "Which connected sheet this agent reads. Add sheets in Integrations → Google Sheets." };
 /** "Ask me for a file": when the run reaches the step without a usable file, it asks in the KoreFi chat and Telegram and waits. */
-/** Which scheduling app: blank is the restaurant's own, from Settings (asked in the chat the first time). */
-const appProp: Prop = { key: "app", label: "App", type: "select", default: "", options: [{ value: "", label: "Your restaurant's app (Settings)" }, ...SCHEDULING_APPS.map((a) => ({ value: a.id, label: a.name }))] };
+/** Which scheduling app: blank is the restaurant's own (asked in the chat the first time). */
+const appProp: Prop = { key: "app", label: "App", type: "select", default: "", options: [{ value: "", label: "Your restaurant's app" }, ...SCHEDULING_APPS.map((a) => ({ value: a.id, label: a.name }))] };
 const askEveryRun: Prop = {
   key: "every_run",
   label: "When you've sent one already",
@@ -192,7 +192,7 @@ export const PIECES: Piece[] = [
       {
         name: "ask_stock_list",
         title: "Set Up the Stock List",
-        blurb: "When Settings → Stock items is empty, asks the outlet's manager in Telegram for what they count and order. They answer however is easiest: a voice note, text, a photo of a supplier invoice, a PDF, an Excel file or a Google Sheet link. KoreFi works out how much to keep on hand from the sales, asks only for what it can't tell (price, supplier), and saves the list when they tap ✅ Looks right. Passes straight on when the list is already there.",
+        blurb: "When My restaurant → Stock items is empty, asks the outlet's manager in Telegram for what they count and order. They answer however is easiest: a voice note, text, a photo of a supplier invoice, a PDF, an Excel file or a Google Sheet link. KoreFi works out how much to keep on hand from the sales, asks only for what it can't tell (price, supplier), and saves the list when they tap ✅ Looks right. Passes straight on when the list is already there.",
         props: [
           { key: "outlet", label: "Outlet", type: "text", default: "Hyde Park", hint: "Whose manager is asked, and whose sales set the keep levels." },
           { key: "minutes", label: "Wait up to (minutes)", type: "number", default: 60 },
@@ -400,7 +400,7 @@ export const PIECES: Piece[] = [
       {
         name: "build_schedule",
         title: "Build Schedule",
-        blurb: "A week's shifts for every outlet, from the staff list and the hours, staff per shift and rules in Settings. Shifts nobody can take within the rules stay open.",
+        blurb: "A week's shifts for every outlet, from the staff list and the hours, staff per shift and rules in My restaurant. Shifts nobody can take within the rules stay open.",
         props: [
           { key: "staff", label: "Staff list rows", type: "text", required: true, default: "{{step_1['rows']}}", hint: "Rows from the Staff sheet: Name, Outlet, Role, Days, From, To, Max hours." },
           { key: "records", label: "Staff records", type: "text", default: "", hint: "From Read Past Shifts. Suggests the most reliable people first when someone can't work. Optional." },
@@ -443,7 +443,7 @@ export const PIECES: Piece[] = [
             type: "select",
             default: "korefi",
             options: [
-              { value: "korefi", label: "KoreFi Settings (Suppliers and Order list notes)" },
+              { value: "korefi", label: "My restaurant (Suppliers and Order list notes)" },
               { value: "drive", label: "Google Drive (a sheet named “Order list”)" },
               { value: "ask", label: "Ask me for a file (CSV, Excel or Sheet link)" },
             ],
@@ -480,19 +480,19 @@ export const PIECES: Piece[] = [
       {
         name: "get_stock_items",
         title: "Get Stock Items",
-        blurb: "What staff count: each item's unit, case size, keep level, shelf space, supplier and price (Settings → Stock items), and each supplier's lead time, order days and cut-off (Settings → Suppliers).",
+        blurb: "What staff count: each item's unit, case size, keep level, shelf space, supplier and price (My restaurant → Stock items), and each supplier's lead time, order days and cut-off (My restaurant → Suppliers).",
         props: [],
       },
       {
         name: "get_menu_usage",
         title: "Get Menu Usage",
-        blurb: "What each menu item uses (Settings → What each menu item uses), turned into each stock item's count unit: a latte's 9 oz of milk is 0.07 gallons.",
+        blurb: "What each menu item uses (My restaurant → What each menu item uses), turned into each stock item's count unit: a latte's 9 oz of milk is 0.07 gallons.",
         props: [{ key: "items", label: "Stock items", type: "text", required: true, hint: "Get Stock Items' items." }],
       },
       {
         name: "get_sales_forecast",
         title: "Get Sales Forecast",
-        blurb: "Each outlet's next two weeks: the same weekdays of the last 4 weeks of sales, turned into stock used. Adds big orders (Settings → Big orders); the ones not confirmed yet become the what-if.",
+        blurb: "Each outlet's next two weeks: the same weekdays of the last 4 weeks of sales, turned into stock used. Adds big orders (My restaurant → Big orders); the ones not confirmed yet become the what-if.",
         props: [
           { key: "items", label: "Stock items", type: "text", required: true },
           { key: "usage", label: "Menu usage", type: "text", required: true, hint: "Get Menu Usage's usage." },
@@ -555,7 +555,7 @@ export const PIECES: Piece[] = [
       {
         name: "check_payroll",
         title: "Check Payroll",
-        blurb: "The latest pay week against the clock-ins: hours paid that nobody clocked, hours clocked that aren't paid, people paid with no clock-ins and pay rates that differ from Settings.",
+        blurb: "The latest pay week against the clock-ins: hours paid that nobody clocked, hours clocked that aren't paid, people paid with no clock-ins and pay rates that differ from My restaurant.",
         props: [
           { key: "timesheets", label: "Clock-ins", type: "text", required: true, default: "{{step_1['rows']}}", hint: "Rows from the Timesheets sheet (stand-in for your POS): Date, Outlet, Name, Role, Shift from, Shift to, Clock in, Clock out, Meal break (min), Pay per hour. Or the Get Clock-ins step's rows." },
           { key: "payroll", label: "Payroll rows", type: "text", required: true, default: "{{step_2['rows']}}", hint: "Rows from the Payroll sheet (stand-in for your payroll provider): Week starting, Name, Outlet, Hours paid, Pay per hour, Gross pay." },
@@ -735,7 +735,7 @@ export const PIECES: Piece[] = [
         props: [
           { key: "question", label: "Question", type: "long_text", required: true, hint: "What they're deciding. You can put data from earlier steps in it." },
           { key: "choices", label: "Buttons", type: "text", required: true, default: "Approve, Skip", hint: "The answers, separated by commas (up to 4)." },
-          { key: "to", label: "Who answers", type: "text", default: "owner", hint: "“owner”, or a manager's name from Settings → Managers (their Telegram chat)." },
+          { key: "to", label: "Who answers", type: "text", default: "owner", hint: "“owner”, or a manager's name from My restaurant → Managers (their Telegram chat)." },
           { key: "minutes", label: "Wait up to (minutes)", type: "number", default: 240 },
           { key: "if_no_answer", label: "If nobody answers", type: "text", default: "No answer", hint: "The answer later steps see when the time runs out." },
         ],
@@ -1010,10 +1010,10 @@ export const STAND_IN: Record<string, { tag: string; note: string }> = {
   POS: { tag: "POS stand-in", note: "In the real product this comes from your POS (Square, Toast). Until that's connected, KoreFi reads the same columns from this Google Sheet." },
   payroll: { tag: "Payroll stand-in", note: "In the real product this comes from your payroll provider (Gusto, ADP). Until that's connected, KoreFi reads the same columns from this Google Sheet." },
   "delivery apps": { tag: "Delivery stand-in", note: "In the real product this comes from DoorDash, Uber Eats and Grubhub. Until they're connected, KoreFi reads the same columns from this Google Sheet." },
-  // The Ordering agent's Check Stock step: no sheet, two notes in Settings.
+  // The Ordering agent's Check Stock step: no sheet, two notes in My restaurant.
   inventory: {
     tag: "Inventory stand-in",
-    note: "In the real product, each supplier's order days and items come from your inventory or supplier system, and stock levels from your POS. Until those are connected, KoreFi reads two notes you write in Settings: Suppliers (which days each supplier takes orders) and Order list (items and usual amounts). Who to ask comes from the Schedule agent's shifts. How much to order comes from what staff reply; nothing counts stock on its own.",
+    note: "In the real product, each supplier's order days and items come from your inventory or supplier system, and stock levels from your POS. Until those are connected, KoreFi reads two notes you write in My restaurant: Suppliers (which days each supplier takes orders) and Order list (items and usual amounts). Who to ask comes from the Schedule agent's shifts. How much to order comes from what staff reply; nothing counts stock on its own.",
   },
   // `stands_in_for: "scheduling app"`: the tag and note name the step's app (standInOf).
   "7shifts": {
@@ -1022,7 +1022,7 @@ export const STAND_IN: Record<string, { tag: string; note: string }> = {
   },
   stock: {
     tag: "Inventory stand-in",
-    note: "In the real product, items, case sizes and prices come from your inventory system or supplier catalogs. Until those are connected, KoreFi reads Settings: Stock items and Suppliers. How much is on hand comes from the count staff send; nothing counts stock on its own.",
+    note: "In the real product, items, case sizes and prices come from your inventory system or supplier catalogs. Until those are connected, KoreFi reads My restaurant: Stock items and Suppliers. How much is on hand comes from the count staff send; nothing counts stock on its own.",
   },
   sales: { tag: "POS stand-in", note: "In the real product this reads item sales from your POS (Square, Toast). Here it uses KoreFi's Mon' Cafe sales data, the same numbers as the Toast sales sheet." },
   "test inbox": { tag: "Test inbox", note: "Real emails, sent with Resend. In this demo every supplier's email goes to the test inbox in MONCAFE_ORDER_EMAIL_TO, never to the supplier." },
@@ -1055,7 +1055,7 @@ const INVENTORY_SUMMARY = "📦 <b>Stock & orders today</b>\n{{step_14['fmt']['t
 const inventorySteps = (): Step[] => [
   { name: "trigger", displayName: "Every day at 7 AM", piece: "schedule", op: "every_day", input: { hour: 7, minute: 0 } },
   { name: "step_1", displayName: "Fetch today's shifts", description: "Who is on shift at each outlet today: the people who can be asked to count.", piece: "scheduling", op: "get_shifts", input: { app: "", source: "api", stands_in_for: "scheduling app" } },
-  { name: "step_2", displayName: "Set up the stock list", description: "Only when Settings → Stock items is empty: asks the manager in Telegram (voice, text, a photo of an invoice, a file), works out keep levels from sales, and saves the list when they tap ✅ Looks right.", piece: "telegram-bot", op: "ask_stock_list", input: { outlet: "Hyde Park", minutes: 60 } },
+  { name: "step_2", displayName: "Set up the stock list", description: "Only when My restaurant → Stock items is empty: asks the manager in Telegram (voice, text, a photo of an invoice, a file), works out keep levels from sales, and saves the list when they tap ✅ Looks right.", piece: "telegram-bot", op: "ask_stock_list", input: { outlet: "Hyde Park", minutes: 60 } },
   { name: "step_3", displayName: "Read stock items and suppliers", description: "Units, case sizes, keep levels, shelf space, prices; each supplier's lead time and order days.", piece: "korefi", op: "get_stock_items", input: { stands_in_for: "stock" } },
   { name: "step_4", displayName: "Read what each menu item uses", piece: "korefi", op: "get_menu_usage", input: { items: "{{step_3['items']}}" } },
   { name: "step_5", displayName: "Read sales and big orders", description: "The same weekdays of the last 4 weeks, per outlet, plus big orders coming up.", piece: "korefi", op: "get_sales_forecast", input: { items: "{{step_3['items']}}", usage: "{{step_4['usage']}}", stands_in_for: "sales" } },
@@ -1111,7 +1111,7 @@ export const TEMPLATES: Template[] = [
           auth: "",
           chat_id: "",
           format: "html",
-          text: "🧾 <b>Chargeback recovery</b>\n<i>Week of {{step_1['fmt']['name']}}</i>\n\n💸 Charged back: <b>{{step_1['fmt']['charged']}}</b> · {{step_1['fmt']['count']}} orders\n✅ Won back: <b>{{step_1['fmt']['wonBack']}}</b>\n⏳ In dispute: <b>{{step_1['fmt']['beingDisputed']}}</b>\n\n📍 Top outlet: {{step_1['fmt']['topOutlet']}}\n🍽 Top dish: {{step_1['fmt']['topItem']}}\n❓ Top reason: {{step_1['fmt']['topReason']}}\n\n📅 <b>{{step_2['fmt']['name']}}</b>\n💸 {{step_2['fmt']['charged']}} charged · ✅ {{step_2['fmt']['wonBack']}} won back\n📊 Usual week: {{step_2['fmt']['weeklyAverage']}}\n\n💡 <b>What stands out</b>\n{{step_3['text']}}\n\n👉 Full dashboard: KoreFi → Dashboards → Chargebacks",
+          text: "🧾 <b>Chargeback recovery</b>\n<i>Week of {{step_1['fmt']['name']}}</i>\n\n💸 Charged back: <b>{{step_1['fmt']['charged']}}</b> · {{step_1['fmt']['count']}} orders\n✅ Won back: <b>{{step_1['fmt']['wonBack']}}</b>\n⏳ In dispute: <b>{{step_1['fmt']['beingDisputed']}}</b>\n\n📍 Top outlet: {{step_1['fmt']['topOutlet']}}\n🍽 Top dish with errors: {{step_1['fmt']['topItem']}}\n❓ Top reason: {{step_1['fmt']['topReason']}}\n\n📅 <b>{{step_2['fmt']['name']}}</b>\n💸 {{step_2['fmt']['charged']}} charged · ✅ {{step_2['fmt']['wonBack']}} won back\n📊 Usual week: {{step_2['fmt']['weeklyAverage']}}\n\n💡 <b>What stands out</b>\n{{step_3['text']}}\n\n👉 Full dashboard: KoreFi → Dashboards → Chargebacks",
         },
         retry: true,
       },
@@ -1433,6 +1433,8 @@ export type FlowState = {
   publishedAt?: string;
   /** The KoreFi agent this flow is (e.g. "chargebacks"), shown on the Agents page. */
   skillId?: string;
+  /** The flow this one was duplicated from, and the KoreFi agent behind that. */
+  copyOf?: { id: string; skillId?: string };
   /** The dashboard the flow keeps pinned (korefi → Update Dashboard). */
   dashboard?: { id: string; pinned: boolean; note: string; weeks: number; updatedAt: string; data?: unknown };
   /** Each step's output from the last test, for the Data Selector. */
@@ -1451,7 +1453,7 @@ export type FlowState = {
 };
 export type ConnectionView = { id: string; piece: string; name: string; meta: { username?: string; defaultChatId?: string; defaultChatTitle?: string; sheetUrl?: string; staffChatId?: string; staffChatTitle?: string; managerChats?: Record<string, { id: string; title: string }>; plays?: string; lastRead?: { at: string; rows: number } }; created_at: string; usedBy?: string[] };
 /** A published version of a flow. `note`: what changed from the one before, worked out on Publish. */
-export type FlowVersion = { n: number; at: string; note: string; definition: FlowDefinition };
+export type FlowVersion = { n: number; at: string; by?: string; note: string; definition: FlowDefinition };
 
 /** "Added Ask a manager; changed Send to Telegram; runs Every Monday, 9:00 AM": what changed between two versions. */
 export function describeChanges(before: FlowDefinition | undefined, after: FlowDefinition): string {

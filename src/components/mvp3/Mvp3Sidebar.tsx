@@ -3,7 +3,7 @@ import { usePath } from "@/lib/mvp3/usePath";
 import { Suspense, useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
-import { Blocks, Bot, ChartColumn, CalendarClock, FileText, House, LayoutDashboard, MessagesSquare, PanelLeftClose, PanelLeftOpen, Search, Settings, SquarePen } from "lucide-react";
+import { Blocks, Bot, ChartColumn, CalendarClock, FileText, House, LayoutDashboard, MessagesSquare, PanelLeftClose, PanelLeftOpen, Search, Settings, SquarePen, Store } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { NavDrawer } from "@/components/shell/NavDrawer";
 import { navItemClass } from "@/components/shell/navItem";
@@ -107,7 +107,9 @@ const BOTTOM = [
   { href: "/integrations", label: "Integrations", Icon: Blocks },
   { href: "/settings", label: "Settings", Icon: Settings },
 ];
-const useBottom = () => BOTTOM;
+/** Mon' Cafe's agents are real, so what they work from has its own page. */
+const WITH_RESTAURANT = [{ href: "/restaurant", label: "My restaurant", Icon: Store }, ...BOTTOM];
+const useBottom = () => (useAccount().account.id === "moncafe" ? WITH_RESTAURANT : BOTTOM);
 
 // ---- Narrow mode, remembered per browser ----
 

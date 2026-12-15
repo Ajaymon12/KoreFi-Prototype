@@ -1,4 +1,4 @@
-// What KoreFi knows about Mon' Cafe (Settings). Shared by the page and the server, which hands it to every AI step
+// What KoreFi knows about Mon' Cafe (My restaurant). Shared by the page and the server, which hands it to every AI step
 // (server/knowledge.ts) and builds the staff schedule from it (server/schedule.ts).
 
 export const NOTES = {
@@ -78,7 +78,16 @@ export const appOf = (id: unknown) => SCHEDULING_APPS.find((a) => a.id === id);
 /** "7shifts", or "your scheduling app" when it isn't known (or there's none). */
 export const appName = (id: unknown) => (appOf(id) && id !== "none" ? appOf(id)!.name : "your scheduling app");
 
-export type Knowledge = Record<NoteKey, string> & { outlets: OutletInfo[]; managers: Manager[]; shifts: ShiftNeeds; pay: Pay; limits: Limits; /** "": not asked yet. */ schedulingApp: SchedulingAppId | ""; /** IANA zone, e.g. America/Chicago: when schedules fire. */ timezone: string; /** The schedule's follow-up messages switched off (FOLLOW_UPS); missing = on. */ followUps: Partial<Record<FollowUpKey, boolean>> };
+/** How the owner likes their answers ("lead with net sales"). What's about the restaurant belongs in the rest of the
+ *  knowledge, which the agents run on, never here. `chat`: said in the chat; `owner`: typed in Settings. ISO times. */
+export type Preference = { id: string; text: string; source: "chat" | "owner"; at: string; editedAt?: string };
+export const PREFERENCE_MAX = 200;
+/** Every chat carries all of them, so the list stays short. */
+export const PREFERENCES_MAX = 40;
+/** One change at a time, so a settings page opened earlier can't wipe what the chat has saved since. */
+export type PreferenceChange = { preference: { id?: string; text: string } } | { forget: string } | { restore: Preference };
+
+export type Knowledge = Record<NoteKey, string> & { preferences: Preference[]; /** Tell the owner when a run fails. */ alertOnFailure: boolean; outlets: OutletInfo[]; managers: Manager[]; shifts: ShiftNeeds; pay: Pay; limits: Limits; /** "": not asked yet. */ schedulingApp: SchedulingAppId | ""; /** IANA zone, e.g. America/Chicago: when schedules fire. */ timezone: string; /** The schedule's follow-up messages switched off (FOLLOW_UPS); missing = on. */ followUps: Partial<Record<FollowUpKey, boolean>> };
 
 /** Follow-up messages the Schedule agent sends by itself once the week is out, each one the owner can switch off
  *  (Workflow canvas → after the schedule). Finding cover, swaps and days off answer someone's request, so they stay on. */

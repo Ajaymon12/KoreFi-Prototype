@@ -24,8 +24,8 @@ import { dialogSurface, scrim } from "@/components/mvp3/styles";
 import { useAccount } from "./AccountSwitcher";
 import { TelegramDetail } from "@/components/moncafe/TelegramDetail";
 import { GoogleSheetsDetail } from "@/components/moncafe/GoogleSheetsDetail";
-import { WhatsAppDetail } from "@/components/moncafe/WhatsAppDetail";
-import { GoogleSheetsMark, SchedulingAppMark, TelegramMark, WhatsAppMark } from "@/components/moncafe/parts";
+import { PhoneDetail } from "@/components/moncafe/PhoneDetail";
+import { GoogleSheetsMark, SchedulingAppMark, SendblueMark, TelegramMark, WhatsAppMark } from "@/components/moncafe/parts";
 import { SchedulingAppDetail, isSchedulingApp } from "@/components/moncafe/SchedulingAppDetail";
 import { SCHEDULING_APPS } from "@/lib/moncafe/knowledge";
 import { mc, useMc } from "@/lib/moncafe/client";
@@ -175,8 +175,8 @@ export function IntegrationsDirectory({ connections }: { connections: SourceConn
     <div className="relative min-h-0 flex-1 overflow-y-auto">
       {live3 && appId === "telegram" ? (
         <TelegramDetail onBack={() => router.push(path)} />
-      ) : live3 && appId === "whatsapp" ? (
-        <WhatsAppDetail onBack={() => router.push(path)} />
+      ) : live3 && (appId === "whatsapp" || appId === "sendblue") ? (
+        <PhoneDetail key={appId} channel={appId} onBack={() => router.push(path)} />
       ) : live3 && appId === "google-sheets" ? (
         <GoogleSheetsDetail onBack={() => router.push(path)} />
       ) : live3 && isSchedulingApp(appId) ? (
@@ -204,15 +204,17 @@ export function IntegrationsDirectory({ connections }: { connections: SourceConn
 
 // ───────── List ─────────
 
-/** Mon' Cafe's live connections (Telegram, WhatsApp, Google Sheets), listed above the directory. */
+/** Mon' Cafe's live connections (Telegram, WhatsApp, Sendblue, Google Sheets), listed above the directory. */
 function LiveRows({ onOpen }: { onOpen: (id: string) => void }) {
   const conns = useMc(() => mc.connections());
   const wa = useMc(() => mc.whatsapp());
+  const sb = useMc(() => mc.sendblue());
   const count = (piece: string) => conns.data?.filter((c) => c.piece === piece).length ?? 0;
   const sheets = count("google-sheets");
   const rows = [
     { id: "telegram" as const, mark: <TelegramMark />, name: "Telegram", blurb: "Automation results and questions, by message", on: count("telegram-bot") > 0, label: "Connected" },
     { id: "whatsapp" as const, mark: <WhatsAppMark />, name: "WhatsApp", blurb: "Private schedule messages for staff", on: !!wa.data?.ready, label: "Test number" },
+    { id: "sendblue" as const, mark: <SendblueMark />, name: "Sendblue", blurb: "Schedule messages by iMessage and SMS", on: !!sb.data?.ready, label: "Connected" },
     { id: "google-sheets" as const, mark: <GoogleSheetsMark />, name: "Google Sheets", blurb: "A sheet for each agent to read", on: sheets > 0, label: sheets === 1 ? "1 sheet" : `${sheets} sheets` },
   ];
   return (

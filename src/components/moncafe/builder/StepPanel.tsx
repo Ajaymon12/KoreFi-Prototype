@@ -38,9 +38,11 @@ type Props = {
   runSteps?: StepRun[];
   /** For a step that sends to someone: approved as it is, or needs approval on Publish. */
   approval?: "approved" | "pending";
+  /** Viewers: the settings show, but can't be changed or tried. */
+  locked?: boolean;
 };
 
-export function StepPanel({ flowId, steps, index, conns, samples, onChange, onNav, onClose, onTest, testing, tested, result, runSteps, approval }: Props) {
+export function StepPanel({ flowId, steps, index, conns, samples, onChange, onNav, onClose, onTest, testing, tested, result, runSteps, approval, locked }: Props) {
   const step = steps[index];
   const isTrigger = index === 0;
   const op = opOf(step.piece, step.op, isTrigger);
@@ -60,14 +62,14 @@ export function StepPanel({ flowId, steps, index, conns, samples, onChange, onNa
   // ⌘/Ctrl + G tries the step.
   useEffect(() => {
     const k = (e: KeyboardEvent) => {
-      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "g" && !result) {
+      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "g" && !result && !locked) {
         e.preventDefault();
         void onTest();
       }
     };
     document.addEventListener("keydown", k);
     return () => document.removeEventListener("keydown", k);
-  }, [onTest, result]);
+  }, [onTest, result, locked]);
 
   const insert = (token: string) => {
     if (!active) return;
@@ -100,7 +102,7 @@ export function StepPanel({ flowId, steps, index, conns, samples, onChange, onNa
             {index + 1}. {step.displayName}
           </span>
         )}
-        {!renaming && !result && (
+        {!renaming && !result && !locked && (
           <button type="button" aria-label="Edit step name" onClick={() => setRenaming(true)} className="grid size-6 shrink-0 place-items-center rounded-small text-(--color-text-secondary) hover:bg-(--color-neutral-lightest)">
             <Pencil className="size-3.5" />
           </button>
@@ -121,7 +123,7 @@ export function StepPanel({ flowId, steps, index, conns, samples, onChange, onNa
       {result ? (
         <RunResult result={result} steps={steps} props={op?.props} runSteps={runSteps ?? []} index={index} onNav={onNav} />
       ) : (
-        <>
+        <fieldset disabled={locked} className="contents">
           <div className="min-h-0 flex-1 space-y-5 overflow-y-auto p-4">
             {standInOf(step) && <StandInNote text={standInOf(step)!.note} className="text-body-md" />}
             {(step.input.source === "ask" || step.input.source === "upload") && FILE_KIND[`${step.piece}/${step.op}`] && <AskedFile kind={FILE_KIND[`${step.piece}/${step.op}`]} />}
@@ -159,11 +161,11 @@ export function StepPanel({ flowId, steps, index, conns, samples, onChange, onNa
               </select>
             </Labelled>
 
-            {isTrigger && step.piece === "http" && step.op === "webhook" && <HookAddress flowId={flowId} />}
+            {isTrigger && !locked && step.piece === "http" && step.op === "webhook" && <HookAddress flowId={flowId} />}
             {isTrigger && step.piece === "schedule" && step.op !== "every_x_minutes" && (
               <p className="text-body-sm text-(--color-text-secondary)">
                 Times are {tzName(tz)}.{" "}
-                <Link href="/settings?section=restaurant" className="text-(--color-text-clickable) underline-offset-2 hover:underline">
+                <Link href="/settings?section=general" className="text-(--color-text-clickable) underline-offset-2 hover:underline">
                   Change the time zone
                 </Link>
               </p>
@@ -228,7 +230,7 @@ export function StepPanel({ flowId, steps, index, conns, samples, onChange, onNa
           </footer>
 
           {active && <DataSelector steps={steps.slice(0, index)} samples={samples} onInsert={insert} onClose={() => setActive(null)} onGoTo={onNav} />}
-        </>
+        </fieldset>
       )}
     </aside>
   );
