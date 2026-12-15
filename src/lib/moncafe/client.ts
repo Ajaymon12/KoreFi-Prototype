@@ -12,6 +12,7 @@ import type { ScheduleAnswer, ScheduleFilter } from "./server/scheduleChat";
 import type { ScheduleView } from "./server/weeks";
 import { runTimeLabel, SCHEDULE_DASH, type RunTime } from "./scheduleAsk";
 import type { AccessRole, InviteView, LinkSent, LogEntry, Me, PersonView } from "./people";
+import type { SalesPreview, SalesSummary } from "./sales";
 import { DEFAULT_TZ, tzOr } from "./time";
 import type { FlowEditReply } from "./flowEdit";
 import type { ConnectionView, FlowDefinition, FlowView, RunView, StatusView, Step, StepRun } from "./pieces";
@@ -60,6 +61,16 @@ export const mc = {
   resetPassword: (id: string) => api<LinkSent>(`/people/${id}`, { method: "PATCH", json: { reset: true } }),
   removePerson: (id: string) => api<void>(`/people/${id}`, { method: "DELETE" }),
   log: () => api<LogEntry[]>("/log"),
+  /** Uploaded sales so far, or null. */
+  sales: () => api<SalesSummary | null>("/sales"),
+  /** What's in a sales file; `save` keeps it. */
+  sendSales: (file: File, save: boolean) => {
+    const body = new FormData();
+    body.set("file", file);
+    if (save) body.set("save", "yes");
+    return api<SalesPreview>("/sales", { method: "POST", body });
+  },
+  clearSales: () => api<void>("/sales", { method: "DELETE" }),
   /** Your own Claude connections. */
   claudeLinks: () => api<{ id: string; connectedAt: string }[]>("/claude"),
   removeClaudeLink: (id: string) => api<void>(`/claude/${id}`, { method: "DELETE" }),

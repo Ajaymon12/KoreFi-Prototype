@@ -8,8 +8,8 @@ import { db, everyOrg } from "./db";
 import { mailConfigured, sendLinkEmail, siteUrl } from "./mail";
 import { currentOrg, withOrg, type Org } from "./org";
 import { orgById } from "./orgs";
-import { hashPassword } from "./passwords";
-import { forgetPeople, INVITE_PIECE, orgPeople, PERSON_PIECE, personRow, record } from "./people";
+import { hashPassword, newPassword } from "./passwords";
+import { forgetPeople, INVITE_PIECE, orgPeople, PERSON_PIECE, personRow, record, type PersonRow } from "./people";
 import type { AccessRole, InviteView, LinkSent } from "../people";
 
 const DAY = 24 * 60 * 60_000;
@@ -88,8 +88,18 @@ export async function cancelInvite(id: string): Promise<string | null> {
   return r && r.name;
 }
 
-/** A password link for someone in the current org, asked for by an admin. */
-export const resetFor = (req: Request, person: { name: string; meta: { name: string; role: AccessRole } }) => send(req, "reset", { email: person.name, name: person.meta.name, role: person.meta.role });
+/** A password link for someone in the current org. */
+const resetFor = (req: Request, person: { name: string; meta: { name: string; role: AccessRole } }) => send(req, "reset", { email: person.name, name: person.meta.name, role: person.meta.role });
+
+/** An admin resets someone: they're signed out everywhere, the old password stops working, and a link lets them choose another. */
+export async function resetPerson(req: Request, person: PersonRow): Promise<LinkSent> {
+  // The link first: if it can't be made, the old password still works.
+  const sent = await resetFor(req, person);
+  // Sessions are dated to the second, so the cut-off is too: a new one works straight away.
+  await db.update("mc_connections", person.id, { secret: await hashPassword(newPassword()), meta: { ...person.meta, sessionsFrom: Math.floor(Date.now() / 1000) * 1000 } });
+  forgetPeople();
+  return sent;
+}
 
 const AGAIN_AFTER = 2 * 60_000;
 /** "Forgot password": emails a link if the address has a login. Says nothing either way, so it can't be used to find out. */

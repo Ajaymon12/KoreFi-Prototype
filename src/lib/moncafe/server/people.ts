@@ -12,12 +12,14 @@ import { describeChanges, type FlowDefinition } from "../pieces";
 export const PERSON_PIECE = "workspace-person";
 /** A one-time link to set a password (links). */
 export const INVITE_PIECE = "workspace-invite";
+/** A month of uploaded sales (sales). */
+export const SALES_PIECE = "sales-month";
 export const LOG_PIECE = "change-log";
 /** A person's Claude, connected to KoreFi (claude/auth). */
 export const CLAUDE_PIECE = "claude-link";
 /** Rows that aren't connections, so the connections routes can't touch them: these, and what KoreFi keeps
  *  (the names in server/knowledge, server/invites and server/files). */
-const PRIVATE = new Set([PERSON_PIECE, INVITE_PIECE, LOG_PIECE, CLAUDE_PIECE, "knowledge-base", "schedule-invites", "file-upload"]);
+const PRIVATE = new Set([PERSON_PIECE, INVITE_PIECE, SALES_PIECE, LOG_PIECE, CLAUDE_PIECE, "knowledge-base", "schedule-invites", "file-upload"]);
 /** For a query: everything but those. */
 export const NOT_PRIVATE = `not.in.(${[...PRIVATE].join(",")})`;
 export const isPrivatePiece = (piece: string) => PRIVATE.has(piece);

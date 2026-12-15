@@ -15,7 +15,7 @@ export const GET = teamHandler(async () => {
     orgs.map((o) =>
       withOrg(o, async (): Promise<OrgView> => {
         const [people, invites] = await Promise.all([orgPeople(), openInvites()]);
-        return { id: o.id, name: o.name, active: o.active, createdAt: o.created_at, people: people.length, invites, demo: o.id === DEMO_ORG.id };
+        return { id: o.id, name: o.name, active: o.active, createdAt: o.created_at, people: people.map((p) => ({ id: p.id, name: p.meta.name, email: p.name })), invites, demo: o.id === DEMO_ORG.id };
       }),
     ),
   );

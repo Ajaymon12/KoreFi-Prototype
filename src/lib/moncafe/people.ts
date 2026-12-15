@@ -21,7 +21,7 @@ export type InviteView = { id: string; email: string; name: string; role: Access
 /** A one-time link. `emailed` false: it has to be passed on by hand, and `why` says why. */
 export type LinkSent = { email: string; link: string; emailed: boolean; why?: string };
 /** A restaurant on KoreFi, for /admin. */
-export type OrgView = { id: string; name: string; active: boolean; createdAt: string; people: number; invites: InviteView[]; demo: boolean };
+export type OrgView = { id: string; name: string; active: boolean; createdAt: string; people: { id: string; name: string; email: string }[]; invites: InviteView[]; demo: boolean };
 /** `fixed`: the login is set on the server (DEMO_USERS), so it can't be changed in Settings. */
 export type PersonView = { id: string; email: string; name: string; role: AccessRole; fixed: boolean; addedAt?: string; addedBy?: string };
 

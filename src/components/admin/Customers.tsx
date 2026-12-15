@@ -21,7 +21,8 @@ const date = (iso: string) => new Date(iso).toLocaleDateString("en-US", { month:
 export function Customers({ adding, onAddClose, say }: { adding: boolean; onAddClose: () => void; say: (text: string) => void }) {
   const [list, setList] = useState<OrgView[] | null>(null);
   const [error, setError] = useState("");
-  const [sent, setSent] = useState<LinkSent | null>(null);
+  const [sent, setSent] = useState<{ sent: LinkSent; lasts: string } | null>(null);
+  const [resetting, setResetting] = useState<{ org: OrgView; person: OrgView["people"][number] } | null>(null);
   const [inviting, setInviting] = useState<OrgView | null>(null);
   const [switching, setSwitching] = useState<OrgView | null>(null);
   const [busy, setBusy] = useState(false);
@@ -35,9 +36,9 @@ export function Customers({ adding, onAddClose, say }: { adding: boolean; onAddC
   );
   useEffect(() => void load(), [load]);
 
-  const onSent = (s: LinkSent) => {
-    if (s.emailed) say(`Invite sent to ${s.email}`);
-    else setSent(s);
+  const onSent = (s: LinkSent, what = "Invite", lasts = "7 days") => {
+    if (s.emailed) say(`${what} sent to ${s.email}`);
+    else setSent({ sent: s, lasts });
     void load();
   };
   const act = async (fn: () => Promise<unknown>) => {
@@ -63,8 +64,19 @@ export function Customers({ adding, onAddClose, say }: { adding: boolean; onAddC
                   {o.demo ? <StatusBadge tone="neutral">Demo</StatusBadge> : !o.active ? <StatusBadge tone="neutral">Off</StatusBadge> : null}
                 </p>
                 <p className="text-body-sm text-(--color-text-secondary)">
-                  {o.people} {o.people === 1 ? "person" : "people"}, added {date(o.createdAt)}
+                  {o.people.length} {o.people.length === 1 ? "person" : "people"}, added {date(o.createdAt)}
                 </p>
+                {!o.demo &&
+                  o.people.map((p) => (
+                    <p key={p.id} className="mt-1 flex flex-wrap items-center gap-x-2 text-body-sm text-(--color-text-secondary)">
+                      <span className="break-all">{p.name}, {p.email}</span>
+                      {o.active && (
+                        <button type="button" disabled={busy} onClick={() => setResetting({ org: o, person: p })} className="text-(--color-text-clickable) hover:underline disabled:opacity-50">
+                          Reset password
+                        </button>
+                      )}
+                    </p>
+                  ))}
                 {o.invites.map((i) => (
                   <p key={i.id} className="mt-1 flex flex-wrap items-center gap-x-2 text-body-sm text-(--color-text-secondary)">
                     <span className="break-all">{i.expired ? `${i.email}'s invite expired` : `Waiting for ${i.email} to accept`}</span>
@@ -110,7 +122,26 @@ export function Customers({ adding, onAddClose, say }: { adding: boolean; onAddC
           </div>
         </Modal>
       )}
-      {sent && <LinkModal sent={sent} onClose={() => setSent(null)} />}
+      {resetting && (
+        <Modal title={`Reset ${resetting.person.name}'s password?`} onClose={() => setResetting(null)}>
+          <p className="text-body-md text-(--color-text-secondary)">Their old password stops working and they&apos;re signed out. They get a link to choose a new one.</p>
+          <div className="mt-5 flex justify-end gap-2">
+            <Button size="small" onClick={() => setResetting(null)}>Cancel</Button>
+            <Button
+              size="small"
+              type="primary"
+              onClick={() => {
+                const { org, person } = resetting;
+                setResetting(null);
+                void act(async () => onSent(await api<LinkSent>(`/${org.id}`, "POST", { reset: person.id }), "Password link", "an hour"));
+              }}
+            >
+              Reset password
+            </Button>
+          </div>
+        </Modal>
+      )}
+      {sent && <LinkModal {...sent} onClose={() => setSent(null)} />}
     </div>
   );
 }
@@ -148,11 +179,11 @@ function InviteForm({ title, askRestaurant, send, onSent, onClose }: { title: st
   );
 }
 
-function LinkModal({ sent, onClose }: { sent: LinkSent; onClose: () => void }) {
+function LinkModal({ sent, lasts, onClose }: { sent: LinkSent; lasts: string; onClose: () => void }) {
   const [copied, setCopied] = useState(false);
   return (
     <Modal title="Send them this link" onClose={onClose}>
-      <p className="text-body-md text-(--color-text-secondary)">{`${sent.why} Copy this link and send it to ${sent.email} yourself. It works once, for 7 days, and isn't shown again.`}</p>
+      <p className="text-body-md text-(--color-text-secondary)">{`${sent.why} Copy this link and send it to ${sent.email} yourself. It works once, for ${lasts}, and isn't shown again.`}</p>
       <p className="mt-4 rounded-medium bg-(--color-neutral-lightest) px-3 py-2.5 text-body-md break-all text-(--color-text-primary)">{sent.link}</p>
       <div className="mt-5 flex justify-end gap-2">
         <Button size="small" onClick={onClose}>Done</Button>

@@ -1,21 +1,29 @@
 import { everyOrg } from "@/lib/moncafe/server/db";
 import { teamHandler, type Params } from "@/lib/moncafe/server/http";
-import { invite, resend } from "@/lib/moncafe/server/links";
+import { invite, resend, resetPerson } from "@/lib/moncafe/server/links";
 import { DEMO_ORG, withOrg, type Org } from "@/lib/moncafe/server/org";
 import { setOrgActive } from "@/lib/moncafe/server/orgs";
-import { record } from "@/lib/moncafe/server/people";
+import { orgPeople, record } from "@/lib/moncafe/server/people";
 
 export const dynamic = "force-dynamic";
 
 const orgOf = async (id: string) => (await everyOrg.select<Org>("mc_orgs", { select: "id,name", id: `eq.${id}` }))[0] ?? null;
 const gone = () => Response.json({ error: "That restaurant isn't on KoreFi." }, { status: 404 });
 
-/** { invite: id } sends that invite again; { name, email } invites another admin. */
+/** { invite: id } sends that invite again; { name, email } invites another admin; { reset: id } gives that person a link
+ *  to choose a new password. */
 export const POST = teamHandler(async (req, me, { params }: Params<"id">) => {
   const org = await orgOf((await params).id);
   if (!org) return gone();
-  const body = (await req.json().catch(() => ({}))) as { invite?: string; name?: unknown; email?: unknown };
+  const body = (await req.json().catch(() => ({}))) as { invite?: string; reset?: string; name?: unknown; email?: unknown };
   return withOrg(org, async () => {
+    if (body.reset) {
+      const person = (await orgPeople()).find((p) => p.id === body.reset);
+      if (!person) return Response.json({ error: "That person no longer has access." }, { status: 404 });
+      const link = await resetPerson(req, person);
+      await record(req, { action: "people", text: `Reset ${person.meta.name}'s password` }, me);
+      return Response.json(link);
+    }
     const sent = body.invite ? await resend(req, String(body.invite)) : await invite(req, { name: body.name, email: body.email, role: "admin" });
     if (!sent) return Response.json({ error: "That invite was already accepted or cancelled." }, { status: 404 });
     await record(req, { action: "people", text: body.invite ? "Sent an invite again" : "Invited an admin", detail: sent.email }, me);
