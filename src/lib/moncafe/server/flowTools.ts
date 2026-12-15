@@ -152,6 +152,19 @@ function withNotes(s: Step, a: Record<string, unknown>): Step {
   return out;
 }
 
+export type PickConnection = { id: string; name: string; piece: string };
+export const CONNECTION_PARAM = { type: "string", description: "Which connected sheet or Telegram bot the step uses: its id from list_integrations." };
+
+/** The step using the connection with this id, if it's the kind the step takes. */
+function withConnection(s: Step, id: unknown, all: PickConnection[], trigger: boolean): Step {
+  if (id === undefined || id === null || id === "") return s;
+  const prop = opOf(s.piece, s.op, trigger)?.props.find((p) => p.type === "connection");
+  if (!prop) throw new Error(`“${s.displayName}” doesn't use a connection.`);
+  const c = all.find((x) => x.id === id);
+  if (!c || c.piece !== s.piece) throw new Error(`That isn't a connection “${s.displayName}” can use. It can use: ${all.filter((x) => x.piece === s.piece).map((x) => `${x.name} (${x.id})`).join(", ") || "none are connected yet"}.`);
+  return { ...s, input: { ...s.input, [prop.key]: c.id } };
+}
+
 /** The people a step can ask, by name (My restaurant → Managers). */
 export const managerNames = async () => (await getKnowledge().catch(() => null))?.managers.map((m) => m.name.trim()).filter(Boolean) ?? [];
 
@@ -159,7 +172,7 @@ export const managerNames = async () => (await getKnowledge().catch(() => null))
  * A working copy of `steps` with the tools that change it. `outputs`: step name → what it last gave. `saidManager`: the
  * person said "the manager", so the owner is refused.
  */
-export function stepEditor(steps: Step[], { managers, outputs = {}, saidManager = false }: { managers: string[]; outputs?: Record<string, unknown>; saidManager?: boolean }) {
+export function stepEditor(steps: Step[], { managers, outputs = {}, saidManager = false, connections = [] }: { managers: string[]; outputs?: Record<string, unknown>; saidManager?: boolean; /** The connections a change may pick from, by id. None: picking is left to the owner. */ connections?: PickConnection[] }) {
   let work = steps;
   const already = new Set(broken(steps));
   const used = new Set(steps.flatMap((s) => refsIn(s.input)).map((r) => r.name + r.path));
@@ -207,7 +220,7 @@ export function stepEditor(steps: Step[], { managers, outputs = {}, saidManager 
         s = { ...s, input: withSettings(s.input, o, a.settings, i === 0) };
         // The schedule is also the card's title, so the two change together.
         if (i === 0 && JSON.stringify(s.input) !== JSON.stringify(work[0].input)) s = { ...s, displayName: scheduleTitle(s) ?? s.displayName };
-        s = withNotes(withOnlyIf(s, a.only_if, i === 0), a);
+        s = withConnection(withNotes(withOnlyIf(s, a.only_if, i === 0), a), a.connection, connections, i === 0);
         check(s, work[i], managers, saidManager);
         return take(work.map((x, j) => (j === i ? s : x)), i);
       },
@@ -233,7 +246,7 @@ export function stepEditor(steps: Step[], { managers, outputs = {}, saidManager 
         if (!o || NOT_ADDED.has(piece)) throw new Error(`${String(a.type)} isn't a step type you can add.`);
         const name = String(a.new_id ?? "") || `new_${++made}`;
         if (!/^new_\d+$/.test(name) || work.some((s) => s.name === name)) throw new Error("new_id must look like new_1 and not be used yet.");
-        const s = withNotes(withOnlyIf({ name, displayName: o.title, piece, op, input: withSettings(defaultsFor(o), o, a.settings, false) }, a.only_if, false), a);
+        const s = withConnection(withNotes(withOnlyIf({ name, displayName: o.title, piece, op, input: withSettings(defaultsFor(o), o, a.settings, false) }, a.only_if, false), a), a.connection, connections, false);
         check(s, undefined, managers, saidManager);
         return take([...work.slice(0, i + 1), s, ...work.slice(i + 1)], i + 1);
       },
@@ -269,7 +282,8 @@ export function stepEditor(steps: Step[], { managers, outputs = {}, saidManager 
   const view = () =>
     work.map((s, i) => {
       const hidden = new Set(opOf(s.piece, s.op, i === 0)?.props.filter((p) => p.type === "connection").map((p) => p.key));
-      return { number: i + 1, id: s.name, type: `${s.piece}/${s.op}`, name: s.displayName, description: s.description, stage: s.group, settings: Object.fromEntries(Object.entries(s.input).filter(([k]) => !hidden.has(k))), keep_going: s.continueOnFailure || undefined, try_again: s.retry || undefined, gives: fieldsOf(s) };
+      const picked = connections.find((c) => [...hidden].some((k) => s.input[k] === c.id));
+      return { number: i + 1, id: s.name, type: `${s.piece}/${s.op}`, name: s.displayName, description: s.description, stage: s.group, settings: Object.fromEntries(Object.entries(s.input).filter(([k]) => !hidden.has(k))), ...(picked && { connection: { id: picked.id, name: picked.name } }), keep_going: s.continueOnFailure || undefined, try_again: s.retry || undefined, gives: fieldsOf(s) };
     });
   return { tools, view, steps: () => work };
 }

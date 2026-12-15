@@ -53,7 +53,7 @@ export function ClaudePanel({ say }: { say: (text: string) => void }) {
           <li>Sign in to KoreFi when Claude asks, then press Allow.</li>
           <li>In a chat, turn KoreFi on and ask, for example, “Duplicate Chargeback recovery and run the copy on Fridays at 5 PM”.</li>
         </ol>
-        <p className="mt-4 text-body-sm text-(--color-text-secondary)">{me.role === "viewer" ? "You can look but not change things, so your Claude can too. " : "Claude changes drafts only. "}Running and publishing stay in KoreFi.</p>
+        <p className="mt-4 text-body-sm text-(--color-text-secondary)">{me.role === "viewer" ? "You can look but not change things, so your Claude can too. " : "Claude can create and change drafts, connect a Google Sheet, and send a feature request when KoreFi can't do something. "}Running and publishing stay in KoreFi.</p>
       </section>
       {links.data.length > 0 && (
         <section>

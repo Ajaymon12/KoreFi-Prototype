@@ -56,8 +56,10 @@ export default function Connect() {
                 <h2 className="font-medium">Your Claude will be able to</h2>
                 <ul className="mt-1.5 list-disc space-y-1 pl-5 text-(--color-text-secondary)">
                   <li>See the workflows and their settings, including the messages they send</li>
-                  {!viewer && <li>Duplicate workflows</li>}
+                  {!viewer && <li>Create and duplicate workflows, switched off</li>}
                   {!viewer && <li>Change workflow drafts, under your name in the activity log</li>}
+                  {!viewer && <li>Connect Google Sheets you give it a link to</li>}
+                  {!viewer && <li>Send feature requests to KoreFi&apos;s team</li>}
                 </ul>
               </section>
               <section>
@@ -65,7 +67,7 @@ export default function Connect() {
                 <ul className="mt-1.5 list-disc space-y-1 pl-5 text-(--color-text-secondary)">
                   <li>Run, publish or delete a workflow</li>
                   <li>Message your staff, managers or suppliers</li>
-                  <li>See connections, passwords or who has access</li>
+                  <li>See passwords, keys or who has access</li>
                 </ul>
               </section>
             </div>

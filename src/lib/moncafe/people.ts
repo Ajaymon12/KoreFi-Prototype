@@ -19,5 +19,5 @@ export type Me = { email: string; name: string; role: AccessRole; gate: boolean 
 /** `fixed`: the login is set on the server (DEMO_USERS), so it can't be changed in Settings. */
 export type PersonView = { id: string; email: string; name: string; role: AccessRole; fixed: boolean; addedAt?: string; addedBy?: string };
 
-export type LogAction = "edit" | "create" | "duplicate" | "delete" | "publish" | "restore" | "run" | "on" | "off" | "schedule" | "restaurant" | "integration" | "people" | "signin";
+export type LogAction = "edit" | "create" | "duplicate" | "delete" | "publish" | "restore" | "run" | "on" | "off" | "schedule" | "restaurant" | "integration" | "people" | "signin" | "request";
 export type LogEntry = { id: string; at: string; by: { email: string; name: string }; action: LogAction; text: string; detail?: string; flowId?: string };

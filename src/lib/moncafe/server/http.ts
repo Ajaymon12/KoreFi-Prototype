@@ -1,4 +1,5 @@
 // Shared bits for the /api/moncafe route handlers.
+import { gateEnabled } from "@/lib/gate";
 import { DbError, dbConfigured } from "./db";
 import { TelegramError } from "./telegram";
 import { AiError } from "./ai";
@@ -15,6 +16,8 @@ const LOCAL = /^(localhost|127\.0\.0\.1|\[::1\])(:\d+)?$/;
 export function guard(req: Request): Response | null {
   const host = req.headers.get("host") ?? "";
   if (process.env.MONCAFE_ALLOW_REMOTE !== "true" && !LOCAL.test(host)) return Response.json({ error: "The Mon' Cafe engine only answers on localhost." }, { status: 403 });
+  // Sign-in off makes everyone an admin, which is only right on your own computer.
+  if (!LOCAL.test(host) && !gateEnabled()) return Response.json({ error: "Sign-in isn't set up on this site, so Mon' Cafe is locked. Set DEMO_USERS (email:password) and GATE_SECRET, then redeploy." }, { status: 503 });
   if (!dbConfigured()) return Response.json({ error: "Supabase isn't set up: add SUPABASE_URL and SUPABASE_SERVICE_ROLE_KEY to .env.local, then restart npm run dev.", setup: true }, { status: 503 });
   return null;
 }
