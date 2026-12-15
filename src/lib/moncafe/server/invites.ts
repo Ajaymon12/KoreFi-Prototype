@@ -10,6 +10,7 @@ import { countingNow, decideInventory, INVENTORY_STEPS, inventorySays, inventory
 import { applySetupInput, readSetupInput, saveStockSetup, SETUP_STEP, stockSetupOpen, stockSetupStep, stockSetupWaitOver, type SetupInput } from "./stocksetup";
 import { FileError, KIND_NAME, keepFile, readFile, rowsFromFile, rowsFromSheet, type FileKind } from "./files";
 import { db } from "./db";
+import { currentOrg } from "./org";
 import { fileArrived, wantsFiles } from "./events";
 import { telegramConnection, type ConnectionRow } from "./engine";
 import { aiConfigured, transcribe } from "./ai";
@@ -25,13 +26,13 @@ import { answerTap, downloadFile, editMessage, escapeHtml, getUpdates, sendMessa
 
 export const INVITES_PIECE = "schedule-invites";
 export const STAFF_PIECE = "telegram-staff";
-const WHERE = { org: "eq.moncafe", piece: `eq.${INVITES_PIECE}`, order: "created_at.asc", limit: "1" };
+const WHERE = { piece: `eq.${INVITES_PIECE}`, order: "created_at.asc", limit: "1" };
 
 const readRow = async () => (await db.select<ConnectionRow>("mc_connections", WHERE))[0] as ConnectionRow | undefined;
 export const readStore = async (): Promise<Store> => ({ ...emptyStore(), ...((await readRow())?.meta as Partial<Store> | undefined) });
 
 // On globalThis: routes and the engine's clock load this file separately.
-const g = globalThis as unknown as { __moncafeInvites?: Promise<unknown>; __moncafeScheduleAt?: number };
+const g = globalThis as unknown as { __moncafeInvites?: Map<string, Promise<unknown>>; __moncafeScheduleAt?: number };
 
 /** Reads, changes and saves the store, one caller at a time. Saved even if a later message failed, since earlier ones went out. */
 function change<T>(fn: (store: Store) => Promise<T> | T): Promise<T> {
@@ -42,11 +43,14 @@ function change<T>(fn: (store: Store) => Promise<T> | T): Promise<T> {
       return await fn(store);
     } finally {
       if (row) await db.update("mc_connections", row.id, { meta: store });
-      else await db.insert("mc_connections", { org: "moncafe", piece: INVITES_PIECE, name: "Schedule invites", secret: "", meta: store });
+      else await db.insert("mc_connections", { piece: INVITES_PIECE, name: "Schedule invites", secret: "", meta: store });
     }
   };
-  const next = (g.__moncafeInvites ?? Promise.resolve()).then(run, run);
-  g.__moncafeInvites = next.catch(() => {});
+  // A line per org: one waiting on a slow message doesn't hold up another.
+  const lines = (g.__moncafeInvites ??= new Map());
+  const org = currentOrg().id;
+  const next = (lines.get(org) ?? Promise.resolve()).then(run, run);
+  lines.set(org, next.catch(() => {}));
   return next;
 }
 
@@ -67,7 +71,7 @@ async function context(from?: string): Promise<Ctx> {
   const group = c.meta.staffChatId ? String(c.meta.staffChatId) : "";
   const chats = managerChats(c);
   const knowledge = await getKnowledge();
-  const rows = await db.select<ConnectionRow>("mc_connections", { org: "eq.moncafe", piece: `eq.${STAFF_PIECE}` });
+  const rows = await db.select<ConnectionRow>("mc_connections", { piece: `eq.${STAFF_PIECE}` });
   const bots = DEMO_STAFF.flatMap((d) => rows.filter((r) => r.meta.plays === d.id).slice(0, 1).map((r) => ({ ...d, secret: r.secret, chat: r.meta.dmChatId ? String(r.meta.dmChatId) : "" })));
   const manager: Ctx["io"]["manager"] = async (chat, html, buttons) => (await sendMessage(c.secret, chat, html, true, buttons)).message_id;
   return {
@@ -319,7 +323,7 @@ export async function fromKoreFi(a: ScheduleAction): Promise<string> {
 }
 
 const playedBy = async () => {
-  const rows = await db.select<ConnectionRow>("mc_connections", { org: "eq.moncafe", piece: `eq.${STAFF_PIECE}` });
+  const rows = await db.select<ConnectionRow>("mc_connections", { piece: `eq.${STAFF_PIECE}` });
   return new Map<string, DemoStaffId>(DEMO_STAFF.filter((d) => rows.some((r) => r.meta.plays === d.id)).map((d) => [d.name, d.id]));
 };
 /** Staff who can be messaged: bots, and people who joined. */
@@ -396,7 +400,7 @@ const staffPolling = new Set<string>();
  * (meta.dmChatId), and the presenter's taps on them are that staff member's answers (cover botTap).
  */
 export async function pollStaffBots() {
-  const rows = await db.select<ConnectionRow>("mc_connections", { org: "eq.moncafe", piece: `eq.${STAFF_PIECE}` });
+  const rows = await db.select<ConnectionRow>("mc_connections", { piece: `eq.${STAFF_PIECE}` });
   for (const r of rows) {
     const who = DEMO_STAFF.find((d) => d.id === r.meta.plays);
     if (!who || staffPolling.has(r.id)) continue;

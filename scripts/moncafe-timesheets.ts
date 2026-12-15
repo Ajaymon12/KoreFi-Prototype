@@ -10,6 +10,7 @@
 import { mkdirSync, writeFileSync } from "node:fs";
 import { ROLES, timeText } from "../src/lib/moncafe/knowledge";
 import { getTimesheets } from "../src/lib/moncafe/server/labor";
+import { DEMO_ORG, withOrg } from "../src/lib/moncafe/server/org";
 
 export const csv = (rows: (string | number)[][]) => rows.map((r) => r.map((c) => (/[",]/.test(String(c)) ? `"${String(c).replace(/"/g, '""')}"` : c)).join(",")).join("\n") + "\n";
 
@@ -22,4 +23,4 @@ async function main() {
   writeFileSync(file, csv([head, ...rows]));
   console.log(`${file}: ${t.label} and this week so far (through ${rows.at(-1)?.[0] ?? "–"}), ${rows.length} shifts, ${t.people} people`);
 }
-if (process.argv[1]?.endsWith("moncafe-timesheets.ts")) void main();
+if (process.argv[1]?.endsWith("moncafe-timesheets.ts")) void withOrg(DEMO_ORG, main);

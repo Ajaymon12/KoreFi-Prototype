@@ -1,6 +1,7 @@
 import { gateEnabled } from "@/lib/gate";
 import { guard } from "@/lib/moncafe/server/http";
 import { redeemCode, renew } from "@/lib/moncafe/server/claude/auth";
+import { withOrg } from "@/lib/moncafe/server/org";
 import { record } from "@/lib/moncafe/server/people";
 
 export const dynamic = "force-dynamic";
@@ -18,7 +19,7 @@ export async function POST(req: Request) {
     if (get("grant_type") === "authorization_code") {
       const r = await redeemCode({ code: get("code"), client_id: get("client_id"), redirect_uri: get("redirect_uri"), code_verifier: get("code_verifier") });
       if (!r) return no("invalid_grant");
-      await record(req, { action: "integration", text: "Connected their Claude to KoreFi" }, { email: r.email, name: r.name });
+      await withOrg(r.me.org, () => record(req, { action: "integration", text: "Connected their Claude to KoreFi" }, r.me));
       return Response.json(r.tokens, { headers: { "Cache-Control": "no-store" } });
     }
     if (get("grant_type") === "refresh_token") {

@@ -9,6 +9,7 @@ import { askedFor, latesOn, toInvite, type LateSeen, type SavedWeek } from "./co
 import { dayFor } from "./data";
 import { db } from "./db";
 import type { ConnectionRow } from "./engine";
+import { currentOrg } from "./org";
 import { onTelegramNow, readStore } from "./invites";
 import { getKnowledge } from "./knowledge";
 import { hoursOf, mondayOf, type Shift } from "./schedule";
@@ -23,10 +24,10 @@ export type ScheduleView = { weeks: { start: string; label: string }[]; week: We
 
 type Row = Record<string, string>;
 const FRESH = 5 * 60_000;
-const g = globalThis as unknown as { __moncafePast?: { at: number; weeks: Promise<Map<string, Row[]>> } };
+const g = globalThis as unknown as { __moncafePast?: Map<string, { at: number; weeks: Promise<Map<string, Row[]>> }> };
 
 async function readPast(): Promise<Map<string, Row[]>> {
-  const sheets = await db.select<ConnectionRow>("mc_connections", { org: "eq.moncafe", piece: "eq.google-sheets", order: "created_at.desc" });
+  const sheets = await db.select<ConnectionRow>("mc_connections", { piece: "eq.google-sheets", order: "created_at.desc" });
   const c = sheets.find((x) => /past shifts|shift history/i.test(x.name));
   const weeks = new Map<string, Row[]>();
   for (const r of c ? await fetchSheetRows(String(c.meta.sheetUrl)) : []) {
@@ -41,15 +42,16 @@ async function readPast(): Promise<Map<string, Row[]>> {
 
 /** The sheet's rows by week. The dashboard asks every few seconds, so it's kept for a few minutes. */
 export function pastRows() {
-  if (!g.__moncafePast || Date.now() - g.__moncafePast.at > FRESH)
-    g.__moncafePast = {
-      at: Date.now(),
-      weeks: readPast().catch((e) => {
-        console.warn("[moncafe] past shifts not read:", e instanceof Error ? e.message : e);
-        return new Map();
-      }),
-    };
-  return g.__moncafePast.weeks;
+  const all = (g.__moncafePast ??= new Map());
+  const org = currentOrg().id;
+  const kept = all.get(org);
+  if (kept && Date.now() - kept.at <= FRESH) return kept.weeks;
+  const weeks = readPast().catch((e) => {
+    console.warn("[moncafe] past shifts not read:", e instanceof Error ? e.message : e);
+    return new Map<string, Row[]>();
+  });
+  all.set(org, { at: Date.now(), weeks });
+  return weeks;
 }
 
 export function pastWeek(start: string, rows: Row[], k: Knowledge, costs: Costs): WeekView {

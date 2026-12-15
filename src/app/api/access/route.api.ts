@@ -1,6 +1,7 @@
 import { GATE_COOKIE, GATE_MAX_AGE, gateUsers, makeSession, same } from "@/lib/gate";
 import { checkPassword } from "@/lib/moncafe/server/passwords";
-import { personOf, personRows, record } from "@/lib/moncafe/server/people";
+import { withOrg } from "@/lib/moncafe/server/org";
+import { personOf, personRow, record } from "@/lib/moncafe/server/people";
 
 export const dynamic = "force-dynamic";
 
@@ -17,13 +18,13 @@ export async function POST(req: Request) {
   let ok = same(String(body.password ?? ""), expected ?? "\0") && expected !== undefined;
   // Someone added in Settings. DEMO_USERS wins when an email is in both.
   if (expected === undefined) {
-    const person = (await personRows(true).catch(() => [])).find((p) => p.name === email);
+    const person = await personRow(email, true).catch(() => null);
     ok = await checkPassword(String(body.password ?? "").trim(), person?.secret ?? `${"0".repeat(32)}:${"0".repeat(64)}`);
   }
   if (!ok) return Response.json({ error: "That email or password isn't right." }, { status: 401 });
   const session = await makeSession(email);
   const me = await personOf(session).catch(() => null);
-  if (me) await record(req, { action: "signin", text: "Signed in" }, me);
+  if (me) await withOrg(me.org, () => record(req, { action: "signin", text: "Signed in" }, me));
   return new Response(JSON.stringify({ ok: true }), {
     headers: { "content-type": "application/json", "set-cookie": cookie(session, GATE_MAX_AGE) },
   });

@@ -8,6 +8,7 @@ import { noise } from "../src/lib/moncafe/server/data";
 import { getKnowledge } from "../src/lib/moncafe/server/knowledge";
 import { buildSchedule, canWork, parseHistory, type Shift } from "../src/lib/moncafe/server/schedule";
 import { DAY } from "../src/lib/moncafe/time";
+import { DEMO_ORG, withOrg } from "../src/lib/moncafe/server/org";
 
 const WEEKS = 8;
 const DIR = "exports/moncafe";
@@ -66,4 +67,4 @@ async function main() {
   console.log(`${process.cwd()}/${file}\n  ${rows.length - 1} rows, ${rows[1][0]} to ${rows.at(-1)![0]}`);
   for (const p of staff.filter((x) => x.Outlet === "Hyde Park" && x.Role === "Barista")) console.log(`  ${p.Name}`, JSON.stringify(rec[p.Name]));
 }
-void main();
+void withOrg(DEMO_ORG, main);

@@ -6,14 +6,17 @@
 //   ORDER_EMAIL_FROM         optional, e.g. "Mon' Cafe orders <orders@yourdomain.com>" once a domain is verified.
 //                            Without it Resend's test sender is used, which only delivers to the Resend account's own email.
 
-export const emailConfigured = () => !!process.env.RESEND_API_KEY?.trim() && !!orderInbox();
+import { isDemoOrg, restaurantName } from "./org";
+
+export const emailConfigured = () => isDemoOrg() && !!process.env.RESEND_API_KEY?.trim() && !!orderInbox();
 /** The demo inbox every supplier order goes to. */
-export const orderInbox = () => process.env.MONCAFE_ORDER_EMAIL_TO?.trim() ?? "";
+export const orderInbox = () => (isDemoOrg() && process.env.MONCAFE_ORDER_EMAIL_TO?.trim()) || "";
 
 export async function sendEmail(m: { to: string; subject: string; text: string; fromName?: string }): Promise<{ id: string }> {
+  if (!isDemoOrg()) throw new Error("Supplier emails aren't set up for this restaurant yet.");
   const key = process.env.RESEND_API_KEY?.trim();
   if (!key) throw new Error("Email isn't set up: add RESEND_API_KEY to .env.local.");
-  const from = process.env.ORDER_EMAIL_FROM?.trim() || `${m.fromName ?? "Mon' Cafe orders"} <onboarding@resend.dev>`;
+  const from = process.env.ORDER_EMAIL_FROM?.trim() || `${m.fromName ?? `${restaurantName()} orders`} <onboarding@resend.dev>`;
   const res = await fetch("https://api.resend.com/emails", {
     method: "POST",
     cache: "no-store",

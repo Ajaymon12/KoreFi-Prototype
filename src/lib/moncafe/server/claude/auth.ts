@@ -6,7 +6,9 @@
 // token works for the connector alone, never for KoreFi's own API, and every request checks that the person still has
 // access and with which role: removing them or resetting their password ends it. Server only.
 import { createHash, createHmac, randomBytes, timingSafeEqual } from "node:crypto";
-import { db } from "../db";
+import { db, everyOrg } from "../db";
+import { withOrg } from "../org";
+import { orgById } from "../orgs";
 import { CLAUDE_PIECE, personBy } from "../people";
 import type { Me } from "../../people";
 
@@ -18,8 +20,9 @@ const REFRESH_MS = 60 * 24 * 60 * 60_000;
 const GRACE_MS = 2 * 60_000;
 
 type Meta = { stage: "code" | "on"; client: string; origin: string; redirect?: string; challenge?: string; /** When the code or the access token stops working (ms). */ until: number; refresh?: string; refreshUntil?: number; previous?: string; previousUntil?: number; /** When the person said yes (ms). */ connectedAt: number };
-type Row = { id: string; name: string; secret: string; meta: Meta };
-const MINE = { org: "eq.moncafe", piece: `eq.${CLAUDE_PIECE}` };
+type Row = { id: string; org: string; name: string; secret: string; meta: Meta };
+/** Every connection, whoever's: a code or token comes with nothing else to say which org it's for. Found by its hash. */
+const MINE = { piece: `eq.${CLAUDE_PIECE}` };
 
 const hash = (s: string) => createHash("sha256").update(s).digest("hex");
 const token = (kind: string) => `kf_${kind}_${randomBytes(32).toString("base64url")}`;
@@ -87,7 +90,7 @@ export async function approve(req: Request, me: Me, p: AuthorizeParams): Promise
   for (const r of await rowsOf(me.email)) if (dead(r.meta, now)) await db.remove("mc_connections", r.id);
   const code = token("code");
   const meta: Meta = { stage: "code", client: hash(p.client_id), origin: originOf(req), redirect: p.redirect_uri, challenge: p.code_challenge, until: now + CODE_MS, connectedAt: now };
-  await db.insert("mc_connections", { org: "moncafe", piece: CLAUDE_PIECE, name: me.email, secret: hash(code), meta });
+  await db.insert("mc_connections", { piece: CLAUDE_PIECE, name: me.email, secret: hash(code), meta });
   return code;
 }
 const dead = (m: Meta, now: number) => (m.stage === "code" ? m.until : (m.refreshUntil ?? 0)) < now;
@@ -106,46 +109,67 @@ async function issue(row: Row, where: Record<string, string>): Promise<Tokens | 
   return done.length ? { access_token: access, token_type: "Bearer", expires_in: ACCESS_MS / 1000, refresh_token: refresh, scope: SCOPE } : null;
 }
 
-export async function redeemCode(p: { code: string; client_id: string; redirect_uri: string; code_verifier: string }): Promise<{ tokens: Tokens; email: string; name: string } | null> {
+export async function redeemCode(p: { code: string; client_id: string; redirect_uri: string; code_verifier: string }): Promise<{ tokens: Tokens; me: Me } | null> {
   const secret = hash(p.code);
-  const [row] = await db.select<Row>("mc_connections", { ...MINE, secret: `eq.${secret}` });
+  const [row] = await everyOrg.select<Row>("mc_connections", { ...MINE, secret: `eq.${secret}` });
   if (!row || row.meta.stage !== "code") return null;
+  return inOrgOf(row, () => redeem(row, secret, p));
+}
+
+/** Runs `fn` for the connection's org. Null when that org is gone or switched off. */
+async function inOrgOf<T>(row: Row, fn: () => Promise<T | null>): Promise<T | null> {
+  const org = await orgById(row.org);
+  return org && withOrg(org, fn);
+}
+
+/** The person the connection is for, if they still have access and are still in its org. */
+async function ownerOf(row: Row): Promise<Me | null> {
+  const me = await personBy(row.name, row.meta.connectedAt);
+  return me?.org.id === row.org ? me : null;
+}
+
+async function redeem(row: Row, secret: string, p: { client_id: string; redirect_uri: string; code_verifier: string }): Promise<{ tokens: Tokens; me: Me } | null> {
   const m = row.meta;
   const fits = m.until > Date.now() && m.client === hash(p.client_id) && m.redirect === p.redirect_uri && createHash("sha256").update(p.code_verifier).digest("base64url") === m.challenge;
   // A wrong try uses the code up.
-  const me = fits ? await personBy(row.name, m.connectedAt) : null;
+  const me = fits ? await ownerOf(row) : null;
   if (!me) {
     await db.remove("mc_connections", row.id);
     return null;
   }
   const tokens = await issue(row, { secret: `eq.${secret}` });
-  return tokens && { tokens, email: me.email, name: me.name };
+  return tokens && { tokens, me };
 }
 
 export async function renew(p: { refresh_token: string; client_id: string }): Promise<Tokens | null> {
   const h = hash(p.refresh_token);
   const now = Date.now();
-  let [row] = await db.select<Row>("mc_connections", { ...MINE, "meta->>refresh": `eq.${h}` });
+  let [row] = await everyOrg.select<Row>("mc_connections", { ...MINE, "meta->>refresh": `eq.${h}` });
   if (!row) {
-    [row] = await db.select<Row>("mc_connections", { ...MINE, "meta->>previous": `eq.${h}` });
+    [row] = await everyOrg.select<Row>("mc_connections", { ...MINE, "meta->>previous": `eq.${h}` });
     if (!row) return null;
+    const old = row;
     // An old refresh token coming back means someone else has a copy: end the connection.
     if ((row.meta.previousUntil ?? 0) < now) {
-      await db.remove("mc_connections", row.id);
+      await inOrgOf(old, async () => {
+        await db.remove("mc_connections", old.id);
+        return null;
+      });
       return null;
     }
   }
-  if (row.meta.client !== hash(p.client_id) || (row.meta.refreshUntil ?? 0) < now || !(await personBy(row.name, row.meta.connectedAt))) return null;
-  return issue(row, { secret: `eq.${row.secret}` });
+  if (row.meta.client !== hash(p.client_id) || (row.meta.refreshUntil ?? 0) < now || !(await ownerOf(row))) return null;
+  const found = row;
+  return inOrgOf(found, () => issue(found, { secret: `eq.${found.secret}` }));
 }
 
 /** Who the connector is working for, or null: no token, expired, disconnected, or they've lost access. */
 export async function personOfToken(req: Request): Promise<Me | null> {
   const t = /^Bearer\s+(kf_at_[\w-]+)$/i.exec(req.headers.get("authorization") ?? "")?.[1];
   if (!t) return null;
-  const [row] = await db.select<Row>("mc_connections", { ...MINE, secret: `eq.${hash(t)}` });
+  const [row] = await everyOrg.select<Row>("mc_connections", { ...MINE, secret: `eq.${hash(t)}` });
   if (!row || row.meta.stage !== "on" || row.meta.until < Date.now() || row.meta.origin !== originOf(req)) return null;
-  return personBy(row.name, row.meta.connectedAt);
+  return ownerOf(row);
 }
 
 // ───────── Settings ─────────

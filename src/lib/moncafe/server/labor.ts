@@ -17,6 +17,7 @@ import { dayFor, noise, usd } from "./data";
 import { getKnowledge } from "./knowledge";
 import { localDay } from "./phrases";
 import { dayText, demandFor, hoursOf, type Shift } from "./schedule";
+import { demoDataOnly } from "./org";
 import { SheetError, toIsoDay } from "./sheets";
 import { scheduleView, type SeenShift } from "./weeks";
 
@@ -106,6 +107,8 @@ function offSchedule(worked: (Shift & { person: string })[], favour?: { week: st
 
 /** Clock-ins for the last `weeks` full weeks that have shifts, and with `current`, this week's shifts so far. */
 export async function getTimesheets(weeks: number, now = new Date(), opts: { current?: boolean } = {}): Promise<Timesheets> {
+  // Made up from the schedule, to stand in for a POS.
+  demoDataOnly("clock-ins");
   const [k, found, soFar] = await Promise.all([getKnowledge(), weeksWithShifts(weeks, now), opts.current ? thisWeekSoFar(now) : Promise.resolve(null)]);
   if (!found.length) throw new Error("No shifts yet. Connect the Past shifts sheet, or let the Schedule agent build a week.");
   const shifts = [...found.flatMap((w) => w.shifts), ...(soFar?.ended ?? [])];

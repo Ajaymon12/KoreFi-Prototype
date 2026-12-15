@@ -1,14 +1,14 @@
 import { db } from "@/lib/moncafe/server/db";
 import { handler, type Params } from "@/lib/moncafe/server/http";
 import { hashPassword, newPassword } from "@/lib/moncafe/server/passwords";
-import { forgetPeople, personRows, record, whoIs } from "@/lib/moncafe/server/people";
+import { forgetPeople, orgPeople, record, whoIs } from "@/lib/moncafe/server/people";
 import { ACCESS_ROLES, isAccessRole } from "@/lib/moncafe/people";
 
 export const dynamic = "force-dynamic";
 
 /** The person, unless it's nobody or the one asking: nobody can lock themselves out or change their own role. */
 async function find(req: Request, id: string) {
-  const person = (await personRows(true)).find((p) => p.id === id);
+  const person = (await orgPeople()).find((p) => p.id === id);
   if (!person) return { error: Response.json({ error: "That person no longer has access." }, { status: 404 }) };
   if ((await whoIs(req))?.email === person.name) return { error: Response.json({ error: "Ask another admin to change your own access." }, { status: 400 }) };
   return { person };

@@ -21,7 +21,7 @@ const start = async (f: FlowRow, kind: TriggerKind, payload: unknown) => (await 
 const published = (f: FlowRow): FlowDefinition | undefined => f.state?.published ?? undefined;
 
 async function liveWith(piece: string, op: string): Promise<FlowRow[]> {
-  const rows = await db.select<FlowRow>("mc_flows", { org: "eq.moncafe", enabled: "eq.true" });
+  const rows = await db.select<FlowRow>("mc_flows", { enabled: "eq.true" });
   return rows.filter((f) => {
     const t = published(f)?.trigger.settings;
     return t?.pieceName === piece && t.triggerName === op;

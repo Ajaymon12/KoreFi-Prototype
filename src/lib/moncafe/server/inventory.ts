@@ -15,6 +15,7 @@ import { amountText, bigOrdersOf, DAY_SHORT, fmtNum, keyOf, matchName, stockItem
 import { DAY, isoDay } from "../time";
 import { list, mine, tag, type Ctx, type Job, type Store } from "./cover";
 import { dayFor } from "./data";
+import { restaurantName } from "./org";
 import { emailConfigured, orderInbox, sendEmail } from "./email";
 import type { Gate, OrderLine, StepResult, StockCheck } from "./ordering";
 import { localDay } from "./phrases";
@@ -22,7 +23,6 @@ import { dayText, mondayOf } from "./schedule";
 import { sheetWriterConfigured, writeSheetTabs, type SheetCell, type TabWrite } from "./sheets";
 import { escapeHtml, type Button } from "./telegram";
 
-const RESTAURANT = "Mon' Cafe";
 /** Days the forecast looks ahead: long enough for a supplier who takes orders twice a week plus its lead time. */
 const HORIZON = 14;
 /** How long a demo bot takes to answer. */
@@ -553,7 +553,7 @@ async function sendOrderEmails(input: Record<string, unknown>, store: Store, ctx
       if (c.email) {
         try {
           if (!ready) throw new Error("Email isn't set up yet (RESEND_API_KEY and MONCAFE_ORDER_EMAIL_TO in .env.local)");
-          await sendEmail({ to: inbox, subject, text: body, fromName: `${RESTAURANT} ${c.outlet}` });
+          await sendEmail({ to: inbox, subject, text: body, fromName: `${restaurantName()} ${c.outlet}` });
           e.status = "sent";
         } catch (err) {
           Object.assign(e, { status: "failed", error: err instanceof Error ? err.message : String(err) });
@@ -710,9 +710,9 @@ export function dailyCountTab(items: StockItem[], c: StockCount | null): TabWrit
 /** A supplier's order email, as sent (the sheet's copy has no demo note). */
 function orderEmail(c: StockCount, s: SupplierOrder, demo = true) {
   const when = dayText(addDays(c.date, s.arrives));
-  const subject = `Order for ${RESTAURANT} ${c.outlet}, delivery ${when}`;
+  const subject = `Order for ${restaurantName()} ${c.outlet}, delivery ${when}`;
   const lines = s.lines.map((l) => `- ${casesWord(c.items.find((i) => i.key === l.key)!, l.cases)} ${l.name}`).join("\n");
-  const body = `Hi ${s.name} team,\n\nPlease deliver to ${RESTAURANT} ${c.outlet} on ${when}:\n${lines}\n\nThank you,\n${RESTAURANT} ${c.outlet}${demo ? `\n\n(KoreFi demo: this order went to a test inbox, not to ${s.name}.)` : ""}`;
+  const body = `Hi ${s.name} team,\n\nPlease deliver to ${restaurantName()} ${c.outlet} on ${when}:\n${lines}\n\nThank you,\n${restaurantName()} ${c.outlet}${demo ? `\n\n(KoreFi demo: this order went to a test inbox, not to ${s.name}.)` : ""}`;
   return { subject, body };
 }
 

@@ -17,7 +17,7 @@ export const PATCH = handler(async (req: Request, { params }: Params<"id">) => {
     const url = sheetUrl?.trim() ?? "";
     if (!url) return Response.json({ error: "Paste the new sheet's link." }, { status: 400 });
     const id = sheetId(url); // throws a friendly error if it isn't a sheet link
-    const other = (await db.select<ConnectionRow>("mc_connections", { org: "eq.moncafe", piece: "eq.google-sheets" })).find((x) => x.id !== c.id && sheetId(String(x.meta.sheetUrl)) === id);
+    const other = (await db.select<ConnectionRow>("mc_connections", { piece: "eq.google-sheets" })).find((x) => x.id !== c.id && sheetId(String(x.meta.sheetUrl)) === id);
     if (other) return Response.json({ error: `That sheet is already connected as ${other.name}.` }, { status: 400 });
     const rows = await fetchSheetRows(url); // throws a friendly error if it isn't shared publicly
     const row = await db.update<ConnectionRow>("mc_connections", c.id, { meta: { ...c.meta, sheetUrl: url, lastRead: { at: new Date().toISOString(), rows: rows.length } } });

@@ -22,6 +22,7 @@ import type { DemoStaffId } from "../demoStaff";
 import { ROLES, followUpOn, timeText, type FollowUpKey, type Knowledge } from "../knowledge";
 import { DAY, isoDay } from "../time";
 import { noShows, startOf } from "./clockins";
+import { restaurantName } from "./org";
 import { localDay, type StaffSays } from "./phrases";
 import { readReply, type Free } from "./replies";
 import type { Candidate, Judgment } from "./judgment";
@@ -285,7 +286,7 @@ async function autoLate(store: Store, p: Problem, ctx: Ctx) {
     return tellManager(store, p, ctx, `${escapeHtml(first(name))} didn't answer.\n\n`);
   }
   p.called = true;
-  const say = `Hi ${first(name)}, this is KoreFi calling for Mon' Cafe. Can you cover a shift: ${dayText(p.shift.date)}, ${timeText(p.shift.start)} to ${timeText(p.shift.end)}, at ${p.shift.outlet}? Please reply yes or no in Telegram or WhatsApp.`;
+  const say = `Hi ${first(name)}, this is KoreFi calling for ${restaurantName()}. Can you cover a shift: ${dayText(p.shift.date)}, ${timeText(p.shift.start)} to ${timeText(p.shift.end)}, at ${p.shift.outlet}? Please reply yes or no in Telegram or WhatsApp.`;
   let how: string;
   try {
     how = ctx.io.call ? await ctx.io.call(name, phoneOf(store, p.week, name), say) : "there's no phone line set up";
@@ -1042,7 +1043,7 @@ async function lateStep(store: Store, j: Job, ctx: Ctx) {
   if (l.state !== "asked" && l.state !== "called") return;
   if (j.do === "late-call" && l.state === "asked") {
     l.state = "called";
-    const say = `Hi ${first(l.person)}, this is KoreFi calling for Mon' Cafe. Your shift at ${l.shift.outlet} started at ${timeText(l.shift.start)} and you haven't clocked in. If you're on your way, reply in Telegram with how long you'll be. If you can't come, say so and we'll find cover.`;
+    const say = `Hi ${first(l.person)}, this is KoreFi calling for ${restaurantName()}. Your shift at ${l.shift.outlet} started at ${timeText(l.shift.start)} and you haven't clocked in. If you're on your way, reply in Telegram with how long you'll be. If you can't come, say so and we'll find cover.`;
     let how: string;
     try {
       how = ctx.io.call ? await ctx.io.call(l.person, phoneOf(store, l.week, l.person), say) : "there's no phone line set up";

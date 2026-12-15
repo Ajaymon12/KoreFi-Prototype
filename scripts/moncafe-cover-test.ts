@@ -11,6 +11,7 @@ import { parseManager, parseStaff } from "../src/lib/moncafe/server/phrases";
 import { startOf } from "../src/lib/moncafe/server/clockins";
 import { handleWhatsApp, withWhatsApp } from "../src/lib/moncafe/server/whatsapp";
 import { buildSchedule, canWork, hoursOf, parseHistory, parseStaff as parseStaffSheet, reliability } from "../src/lib/moncafe/server/schedule";
+import { DEMO_ORG, withOrg } from "../src/lib/moncafe/server/org";
 
 const show = process.argv.includes("show");
 const csv = (f: string) => {
@@ -871,4 +872,4 @@ async function main() {
 
   console.log("All checks passed.");
 }
-void main();
+void withOrg(DEMO_ORG, main);

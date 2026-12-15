@@ -1,5 +1,6 @@
 import { db } from "@/lib/moncafe/server/db";
 import { handler, type Params } from "@/lib/moncafe/server/http";
+import { restaurantName } from "@/lib/moncafe/server/org";
 import { isPrivatePiece } from "@/lib/moncafe/server/people";
 import { sendMessage } from "@/lib/moncafe/server/telegram";
 import { fetchSheetRows } from "@/lib/moncafe/server/sheets";
@@ -22,6 +23,6 @@ export const POST = handler(async (req: Request, { params }: Params<"id">) => {
   const { chatId } = (await req.json().catch(() => ({}))) as { chatId?: string };
   const chat = chatId || (c.meta.defaultChatId as string | undefined);
   if (!chat) return Response.json({ error: "Pick a chat first." }, { status: 400 });
-  const m = await sendMessage(c.secret, chat, "✅ KoreFi is connected to Mon' Cafe. Your automations will message you here.");
+  const m = await sendMessage(c.secret, chat, `✅ KoreFi is connected to ${restaurantName()}. Your automations will message you here.`);
   return Response.json({ ok: true, messageId: m.message_id });
 }, "admin");

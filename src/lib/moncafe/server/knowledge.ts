@@ -1,10 +1,11 @@
-// Stores what KoreFi knows about Mon' Cafe (My restaurant) and gives it to the AI. Server only.
+// Stores what KoreFi knows about the restaurant (My restaurant) and gives it to the AI. Server only.
 // It's one mc_connections row (piece "knowledge-base", content in `meta`), so it needs no new table. The connections
 // API leaves that row out.
 
 import { db, dbConfigured } from "./db";
 import { DEFAULT_TZ, tzName, tzOr } from "../time";
 import { MONCAFE_OUTLETS } from "./data";
+import { hasDemoData } from "./org";
 import type { ConnectionRow } from "./engine";
 import { NOTES, PRIVATE_NOTES, ROLE_IDS, ROLES, SHIFT_KEYS, SHIFTS, PREFERENCES_MAX, type Knowledge, type NoteKey, type Preference, type PreferenceChange } from "../knowledge";
 
@@ -50,11 +51,22 @@ const STARTER: Knowledge = {
   outlets: MONCAFE_OUTLETS.map((name) => ({ name, weekdays: "6:30 AM–7 PM", weekends: "7 AM–7 PM", managerId: NORTH.includes(name) ? "m1" : "m2" })),
 };
 
-const row = async () => (await db.select<ConnectionRow>("mc_connections", { org: "eq.moncafe", piece: `eq.${KNOWLEDGE_PIECE}`, order: "created_at.asc", limit: "1" }))[0] as ConnectionRow | undefined;
+const row = async () => (await db.select<ConnectionRow>("mc_connections", { piece: `eq.${KNOWLEDGE_PIECE}`, order: "created_at.asc", limit: "1" }))[0] as ConnectionRow | undefined;
+
+/** Every other restaurant starts empty, with only the usual schedule rules: nothing here may be taken for its own. */
+const none = { lead: 0, barista: 0, kitchen: 0 };
+const BLANK: Knowledge = {
+  ...STARTER,
+  ...(Object.fromEntries((Object.keys(NOTES) as NoteKey[]).map((n) => [n, ""])) as Record<NoteKey, string>),
+  shifts: { changeover: STARTER.shifts.changeover, needs: { weekdayMorning: none, weekdayAfternoon: none, weekendMorning: none, weekendAfternoon: none } },
+  pay: none,
+  managers: [],
+  outlets: [],
+};
 
 /** The saved parts over the starter ones. Keys it no longer has (an older version's notes) are left behind. */
 const withStarter = (saved?: Record<string, unknown>) => {
-  const k = Object.fromEntries(Object.entries(STARTER).map(([key, v]) => [key, saved?.[key] ?? v])) as Knowledge;
+  const k = Object.fromEntries(Object.entries(hasDemoData() ? STARTER : BLANK).map(([key, v]) => [key, saved?.[key] ?? v])) as Knowledge;
   // A rule added since they were saved.
   return { ...k, limits: { ...STARTER.limits, ...k.limits } };
 };
@@ -80,7 +92,7 @@ export async function saveKnowledge(patch: Partial<Knowledge>): Promise<Knowledg
   const existing = await row();
   const meta = { ...withStarter(existing?.meta), ...patch };
   if (existing) await db.update("mc_connections", existing.id, { meta });
-  else await db.insert("mc_connections", { org: "moncafe", piece: KNOWLEDGE_PIECE, name: "Knowledge base", secret: "", meta });
+  else await db.insert("mc_connections", { piece: KNOWLEDGE_PIECE, name: "Knowledge base", secret: "", meta });
   setRestaurantClock(meta.timezone);
   return meta;
 }

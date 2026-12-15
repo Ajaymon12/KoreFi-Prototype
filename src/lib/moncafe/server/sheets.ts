@@ -1,5 +1,6 @@
 // Google Sheets, Mon' Cafe only: reads a public sheet ("Anyone with the link can view") through its CSV
 // export — the same data a browser gets from File → Download → CSV. No API key or sign-in.
+import { isDemoOrg } from "./org";
 
 export class SheetError extends Error {}
 
@@ -100,7 +101,8 @@ export const sheetLabel = (sheetUrl: string) => `Google Sheet · ${sheetId(sheet
 // (scripts/moncafe-sheets-writer.gs): MONCAFE_SHEETS_WEBHOOK is its /exec address, MONCAFE_SHEETS_TOKEN the shared
 // secret it checks. No Google Cloud project, key file or library.
 
-export const sheetWriterConfigured = () => !!process.env.MONCAFE_SHEETS_WEBHOOK?.trim();
+/** It writes as KoreFi's own Google account, so only for the demo. */
+export const sheetWriterConfigured = () => isDemoOrg() && !!process.env.MONCAFE_SHEETS_WEBHOOK?.trim();
 
 export type SheetCell = string | number;
 
@@ -113,6 +115,7 @@ export type TabWrite = { tab: string; rows: SheetCell[][]; index?: number; width
 
 /** Rewrites tabs of a sheet in one call to the Sheets writer. */
 export async function writeSheetTabs(sheetUrl: string, tabs: TabWrite[]): Promise<{ tabs: string[]; rows: number }> {
+  if (!isDemoOrg()) throw new SheetError("Writing to Google Sheets isn't set up for this restaurant yet.");
   const hook = process.env.MONCAFE_SHEETS_WEBHOOK?.trim();
   if (!hook) throw new SheetError("The Sheets writer isn't set up (MONCAFE_SHEETS_WEBHOOK).");
   const res = await fetch(hook, {

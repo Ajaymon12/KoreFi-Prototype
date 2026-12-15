@@ -25,7 +25,7 @@ const TOOLS: Tool[] = [
   {
     group: "sales",
     name: "get_sales",
-    description: "Mon' Cafe's sales for a period: totals (gross, net, fees, error charges, orders), each outlet split by channel (in-store and each delivery app), and day by day for periods longer than a day.",
+    description: "The restaurant's sales for a period: totals (gross, net, fees, error charges, orders), each outlet split by channel (in-store and each delivery app), and day by day for periods longer than a day.",
     parameters: { type: "object", properties: { period: { type: "string", enum: PERIODS, description: "Which period. Default yesterday." } } },
     run: async (a) => salesReport(periodArg(a, "yesterday")),
   },
@@ -269,7 +269,7 @@ const CHAT_TOOLS: ChatTool[] = [
     name: "list_flows",
     description: "The owner's flows (agents): id, name, on or off, and when each runs.",
     parameters: { type: "object", properties: {} },
-    run: async () => (await db.select<FlowRow>("mc_flows", { org: "eq.moncafe", order: "updated_at.desc" })).map((f) => ({ id: f.id, name: f.name, on: f.enabled, runs: triggerLabel(f.definition) })),
+    run: async () => (await db.select<FlowRow>("mc_flows", { order: "updated_at.desc" })).map((f) => ({ id: f.id, name: f.name, on: f.enabled, runs: triggerLabel(f.definition) })),
   },
   {
     name: "draft_flow",
@@ -296,7 +296,8 @@ const CHAT_TOOLS: ChatTool[] = [
         const t = COPYABLE.find((x) => x.id === a.from_template);
         if (!t) throw new Error("There's no ready-made agent with that id.");
         const { fillSheetConnections } = await import("./engine");
-        steps = await fillSheetConnections(t.steps.map((s) => ({ ...s, input: { ...s.input } })));
+        const { templateSteps } = await import("./agents");
+        steps = await fillSheetConnections(templateSteps(t.steps).map((s) => ({ ...s, input: { ...s.input } })));
         if (steps[0].piece === "schedule" && a.schedule) steps[0] = scheduleTrigger(schedule);
       } else if (Array.isArray(a.steps) && a.steps.length) steps = chatSteps(scheduleTrigger(schedule), a.steps as ChatStep[]);
       else {
@@ -304,7 +305,7 @@ const CHAT_TOOLS: ChatTool[] = [
         steps = draftSteps(a);
       }
       const definition = fromSteps(steps);
-      const row = await db.insert<FlowRow>("mc_flows", { org: "moncafe", name: String(a.name || "New flow").slice(0, 80), enabled: false, definition, state: { fromChat: true } });
+      const row = await db.insert<FlowRow>("mc_flows", { name: String(a.name || "New flow").slice(0, 80), enabled: false, definition, state: { fromChat: true } });
       return { id: row.id, name: row.name, on: false, runs: triggerLabel(definition), link: flowLink(row.id) };
     },
   },
@@ -313,7 +314,7 @@ const CHAT_TOOLS: ChatTool[] = [
     description: "Change when one of the owner's flows runs (a flow from list_flows that runs on a schedule). The change is saved as a draft: a flow that is on keeps its published schedule until the owner publishes.",
     parameters: { type: "object", properties: { flow_id: { type: "string" }, schedule: SCHEDULE_PARAM }, required: ["flow_id", "schedule"] },
     run: async (a) => {
-      const f = (await db.select<FlowRow>("mc_flows", { org: "eq.moncafe", id: `eq.${String(a.flow_id)}` }))[0];
+      const f = (await db.select<FlowRow>("mc_flows", { id: `eq.${String(a.flow_id)}` }))[0];
       if (!f) throw new Error("There is no flow with that id.");
       const steps = toSteps(f.definition);
       if (steps[0]?.piece !== "schedule") throw new Error(`${f.name} doesn't run on a schedule (it starts on ${triggerLabel(f.definition)}).`);

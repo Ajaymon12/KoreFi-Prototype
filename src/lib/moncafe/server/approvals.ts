@@ -33,7 +33,7 @@ export const choicesOf = (v: unknown) =>
     .slice(0, 4);
 
 async function bot(auth: unknown): Promise<ConnectionRow> {
-  const rows = await db.select<ConnectionRow>("mc_connections", { org: "eq.moncafe", piece: "eq.telegram-bot", order: "created_at.desc" });
+  const rows = await db.select<ConnectionRow>("mc_connections", { piece: "eq.telegram-bot", order: "created_at.desc" });
   const c = (typeof auth === "string" && auth && rows.find((r) => r.id === auth)) || rows[0];
   if (!c) throw new Error("No Telegram bot is connected. Connect one in Integrations → Telegram.");
   return c;

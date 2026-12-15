@@ -15,6 +15,7 @@ import { getKnowledge } from "../src/lib/moncafe/server/knowledge";
 import { noise } from "../src/lib/moncafe/server/data";
 import { getTimesheets } from "../src/lib/moncafe/server/labor";
 import { csv } from "./moncafe-timesheets";
+import { DEMO_ORG, withOrg } from "../src/lib/moncafe/server/org";
 
 const monday = (iso: string) => {
   const t = Date.parse(`${iso}T00:00:00Z`);
@@ -57,4 +58,4 @@ async function main() {
   writeFileSync(file, csv(out));
   console.log(`${file}: ${weeks.length} weeks, ${out.length - 1} rows. Planted in the week of ${latest}:\n- ${planted.join("\n- ")}`);
 }
-void main();
+void withOrg(DEMO_ORG, main);

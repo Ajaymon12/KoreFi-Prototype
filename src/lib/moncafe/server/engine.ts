@@ -73,7 +73,7 @@ export function resolve(value: unknown, ctx: Record<string, unknown>, escape?: (
 // ───────── Connections ─────────
 
 export async function telegramConnection(id: unknown): Promise<ConnectionRow> {
-  const rows = await db.select<ConnectionRow>("mc_connections", { org: "eq.moncafe", piece: "eq.telegram-bot", order: "created_at.desc" });
+  const rows = await db.select<ConnectionRow>("mc_connections", { piece: "eq.telegram-bot", order: "created_at.desc" });
   const c = (typeof id === "string" && id && rows.find((r) => r.id === id)) || rows[0];
   if (!c) throw new Error("No Telegram bot is connected. Connect one in Integrations → Telegram.");
   return c;
@@ -89,7 +89,7 @@ export async function noteSheetRead(id: string, rows: number) {
 }
 
 async function googleSheetConnection(id: unknown): Promise<ConnectionRow> {
-  const rows = await db.select<ConnectionRow>("mc_connections", { org: "eq.moncafe", piece: "eq.google-sheets", order: "created_at.desc" });
+  const rows = await db.select<ConnectionRow>("mc_connections", { piece: "eq.google-sheets", order: "created_at.desc" });
   if (!rows.length) throw new Error("No Google Sheet is connected. Connect one in Integrations → Google Sheets.");
   if (typeof id === "string" && id) {
     const c = rows.find((r) => r.id === id);
@@ -107,7 +107,7 @@ async function googleSheetConnection(id: unknown): Promise<ConnectionRow> {
  */
 export async function fillSheetConnections(steps: Step[]): Promise<Step[]> {
   if (!steps.some((s) => s.piece === "google-sheets" && !s.input.auth)) return steps;
-  const sheets = await db.select<ConnectionRow>("mc_connections", { org: "eq.moncafe", piece: "eq.google-sheets", order: "created_at.asc" });
+  const sheets = await db.select<ConnectionRow>("mc_connections", { piece: "eq.google-sheets", order: "created_at.asc" });
   const find = (re: RegExp) => sheets.find((c) => re.test(c.name))?.id ?? "";
   return steps.map((s) =>
     s.piece !== "google-sheets" || s.input.auth ? s : { ...s, input: { ...s.input, auth: /clock|timesheet/i.test(s.displayName) ? find(/timesheet|clock.?in/i) : /payroll/i.test(s.displayName) ? find(/payroll|\bpay\b/i) : /toast/i.test(s.displayName) ? find(/to+a?st|\bpos\b|in.?store/i) : /deliver/i.test(s.displayName) ? find(/3pd|deliver|door ?dash|uber|grub/i) : /past shifts/i.test(s.displayName) ? find(/past shifts|shift history/i) : /staff/i.test(s.displayName) ? find(/staff|team|employee/i) : "" } },
@@ -128,7 +128,7 @@ async function driveRows(input: Record<string, unknown>, key: string): Promise<R
   // A staff list from "the app's API" reads the connected Staff sheet as its stand-in.
   const staff = key === "scheduling/get_staff";
   if (input.source !== "drive" && !(staff && (input.source === "api" || !input.source))) return undefined;
-  const sheets = await db.select<ConnectionRow>("mc_connections", { org: "eq.moncafe", piece: "eq.google-sheets", order: "created_at.asc" });
+  const sheets = await db.select<ConnectionRow>("mc_connections", { piece: "eq.google-sheets", order: "created_at.asc" });
   const want = staff ? /staff|team|employee/i : key === "scheduling/get_shifts" ? /^(?!.*past).*shifts?\b/i : /order.?list|stock|inventory/i;
   const c = (typeof input.auth === "string" && input.auth && sheets.find((x) => x.id === input.auth)) || sheets.find((x) => want.test(x.name));
   if (!c) return undefined;

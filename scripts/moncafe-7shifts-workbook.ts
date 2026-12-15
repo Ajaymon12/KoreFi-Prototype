@@ -16,6 +16,7 @@ import { getKnowledge } from "../src/lib/moncafe/server/knowledge";
 import { rowsFromFile } from "../src/lib/moncafe/server/files";
 import { parseCsv } from "../src/lib/moncafe/server/sheets";
 import { parseStaff } from "../src/lib/moncafe/server/schedule";
+import { DEMO_ORG, withOrg } from "../src/lib/moncafe/server/org";
 
 const DIR = "exports/7shifts";
 const OUTLET = "Hyde Park";
@@ -191,4 +192,4 @@ async function main() {
   console.log(`${OUT}: week of ${week}. ${people.length} staff (${hp.length} at ${OUTLET}: ${odd.length} from 7shifts + ${hp.length - odd.length} demo bots). Left out: ${[...never, ...skipped].join(", ")}.`);
   console.table(odd.map((o) => ({ Name: o.Name, Role: o.Role, ...Object.fromEntries(SHORT.map((d) => [d, (o as Record<string, unknown>)[d] || "–"])) })));
 }
-void main();
+void withOrg(DEMO_ORG, main);

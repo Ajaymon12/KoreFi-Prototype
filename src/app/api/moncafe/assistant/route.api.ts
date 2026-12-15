@@ -1,4 +1,5 @@
 import { timingSafeEqual } from "node:crypto";
+import { DEMO_ORG, withOrg } from "@/lib/moncafe/server/org";
 import { fail } from "@/lib/moncafe/server/http";
 import { aiConfigured } from "@/lib/moncafe/server/ai";
 import { answer, hear, type Turn } from "@/lib/moncafe/server/assistant";
@@ -19,7 +20,8 @@ export async function POST(req: Request) {
   const blocked = guard(req);
   if (blocked) return blocked;
   try {
-    return await respond(req);
+    // The phone app is the demo's: its passcode says nothing about who is asking.
+    return await withOrg(DEMO_ORG, () => respond(req));
   } catch (e) {
     return fail(e);
   }

@@ -2,6 +2,7 @@
 // and on, so the agent is live from the start; later asks return the same flow. Server only.
 
 import { db } from "./db";
+import { currentOrg, DEMO_ORG, isDemoOrg, restaurantName } from "./org";
 import { fillSheetConnections, type FlowRow } from "./engine";
 import { approvalsFor, fingerprint, sendingSteps } from "../access";
 import { TEMPLATES, fromSteps, toSteps, type FlowDefinition, type Step } from "../pieces";
@@ -87,6 +88,14 @@ async function withSheets(f: FlowRow): Promise<FlowRow> {
   return db.update<FlowRow>("mc_flows", f.id, { definition, ...(renamed && { name: "Inventory agent" }), state: { ...f.state, published, ...(approved && { approved }), ...(swapped && { approved: approvalsFor(published) }) } });
 }
 
+/** A ready-made agent's steps for the current org. They're written for the demo, so elsewhere its name and outlet go. */
+export function templateSteps(steps: Step[]): Step[] {
+  if (isDemoOrg()) return steps;
+  const fit = (v: unknown): unknown =>
+    typeof v === "string" ? v.replaceAll(DEMO_ORG.name, restaurantName()) : Array.isArray(v) ? v.map(fit) : v && typeof v === "object" ? Object.fromEntries(Object.entries(v).map(([k, x]) => [k, k === "outlet" && x === "Hyde Park" ? "" : fit(x)])) : v;
+  return fit(steps) as Step[];
+}
+
 const asks = ((globalThis as unknown as { __moncafeSkillAsks?: Map<string, Promise<FlowRow | null>> }).__moncafeSkillAsks ??= new Map());
 
 /**
@@ -94,21 +103,23 @@ const asks = ((globalThis as unknown as { __moncafeSkillAsks?: Map<string, Promi
  * Asks made at the same time share one answer, so a page that asks twice can't create two flows.
  */
 export function skillFlow(skill: string): Promise<FlowRow | null> {
-  const asked = asks.get(skill);
+  const key = `${currentOrg().id}|${skill}`;
+  const asked = asks.get(key);
   if (asked) return asked;
-  const ask = findOrCreate(skill).finally(() => asks.delete(skill));
-  asks.set(skill, ask);
+  const ask = findOrCreate(skill).finally(() => asks.delete(key));
+  asks.set(key, ask);
   return ask;
 }
 
 async function findOrCreate(skill: string): Promise<FlowRow | null> {
-  const existing = (await db.select<FlowRow>("mc_flows", { org: "eq.moncafe", order: "created_at.asc" })).find((f) => f.state?.skillId === skill);
+  const existing = (await db.select<FlowRow>("mc_flows", { order: "created_at.asc" })).find((f) => f.state?.skillId === skill);
   if (existing) return withSheets(existing);
   const t = TEMPLATES.find((x) => x.skillId === skill);
   if (!t) return null;
-  const definition = fromSteps(await fillSheetConnections(t.steps));
+  const definition = fromSteps(await fillSheetConnections(templateSteps(t.steps)));
   const now = new Date().toISOString();
-  // A draft agent (one needing data KoreFi doesn't have yet) starts off, for the owner to look over and publish.
-  if (t.draft) return db.insert<FlowRow>("mc_flows", { org: "moncafe", name: t.name, enabled: false, definition, state: { skillId: skill } });
-  return db.insert<FlowRow>("mc_flows", { org: "moncafe", name: t.name, enabled: true, definition, state: { skillId: skill, published: definition, publishedAt: now, lastScheduledAt: Date.now(), approved: approvalsFor(definition) } });
+  // A draft agent (one needing data KoreFi doesn't have yet) starts off, for the owner to look over and publish. So
+  // does every agent outside the demo: opening its page mustn't start messages to a restaurant's staff or suppliers.
+  if (t.draft || !isDemoOrg()) return db.insert<FlowRow>("mc_flows", { name: t.name, enabled: false, definition, state: { skillId: skill } });
+  return db.insert<FlowRow>("mc_flows", { name: t.name, enabled: true, definition, state: { skillId: skill, published: definition, publishedAt: now, lastScheduledAt: Date.now(), approved: approvalsFor(definition) } });
 }

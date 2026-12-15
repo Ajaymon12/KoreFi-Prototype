@@ -1,16 +1,19 @@
+import { isDemoOrg } from "./org";
+
 // Sendblue (iMessage, falling back to SMS), from SENDBLUE_* in .env.local. Server only. https://docs.sendblue.com
 // Replies are read by polling the message list, like Twilio's, so no public URL is needed. On the free plan the line
 // is shared: a phone has to be added as a contact and text the number once before it can be messaged.
 
 const config = () => {
   const { SENDBLUE_API_KEY_ID: id, SENDBLUE_API_SECRET_KEY: secret, SENDBLUE_FROM_NUMBER: from } = process.env;
-  return id && secret && from ? { id, secret, from } : null;
+  // One number, KoreFi's: see twilio.
+  return isDemoOrg() && id && secret && from ? { id, secret, from } : null;
 };
 export const sendblueConfigured = () => !!config();
 
 async function call<T>(path: string, body?: Record<string, string>): Promise<T> {
   const c = config();
-  if (!c) throw new Error("Add the SENDBLUE_ settings to .env.local.");
+  if (!c) throw new Error(isDemoOrg() ? "Add the SENDBLUE_ settings to .env.local." : "Text messages aren't set up for this restaurant yet.");
   const res = await fetch(`https://api.sendblue.com/api/${path}`, {
     method: body ? "POST" : "GET",
     headers: { "sb-api-key-id": c.id, "sb-api-secret-key": c.secret, ...(body && { "Content-Type": "application/json" }) },

@@ -1,3 +1,4 @@
+import { templateSteps } from "@/lib/moncafe/server/agents";
 import { db } from "@/lib/moncafe/server/db";
 import { handler } from "@/lib/moncafe/server/http";
 import { record } from "@/lib/moncafe/server/people";
@@ -8,7 +9,7 @@ import type { FlowRow } from "@/lib/moncafe/server/engine";
 export const dynamic = "force-dynamic";
 
 export const GET = handler(async () => {
-  const rows = await db.select<FlowRow>("mc_flows", { org: "eq.moncafe", order: "updated_at.desc" });
+  const rows = await db.select<FlowRow>("mc_flows", { order: "updated_at.desc" });
   return Response.json(rows);
 });
 
@@ -23,7 +24,7 @@ export const POST = handler(async (req: Request) => {
     return Response.json(copy);
   }
   const t = TEMPLATES.find((x) => x.id === templateId) ?? TEMPLATES[TEMPLATES.length - 1];
-  const row = await db.insert<FlowRow>("mc_flows", { org: "moncafe", name: t.id === "blank" ? "Untitled flow" : t.name, enabled: false, definition: fromSteps(t.steps), state: t.skillId ? { skillId: t.skillId } : {} });
+  const row = await db.insert<FlowRow>("mc_flows", { name: t.id === "blank" ? "Untitled flow" : t.name, enabled: false, definition: fromSteps(templateSteps(t.steps)), state: t.skillId ? { skillId: t.skillId } : {} });
   await record(req, { action: "create", text: `Created ${row.name}`, flowId: row.id });
   return Response.json(row);
 });

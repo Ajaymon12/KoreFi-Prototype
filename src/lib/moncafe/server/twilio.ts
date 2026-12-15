@@ -1,15 +1,18 @@
+import { isDemoOrg } from "./org";
+
 // Twilio's WhatsApp Sandbox (free trial), from TWILIO_* in .env.local. Server only. Replies are read by polling the
 // message list, like Telegram's getUpdates, so no public URL is needed.
 
 const config = () => {
   const { TWILIO_ACCOUNT_SID: sid, TWILIO_AUTH_TOKEN: token, TWILIO_WHATSAPP_FROM: from } = process.env;
-  return sid && token && from ? { sid, token, from: `whatsapp:${from.replace(/^whatsapp:/, "")}` } : null;
+  // One number, KoreFi's: its messages are the demo's, so no other org may read or send with it.
+  return isDemoOrg() && sid && token && from ? { sid, token, from: `whatsapp:${from.replace(/^whatsapp:/, "")}` } : null;
 };
 export const whatsappConfigured = () => !!config();
 
 async function call<T>(path: string, body?: Record<string, string>): Promise<T> {
   const c = config();
-  if (!c) throw new Error("Add the TWILIO_ settings to .env.local.");
+  if (!c) throw new Error(isDemoOrg() ? "Add the TWILIO_ settings to .env.local." : "WhatsApp isn't set up for this restaurant yet.");
   const res = await fetch(`https://api.twilio.com/2010-04-01/Accounts/${c.sid}/${path}`, {
     method: body ? "POST" : "GET",
     headers: { Authorization: `Basic ${Buffer.from(`${c.sid}:${c.token}`).toString("base64")}` },
@@ -42,7 +45,7 @@ export async function inboundWhatsApp(): Promise<WaMessage[]> {
 // The WhatsApp sandbox number can't call: calls come from TWILIO_VOICE_FROM, a Twilio number that can (or, on a trial,
 // they reach only numbers verified in Twilio). MONCAFE_CALL_TO sends every call to one phone, for the demo.
 
-export const voiceConfigured = () => !!(process.env.TWILIO_ACCOUNT_SID && process.env.TWILIO_AUTH_TOKEN && process.env.TWILIO_VOICE_FROM);
+export const voiceConfigured = () => isDemoOrg() && !!(process.env.TWILIO_ACCOUNT_SID && process.env.TWILIO_AUTH_TOKEN && process.env.TWILIO_VOICE_FROM);
 
 const xml = (s: string) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
 
@@ -59,6 +62,7 @@ export function callTarget(phone?: string | null): string | null {
 /** Phones `phone` and reads `say`. Returns Twilio's status ("queued"). */
 export async function placeCall(phone: string | null | undefined, say: string): Promise<{ to: string; status: string; sid: string }> {
   const { TWILIO_ACCOUNT_SID: sid, TWILIO_AUTH_TOKEN: token, TWILIO_VOICE_FROM: from } = process.env;
+  if (!isDemoOrg()) throw new Error("Phone calls aren't set up for this restaurant yet.");
   if (!sid || !token || !from) throw new Error("Add TWILIO_VOICE_FROM (a Twilio number that can make calls) to .env.local to make real calls.");
   const to = callTarget(phone);
   if (!to) throw new Error("There's no phone number to call.");

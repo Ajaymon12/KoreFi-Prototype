@@ -6,6 +6,7 @@
 // One phone can be both: every choice has its own number.
 
 import { askTimeOff, chooseCover, clockReport, decideDayOff, decideTrade, fillShift, inviteStaff, inviteSummary, memberName, simulateLate, staffLate, openingNow, sickCall, staffReply, staffSays, staffSkip, staffTake, staffTap, swapShift, type Ctx, type Store } from "./cover";
+import { currentOrg } from "./org";
 import { decideOrder, orderingSays } from "./ordering";
 import { inventorySays } from "./inventory";
 import { parseManager, parseStaff } from "./phrases";
@@ -139,7 +140,7 @@ export async function handleWhatsApp(store: Store, phone: number, text: string, 
 }
 
 /** The last few turns per phone, so a follow-up ("and last month?") makes sense. Kept in memory: a restart forgets. */
-const talk = new Map<number, ChatTurn[]>();
+const talk = new Map<string, ChatTurn[]>();
 
 /** One question to the KoreFi chat agent, answered on WhatsApp. False when the AI isn't set up. */
 async function askKoreFi(phone: number, text: string, reply: (html: string) => Promise<void>): Promise<boolean> {
@@ -147,13 +148,14 @@ async function askKoreFi(phone: number, text: string, reply: (html: string) => P
   if (!aiConfigured()) return false;
   // Loaded here, as invites is: agent's imports lead back to this file.
   const { chatAgent } = await import("./agent");
-  const history = talk.get(phone) ?? [];
+  const line = `${currentOrg().id}|${phone}`;
+  const history = talk.get(line) ?? [];
   try {
     const r = await chatAgent(text, history);
     const flow = r.flow ? `\n\n📝 ${r.flow.on ? "Updated" : "Saved as a draft, switched off"}: *${r.flow.name}* (${r.flow.runs}). ${r.flow.on ? "" : "Turn it on in KoreFi → Agents when it looks right."}` : "";
     const choices = r.choices?.length ? `\n\n${r.choices.map((c) => `• ${c}`).join("\n")}` : "";
     const saved = r.remembered?.length ? `\n\n🧠 Saved: ${r.remembered.map((f) => f.text).join(" · ")}` : "";
-    talk.set(phone, [...history, { role: "user" as const, text }, { role: "assistant" as const, text: r.text }].slice(-8));
+    talk.set(line, [...history, { role: "user" as const, text }, { role: "assistant" as const, text: r.text }].slice(-8));
     await reply(`${escapeHtml(mdToWhatsApp(r.text))}${flow.trim() ? escapeHtml(flow) : ""}${escapeHtml(saved)}${escapeHtml(choices)}`);
   } catch (e) {
     console.warn("[moncafe] WhatsApp question not answered:", e instanceof Error ? e.message : e);

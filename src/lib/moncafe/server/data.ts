@@ -4,6 +4,7 @@
 // Outlets are the account's ten (lib/moncafe/outlets).
 
 import { MONCAFE_STORES } from "../outlets";
+import { demoDataOnly, restaurantName } from "./org";
 import { appLabel, STATUS_LABEL, type AppKey, type CbStatus } from "@/lib/finance/chargebacks";
 import { SAMPLE_CHARGES, SAMPLE_WEEKLY, sampleDayIndex, type SampleApp, type SampleStatus } from "@/lib/mvp3/sampleWeek";
 import { DAY, isoDay, lastMonth, lastWeekMonday, weekLabel } from "../time";
@@ -31,6 +32,7 @@ const fmtDay = (iso: string) => new Date(`${iso}T00:00:00Z`).toLocaleDateString(
 
 /** One outlet's day, per channel. scripts/moncafe-sheets.ts splits these into items and orders. */
 export function dayFor(date: string, outlet: string) {
+  demoDataOnly("sales");
   const dow = new Date(`${date}T12:00:00Z`).getUTCDay();
   const weekend = dow === 0 || dow === 6 ? 1.25 : 1;
   const base = 2600 + 900 * noise(outlet);
@@ -101,6 +103,7 @@ export const periodOf = (input: Record<string, unknown>, fallback: Period): Peri
 // ───────── Sales ─────────
 
 export function salesReport(period: Period, now = new Date()) {
+  demoDataOnly("sales");
   const r = range(period, now);
   const days = daysIn(r.from, r.to);
   const outlets = MONCAFE_OUTLETS.map((outlet) => {
@@ -122,7 +125,7 @@ export function salesReport(period: Period, now = new Date()) {
         })
       : undefined;
   return {
-    restaurant: "Mon' Cafe",
+    restaurant: restaurantName(),
     period: PERIOD_LABEL[period],
     label: r.name,
     from: r.from,
@@ -159,6 +162,7 @@ function sampleWeekRows(back: number, monday: number) {
 }
 
 export function chargebackReport(period: Period, now = new Date()) {
+  demoDataOnly("chargebacks");
   const r = range(period === "today" || period === "yesterday" || period === "last_7_days" ? "last_week" : period, now);
   // 16 weeks cover any period here; then keep the rows whose date falls in it.
   const last = lastWeekMonday(now);
@@ -195,7 +199,7 @@ export function chargebackReport(period: Period, now = new Date()) {
     topApp: apps[0] ? `${apps[0].name} (${usd(apps[0].charged)})` : "none",
   };
   return {
-    restaurant: "Mon' Cafe",
+    restaurant: restaurantName(),
     period: PERIOD_LABEL[period] ?? period,
     label: r.name,
     from: r.from,

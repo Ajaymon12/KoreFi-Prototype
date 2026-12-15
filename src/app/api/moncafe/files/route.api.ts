@@ -1,4 +1,5 @@
 import { readFile as readFile_ } from "node:fs/promises";
+import { demoDataOnly } from "@/lib/moncafe/server/org";
 import { handler } from "@/lib/moncafe/server/http";
 import { record } from "@/lib/moncafe/server/people";
 import { fileAsked, readStore, receiveFile } from "@/lib/moncafe/server/invites";
@@ -21,6 +22,7 @@ export const GET = handler(async (req: Request) => {
   const q = new URL(req.url).searchParams;
   const sample = q.get("sample");
   if (sample === "staff") {
+    demoDataOnly("a sample staff list");
     // The staff list the Schedule agent reads (exports/moncafe), with everyone's availability and phone.
     const csv = await readFile_("exports/moncafe/moncafe-staff.csv", "utf8").catch(() => null);
     if (!csv) return Response.json({ error: "The sample staff list is missing." }, { status: 404 });

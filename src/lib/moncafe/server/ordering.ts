@@ -17,6 +17,7 @@ import { chaseOpen, first, invitedNames, inviteStaff, inviteSummary, list, mine,
 import { localDay } from "./phrases";
 import { dayText, mondayOf, parseStaff } from "./schedule";
 import { toIsoDay } from "./sheets";
+import { restaurantName } from "./org";
 import { escapeHtml, type Button } from "./telegram";
 import { COLUMNS, FileError, KIND_NAME, type FileKind, type StoredFile } from "./files";
 
@@ -58,7 +59,6 @@ export type StockCheck = {
 /** How long a bot takes to answer. */
 const REPLY_IN = 8_000;
 const DEMO_NOTE = "<i>In this demo, suppliers aren't emailed.</i>";
-const RESTAURANT = "Mon' Cafe";
 
 // ───────── The order list ─────────
 
@@ -637,7 +637,7 @@ function sendEmails(input: Record<string, unknown>, store: Store) {
     c.suppliers.flatMap((s) => {
       const lines = c.lines.filter((l) => l.supplier === s);
       if (!lines.length) return [];
-      return [{ to: s, subject: `Order from ${RESTAURANT} ${c.outlet}, ${dayText(c.date)}`, body: `Hello,\n\nPlease deliver to ${RESTAURANT} ${c.outlet}:\n${lines.map((l) => `• ${cap(l.item)}: ${amount(l)}`).join("\n")}\n\nThank you,\n${RESTAURANT}` }];
+      return [{ to: s, subject: `Order from ${restaurantName()} ${c.outlet}, ${dayText(c.date)}`, body: `Hello,\n\nPlease deliver to ${restaurantName()} ${c.outlet}:\n${lines.map((l) => `• ${cap(l.item)}: ${amount(l)}`).join("\n")}\n\nThank you,\n${restaurantName()}` }];
     }),
   );
   for (const c of checks) c.state = "sent";

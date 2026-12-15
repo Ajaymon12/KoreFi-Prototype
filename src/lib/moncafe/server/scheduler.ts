@@ -3,6 +3,8 @@
 // starts the flows listening for them, and (3) sends the schedule demo's staff replies (server/invites), and (4) carries on paused runs whose wait is over. Polling (getUpdates) needs no public URL, which is why this runs locally.
 
 import { db, dbConfigured } from "./db";
+import { withOrg } from "./org";
+import { activeOrgs } from "./orgs";
 import { handleAskTap } from "./approvals";
 import { checkThresholds, wantsFiles } from "./events";
 import { getKnowledge } from "./knowledge";
@@ -56,9 +58,9 @@ export const engineRunning = () => !!g.__moncafeEngine;
 // (otherwise the old code keeps polling until something calls startEngine).
 if (g.__moncafeEngine && g.__moncafeEngine.build !== BUILD) startEngine();
 
-/** Every running flow, with only what the clock needs: their saved test data is large and this runs every tick. */
+/** Every running flow of the org, with only what the clock needs: their saved test data is large and this runs every tick. */
 async function liveFlows(): Promise<FlowRow[]> {
-  const rows = await db.select<{ id: string; name: string; org: string; published: FlowRow["definition"] | null; last: number | null; publishedAt: string | null }>("mc_flows", { org: "eq.moncafe", enabled: "eq.true", select: "id,name,org,published:state->published,last:state->lastScheduledAt,publishedAt:state->>publishedAt" });
+  const rows = await db.select<{ id: string; name: string; org: string; published: FlowRow["definition"] | null; last: number | null; publishedAt: string | null }>("mc_flows", { enabled: "eq.true", select: "id,name,org,published:state->published,last:state->lastScheduledAt,publishedAt:state->>publishedAt" });
   return rows.filter((r) => r.published).map((r) => ({ id: r.id, name: r.name, org: r.org, enabled: true, definition: r.published, state: { published: r.published, lastScheduledAt: r.last ?? undefined, publishedAt: r.publishedAt ?? undefined } }) as FlowRow);
 }
 
@@ -75,15 +77,21 @@ async function tick(busy: Set<string>) {
   if (busy.has("tick")) return;
   busy.add("tick");
   try {
-    const flows = await liveFlows();
-    // Replies and taps first, so a paused run sees them on this tick.
-    await Promise.all([runDueSchedules(flows), checkThresholds().catch((e) => console.warn("[moncafe] thresholds failed:", e instanceof Error ? e.message : e)), pollTelegram(flows, busy), runDueReplies(), pollPhones().catch((e) => console.warn("[moncafe] phone poll failed:", e instanceof Error ? e.message : e)), pollStaffBots().catch((e) => console.warn("[moncafe] staff bots poll failed:", e instanceof Error ? e.message : e))]);
-    await resumePausedRuns();
+    // One at a time, each as itself. One restaurant's trouble doesn't stop the next one's turn.
+    for (const org of await activeOrgs()) await withOrg(org, () => tickOrg(busy)).catch((e) => console.warn(`[moncafe] tick failed for ${org.id}:`, e instanceof Error ? e.message : e));
   } catch (e) {
     console.warn("[moncafe] tick failed:", e instanceof Error ? e.message : e);
   } finally {
     busy.delete("tick");
   }
+}
+
+/** Everything that's due for the current org. */
+async function tickOrg(busy: Set<string>) {
+  const flows = await liveFlows();
+  // Replies and taps first, so a paused run sees them on this tick.
+  await Promise.all([runDueSchedules(flows), checkThresholds().catch((e) => console.warn("[moncafe] thresholds failed:", e instanceof Error ? e.message : e)), pollTelegram(flows, busy), runDueReplies(), pollPhones().catch((e) => console.warn("[moncafe] phone poll failed:", e instanceof Error ? e.message : e)), pollStaffBots().catch((e) => console.warn("[moncafe] staff bots poll failed:", e instanceof Error ? e.message : e))]);
+  await resumePausedRuns();
 }
 
 // ───────── Schedules ─────────
@@ -160,7 +168,7 @@ async function takeStockMedia(c: ConnectionRow, m: TgMessage, chat: string, link
 /** Every bot is read, even with no flow listening: it also takes cost settings ("food 32%"). */
 async function pollTelegram(flows: FlowRow[], busy: Set<string>) {
   const listening = flows.filter((f) => live(f)!.trigger.settings.pieceName === "telegram-bot");
-  const conns = await db.select<ConnectionRow>("mc_connections", { org: "eq.moncafe", piece: "eq.telegram-bot" });
+  const conns = await db.select<ConnectionRow>("mc_connections", { piece: "eq.telegram-bot" });
   for (const c of conns) {
     const mine = listening.filter((f) => !live(f)!.trigger.settings.input.auth || live(f)!.trigger.settings.input.auth === c.id || conns.length === 1);
     await pollConnection(c, busy, mine).catch((e) => console.warn("[moncafe] Telegram poll failed:", e instanceof Error ? e.message : e));

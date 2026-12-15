@@ -15,7 +15,7 @@ export const isAccessRole = (v: unknown): v is AccessRole => ROLE_LIST.includes(
 export const allows = (role: AccessRole, need: AccessRole) => ROLE_LIST.indexOf(role) >= ROLE_LIST.indexOf(need);
 
 /** Who is asking. `gate` false: sign-in is off (a developer's own computer), so there's no real person behind it. */
-export type Me = { email: string; name: string; role: AccessRole; gate: boolean };
+export type Me = { email: string; name: string; role: AccessRole; gate: boolean; /** The restaurant they work in, and the only one they can see. */ org: { id: string; name: string } };
 /** `fixed`: the login is set on the server (DEMO_USERS), so it can't be changed in Settings. */
 export type PersonView = { id: string; email: string; name: string; role: AccessRole; fixed: boolean; addedAt?: string; addedBy?: string };
 

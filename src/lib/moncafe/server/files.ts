@@ -38,7 +38,7 @@ export function rowsFromFile(bytes: Uint8Array, name: string): Rows {
 export class FileError extends Error {}
 
 async function rowFor(kind: FileKind): Promise<Row | undefined> {
-  return (await db.select<Row>("mc_connections", { org: "eq.moncafe", piece: `eq.${FILES_PIECE}`, order: "created_at.desc" })).find((r) => r.meta?.kind === kind);
+  return (await db.select<Row>("mc_connections", { piece: `eq.${FILES_PIECE}`, order: "created_at.desc" })).find((r) => r.meta?.kind === kind);
 }
 
 /** The file kept for `kind`, a Sheet read again now. Undefined: none yet. */
@@ -61,7 +61,7 @@ export async function keepFile(f: Omit<StoredFile, "at">, check: (rows: Rows) =>
   const file: StoredFile = { ...f, at: Date.now() };
   const old = await rowFor(f.kind);
   if (old) await db.update("mc_connections", old.id, { name: f.name, meta: file });
-  else await db.insert("mc_connections", { org: "moncafe", piece: FILES_PIECE, name: f.name, secret: "", meta: file });
+  else await db.insert("mc_connections", { piece: FILES_PIECE, name: f.name, secret: "", meta: file });
   return { file, summary };
 }
 

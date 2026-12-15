@@ -7,8 +7,9 @@ import { SheetError } from "./sheets";
 import { FileError } from "./files";
 import type { ConnectionRow } from "./engine";
 import type { ConnectionView } from "../pieces";
-import { allows, type AccessRole } from "../people";
+import { allows, type AccessRole, type Me } from "../people";
 import { whoIs } from "./people";
+import { NoDataError, withOrg } from "./org";
 
 /** These routes answer only on this machine unless MONCAFE_ALLOW_REMOTE=true (the hosted demo, behind its sign-in). */
 const LOCAL = /^(localhost|127\.0\.0\.1|\[::1\])(:\d+)?$/;
@@ -23,22 +24,21 @@ export function guard(req: Request): Response | null {
 }
 
 export function fail(e: unknown): Response {
-  const known = e instanceof DbError || e instanceof TelegramError || e instanceof AiError || e instanceof SheetError || e instanceof FileError;
+  const known = e instanceof DbError || e instanceof TelegramError || e instanceof AiError || e instanceof SheetError || e instanceof FileError || e instanceof NoDataError;
   const message = e instanceof Error ? e.message : String(e);
   if (!known) console.error("[moncafe]", e);
-  return Response.json({ error: message }, { status: e instanceof TelegramError || e instanceof SheetError || e instanceof FileError ? 400 : 500 });
+  return Response.json({ error: message }, { status: e instanceof NoDataError ? 409 : e instanceof TelegramError || e instanceof SheetError || e instanceof FileError ? 400 : 500 });
 }
 
 /** What someone needs to be for this; null when they may go on. */
-async function refuse(req: Request, need: AccessRole): Promise<Response | null> {
-  const me = await whoIs(req);
-  if (!me) return Response.json({ error: "Sign in required." }, { status: 401 });
+function refuse(me: Me, need: AccessRole): Response | null {
   if (allows(me.role, need)) return null;
   return Response.json({ error: need === "admin" ? "Only an admin can change this." : "You can look but not change things here. Ask an admin for Editor access." }, { status: 403 });
 }
 
 /**
- * Wraps a handler with the localhost/setup guard, the role check and error → JSON. `need`: the role it takes. Left out,
+ * Wraps a handler with the localhost/setup guard, the role check and error → JSON, and runs it for the org of whoever
+ * is asking: everything it reads or changes is theirs (server/org). `need`: the role it takes. Left out,
  * reading takes a viewer and anything else an editor, so a new route that changes something is never open to viewers.
  */
 export function handler<A extends unknown[]>(fn: (req: Request, ...rest: A) => Promise<Response>, need?: AccessRole) {
@@ -46,9 +46,9 @@ export function handler<A extends unknown[]>(fn: (req: Request, ...rest: A) => P
     const blocked = guard(req);
     if (blocked) return blocked;
     try {
-      const refused = await refuse(req, need ?? (req.method === "GET" ? "viewer" : "editor"));
-      if (refused) return refused;
-      return await fn(req, ...rest);
+      const me = await whoIs(req);
+      if (!me) return Response.json({ error: "Sign in required." }, { status: 401 });
+      return refuse(me, need ?? (req.method === "GET" ? "viewer" : "editor")) ?? (await withOrg(me.org, () => fn(req, ...rest)));
     } catch (e) {
       return fail(e);
     }

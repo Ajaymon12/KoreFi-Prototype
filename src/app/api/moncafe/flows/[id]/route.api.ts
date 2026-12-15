@@ -44,7 +44,8 @@ export const PUT = handler(async (req: Request, { params }: Params<"id">) => {
 export const DELETE = handler(async (req: Request, { params }: Params<"id">) => {
   const { id } = await params;
   const f = await db.one<FlowRow>("mc_flows", id);
+  if (!f) return Response.json({ error: "Flow not found." }, { status: 404 });
   await db.remove("mc_flows", id);
-  if (f) await record(req, { action: "delete", text: `Deleted ${f.name}` });
+  await record(req, { action: "delete", text: `Deleted ${f.name}` });
   return new Response(null, { status: 204 });
 });

@@ -7,5 +7,5 @@ import type { FlowRow } from "./engine";
  */
 export function duplicate(from: FlowRow, name = `Copy of ${from.name}`) {
   const { layout, samples, skillId, copyOf: first } = from.state ?? {};
-  return db.insert<FlowRow>("mc_flows", { org: "moncafe", name: name.slice(0, 80), enabled: false, definition: from.definition, state: { copyOf: { id: from.id, skillId: skillId ?? first?.skillId }, ...(layout && { layout }), ...(samples && { samples }) } });
+  return db.insert<FlowRow>("mc_flows", { name: name.slice(0, 80), enabled: false, definition: from.definition, state: { copyOf: { id: from.id, skillId: skillId ?? first?.skillId }, ...(layout && { layout }), ...(samples && { samples }) } });
 }

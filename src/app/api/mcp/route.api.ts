@@ -1,7 +1,8 @@
 import { gateEnabled } from "@/lib/gate";
 import { guard } from "@/lib/moncafe/server/http";
 import { originOf, personOfToken, SCOPE } from "@/lib/moncafe/server/claude/auth";
-import { callTool, INSTRUCTIONS, ToolError, toolsFor } from "@/lib/moncafe/server/claude/tools";
+import { withOrg } from "@/lib/moncafe/server/org";
+import { callTool, instructionsFor, ToolError, toolsFor } from "@/lib/moncafe/server/claude/tools";
 
 export const dynamic = "force-dynamic";
 
@@ -39,7 +40,7 @@ export async function POST(req: Request) {
   switch (m.method) {
     case "initialize": {
       const asked = String(m.params?.protocolVersion ?? "");
-      return ok({ protocolVersion: VERSIONS.includes(asked) ? asked : VERSIONS[0], capabilities: { tools: {} }, serverInfo: { name: "korefi", title: "KoreFi", version: "1.0.0" }, instructions: INSTRUCTIONS });
+      return ok({ protocolVersion: VERSIONS.includes(asked) ? asked : VERSIONS[0], capabilities: { tools: {} }, serverInfo: { name: "korefi", title: "KoreFi", version: "1.0.0" }, instructions: instructionsFor(me.org.name) });
     }
     case "ping":
       return ok({});
@@ -48,7 +49,7 @@ export async function POST(req: Request) {
     case "tools/call": {
       const args = m.params?.arguments;
       try {
-        return ok({ content: [{ type: "text", text: await callTool(String(m.params?.name ?? ""), args && typeof args === "object" ? (args as Record<string, unknown>) : {}, req, me) }] });
+        return ok({ content: [{ type: "text", text: await withOrg(me.org, () => callTool(String(m.params?.name ?? ""), args && typeof args === "object" ? (args as Record<string, unknown>) : {}, req, me)) }] });
       } catch (e) {
         if (!(e instanceof ToolError)) console.error("[claude]", e);
         return ok({ isError: true, content: [{ type: "text", text: e instanceof ToolError ? e.message : "KoreFi couldn't do that just now. Try again in a minute." }] });

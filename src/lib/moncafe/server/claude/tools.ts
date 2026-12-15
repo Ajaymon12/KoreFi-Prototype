@@ -2,6 +2,7 @@
 // same checked tools as "Edit with chat" (flowTools), connect a Google Sheet, and send the team a feature request. On purpose there's nothing here that runs, publishes, turns on or
 // deletes an agent, or sends anything: those stay in KoreFi, where the person sees what would go out. Server only.
 import { db } from "../db";
+import { templateSteps } from "../agents";
 import { duplicate } from "../duplicate";
 import { CATALOG, CONNECTION_PARAM, NOTE_PARAMS, SETTINGS_PARAM, managerNames, stepEditor, type PickConnection } from "../flowTools";
 import { SCHEDULE_PARAM } from "../agent";
@@ -14,7 +15,7 @@ import { allows, type AccessRole, type Me } from "../../people";
 import { TEMPLATES, fromSteps, missing, sameFlow, toSteps, triggerLabel, type Step } from "../../pieces";
 import { originOf } from "./auth";
 
-export const INSTRUCTIONS = `KoreFi runs agents for a restaurant, Mon' Cafe. An agent is a workflow: a first step that starts it, then steps that read data, write text and message people.
+export const instructionsFor = (restaurant: string) => `KoreFi runs agents for a restaurant, ${restaurant}. An agent is a workflow: a first step that starts it, then steps that read data, write text and message people.
 - To change one: get_workflow, then edit_workflow with the version it gave you. Read list_step_types before adding a step or changing settings you haven't seen.
 - Edits are saved to the agent's draft. What already runs doesn't change until the person presses Publish in KoreFi. You can't run, publish, turn on or delete an agent: give them the link and say what to press. Never say a change is live.
 - Change only what was asked. Keep the rest of a message or instruction word for word, with its {{…}} data and <b> tags.
@@ -37,7 +38,7 @@ const ID = { type: "string", description: "The workflow's id, from list_workflow
 
 async function flowOf(id: unknown): Promise<FlowRow> {
   const f = /^[0-9a-f-]{36}$/i.test(String(id)) ? await db.one<FlowRow>("mc_flows", String(id)) : null;
-  if (!f || f.org !== "moncafe") throw new ToolError("There's no workflow with that id. Use list_workflows.");
+  if (!f) throw new ToolError("There's no workflow with that id. Use list_workflows.");
   return f;
 }
 const statusOf = (f: FlowRow) => (!f.state?.published ? "Draft: never published, so it doesn't run on its own" : `${f.enabled ? "Running on its own" : "Paused"}${sameFlow(f.state.published, f.definition) ? "" : ", with draft changes that aren't published"}`);
@@ -45,7 +46,7 @@ const linkOf = (f: FlowRow, req: Request) => `${originOf(req)}/agent?id=${f.stat
 const short = (f: FlowRow, req: Request) => ({ id: f.id, name: f.name, status: statusOf(f), starts: triggerLabel(f.definition), link: linkOf(f, req) });
 
 /** The connections a step can use. Their tokens and links never leave the server. */
-const connectionsOf = () => db.select<ConnectionRow>("mc_connections", { org: "eq.moncafe", piece: "in.(google-sheets,telegram-bot)", order: "created_at.asc" });
+const connectionsOf = () => db.select<ConnectionRow>("mc_connections", { piece: "in.(google-sheets,telegram-bot)", order: "created_at.asc" });
 const picks = (rows: ConnectionRow[]): PickConnection[] => rows.map(({ id, name, piece }) => ({ id, name, piece }));
 
 const editorFor = async (steps: Step[], f?: FlowRow) => {
@@ -108,7 +109,7 @@ const TOOLS: McpTool[] = [
     need: "viewer",
     inputSchema: { type: "object", properties: {} },
     annotations: READ,
-    run: async (_a, req) => (await db.select<FlowRow>("mc_flows", { org: "eq.moncafe", order: "updated_at.desc" })).map((f) => short(f, req)),
+    run: async (_a, req) => (await db.select<FlowRow>("mc_flows", { order: "updated_at.desc" })).map((f) => short(f, req)),
   },
   {
     name: "get_workflow",
@@ -163,9 +164,9 @@ const TOOLS: McpTool[] = [
       if (!name) throw new ToolError("Give the workflow a name.");
       const t = TEMPLATES.find((x) => x.id === (a.from_template ? String(a.from_template) : "blank"));
       if (!t) throw new ToolError("There's no ready-made agent with that id. Use list_templates.");
-      const start = await fillSheetConnections(t.steps.map((s) => ({ ...s, input: { ...s.input } })));
+      const start = await fillSheetConnections(templateSteps(t.steps).map((s) => ({ ...s, input: { ...s.input } })));
       const steps = await make(await editorFor(start), a.changes);
-      const row = await db.insert<FlowRow>("mc_flows", { org: "moncafe", name, enabled: false, definition: fromSteps(steps), state: { fromChat: true } });
+      const row = await db.insert<FlowRow>("mc_flows", { name, enabled: false, definition: fromSteps(steps), state: { fromChat: true } });
       await record(req, { action: "create", text: `Created ${row.name} with Claude`, detail: t.id === "blank" ? undefined : `From ${t.name}`, flowId: row.id }, me);
       const needs = steps.flatMap((s, i) => missing(s, i === 0).map((m) => `${s.displayName}: ${m}`));
       return { created: true, note: "Saved, switched off. The person checks it in KoreFi, runs it once to try it, and presses Publish.", ...(steps.length === 1 && { next: "It has no steps after the first yet. Add them with edit_workflow." }), ...(needs.length && { still_needs: needs }), workflow: await full(row, req) };
@@ -205,7 +206,7 @@ const TOOLS: McpTool[] = [
         const id = sheetId(url);
         const rows = await fetchSheetRows(url);
         const was = (await connectionsOf()).find((c) => c.piece === "google-sheets" && sheetId(String(c.meta.sheetUrl)) === id);
-        const row = was ?? (await db.insert<ConnectionRow>("mc_connections", { org: "moncafe", piece: "google-sheets", name: String(a.name ?? "").trim().slice(0, 80) || sheetLabel(url), secret: "", meta: { sheetUrl: url } }));
+        const row = was ?? (await db.insert<ConnectionRow>("mc_connections", { piece: "google-sheets", name: String(a.name ?? "").trim().slice(0, 80) || sheetLabel(url), secret: "", meta: { sheetUrl: url } }));
         if (!was) await record(req, { action: "integration", text: `Connected the sheet ${row.name} with Claude` }, me);
         return { id: row.id, name: row.name, rows: rows.length, columns: Object.keys(rows[0] ?? {}), ...(was && { note: "This sheet was already connected, under this name." }) };
       } catch (e) {
@@ -244,7 +245,7 @@ const TOOLS: McpTool[] = [
       let ticket: { identifier: string; url: string } | null = null;
       if (linearConfigured())
         try {
-          ticket = await createIssue(title, [`**What's wanted**\n${what}`, text("why", 2000) && `**Why**\n${text("why", 2000)}`, `**Kind:** ${text("kind", 20) || "other"}`, flow && `**For the workflow:** [${flow.name.replace(/[[\]]/g, "")}](${linkOf(flow, req)})`, `Asked for by ${me.name}, through Claude.`].filter(Boolean).join("\n\n"));
+          ticket = await createIssue(title, [`**What's wanted**\n${what}`, text("why", 2000) && `**Why**\n${text("why", 2000)}`, `**Kind:** ${text("kind", 20) || "other"}`, flow && `**For the workflow:** [${flow.name.replace(/[[\]]/g, "")}](${linkOf(flow, req)})`, `Asked for by ${me.name} at ${me.org.name}, through Claude.`].filter(Boolean).join("\n\n"));
         } catch (e) {
           console.error("[linear]", e instanceof Error ? e.message : e);
         }
