@@ -12,7 +12,7 @@ import { cn } from "@/lib/utils";
 import { Toast } from "@/components/ui/Toast";
 import type { Workflow } from "@/lib/mvp3/workflows";
 import { AgentAvatar } from "@/components/mvp3/AgentAvatar";
-import { mc, useMc, useTimezone } from "@/lib/moncafe/client";
+import { mc, stillGoing, useMc, useTimezone } from "@/lib/moncafe/client";
 import { nextDue, tzName, tzOr } from "@/lib/moncafe/time";
 import { DASHBOARDS, accessSummary, reachLine } from "@/lib/moncafe/access";
 import { TEMPLATES, checkWords, onlyIf, opOf, pieceOf, toSteps, type FlowView, type RunView, type Step, type StepRun } from "@/lib/moncafe/pieces";
@@ -64,13 +64,16 @@ function Overview({ initial, agentId, w, tab }: { initial: FlowView; agentId: st
   const about = w?.overview ?? (template ? plainBlurb(template.blurb) : "A Mon' Cafe agent.");
   const list = runs.data ?? [];
   // A run waiting on people: refresh every few seconds so it moves on as they answer.
-  const watching = list.some((r) => r.status === "paused" || r.status === "running");
+  const going = runs.data;
+  const watching = list.some(stillGoing);
   const setRuns = runs.setData;
   useEffect(() => {
-    if (!watching) return;
-    const t = setInterval(() => void mc.runs(flow.id).then(setRuns, () => {}), 3000);
+    if (!watching || !going) return;
+    const t = setInterval(() => {
+      if (document.visibilityState === "visible") void mc.refreshRuns(going).then(setRuns, () => {});
+    }, 3000);
     return () => clearInterval(t);
-  }, [watching, flow.id, setRuns]);
+  }, [watching, going, setRuns]);
 
   // Setup, in one line: when it runs, what it reads, who it reaches (lib/moncafe/access), what happens if it fails.
   const def = flow.state?.published ?? flow.definition;
