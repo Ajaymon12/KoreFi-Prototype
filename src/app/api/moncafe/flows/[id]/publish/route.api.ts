@@ -1,3 +1,4 @@
+import { cantRun } from "@/lib/moncafe/server/ready";
 import { db } from "@/lib/moncafe/server/db";
 import { handler, type Params } from "@/lib/moncafe/server/http";
 import { record, whoIs } from "@/lib/moncafe/server/people";
@@ -15,6 +16,8 @@ export const POST = handler(async (req: Request, { params }: Params<"id">) => {
   const { id } = await params;
   const f = await db.one<FlowRow>("mc_flows", id);
   if (!f) return Response.json({ error: "Flow not found." }, { status: 404 });
+  const cant = await cantRun(f.definition, true);
+  if (cant) return Response.json({ error: cant }, { status: 400 });
   const incomplete = toSteps(f.definition).filter((s, i) => missing(s, i === 0).length);
   if (incomplete.length) return Response.json({ error: `Complete ${incomplete.length} step${incomplete.length > 1 ? "s" : ""} first: ${incomplete.map((s) => s.displayName).join(", ")}.` }, { status: 400 });
   const body = (await req.json().catch(() => ({}))) as { approve?: string[] };

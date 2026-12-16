@@ -6,6 +6,7 @@
 import { randomBytes } from "node:crypto";
 import { db } from "./db";
 import { getKnowledge } from "./knowledge";
+import { messagesPlace } from "./org";
 import { answerTap, editMessage, escapeHtml, sendMessage, type TgTap } from "./telegram";
 import type { ConnectionRow } from "./engine";
 import type { ManagerChats } from "./invites";
@@ -44,7 +45,7 @@ async function chatFor(c: ConnectionRow, to: string): Promise<{ chat: string; wh
   const owner = String(c.meta.defaultChatId ?? "");
   const name = to.trim();
   if (!name || name.toLowerCase() === "owner") {
-    if (!owner) throw new Error("Choose where messages go in Integrations → Telegram.");
+    if (!owner) throw new Error(`Choose where messages go in ${messagesPlace()}.`);
     return { chat: owner, who: "the owner" };
   }
   const k = await getKnowledge();

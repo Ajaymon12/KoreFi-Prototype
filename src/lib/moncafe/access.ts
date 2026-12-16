@@ -116,7 +116,7 @@ export function accessOf(s: Pick<Step, "piece" | "op" | "input">): Access {
     case "korefi/auto_cover":
       return { reads: ["Schedule", "Staff contacts"], sends: "staff, by Telegram and phone, to fill open shifts" };
     case "whatsapp/send_message":
-      return { reads: [FROM_EARLIER], sends: `${who(i.to, "the manager")} on WhatsApp` };
+      return { reads: [FROM_EARLIER], sends: `${who(i.to, "the manager")} by WhatsApp or text` };
     case "phone/call":
       return { reads: [FROM_EARLIER, "Staff phone numbers"], sends: `phone calls to ${who(i.to, "someone")}` };
     case "gmail/send_email":
@@ -202,7 +202,7 @@ export function reachOf(s: Pick<Step, "piece" | "op" | "input">): { who: string[
     case "scheduling/get_staff":
       return i.source === "ask" ? { who: ["the managers"], via: ["Telegram"] } : null;
     case "whatsapp/send_message":
-      return { who: [person(i.to, "the managers")], via: ["WhatsApp"] };
+      return { who: [person(i.to, "the managers")], via: ["WhatsApp or text"] };
     case "phone/call":
       return { who: [person(i.to, "staff")], via: ["phone"] };
     case "gmail/send_email":

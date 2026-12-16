@@ -15,10 +15,12 @@ import { AgentAvatar } from "@/components/mvp3/AgentAvatar";
 import { mc, stillGoing, useMc, useTimezone } from "@/lib/moncafe/client";
 import { nextDue, tzName, tzOr } from "@/lib/moncafe/time";
 import { DASHBOARDS, accessSummary, reachLine } from "@/lib/moncafe/access";
-import { TEMPLATES, checkWords, onlyIf, opOf, pieceOf, toSteps, type FlowView, type RunView, type Step, type StepRun } from "@/lib/moncafe/pieces";
+import { TEMPLATES, checkWords, onlyIf, toSteps, type FlowView, type RunView, type Step, type StepRun } from "@/lib/moncafe/pieces";
+import { opFor, pieceFor } from "@/lib/moncafe/customer";
 import { levels } from "@/lib/moncafe/graph";
 import { SetupNotice, ago } from "./parts";
 import { AgentHeader } from "./AgentHeader";
+import { usePlace } from "./place";
 import { AgentActions, AgentStatus } from "./builder/AgentActions";
 import { PieceLogo } from "./builder/ui";
 import { FileWaitNotice, fileWaitOf, useFileChat } from "./FileWaitNotice";
@@ -47,6 +49,7 @@ export function FlowOverview({ flowId, agentId, w, tab = "overview" }: { flowId:
 
 function Overview({ initial, agentId, w, tab }: { initial: FlowView; agentId: string; w?: Workflow | null; tab: "overview" | "runs" }) {
   const [flow, setFlow] = useState(initial);
+  const place = usePlace();
   const runs = useMc(() => mc.runs(flow.id), flow.id);
   const fileChat = useFileChat(agentId);
   const [open, setOpen] = useState<string | null>(null);
@@ -61,7 +64,11 @@ function Overview({ initial, agentId, w, tab }: { initial: FlowView; agentId: st
     return cols.filter(Boolean);
   }, [steps]);
   const template = TEMPLATES.find((t) => t.skillId === (flow.state?.skillId ?? flow.state?.copyOf?.skillId)) ?? TEMPLATES.find((t) => t.name === flow.name);
-  const about = w?.overview ?? (template ? plainBlurb(template.blurb) : "A Mon' Cafe agent.");
+  // A customer's workflow is theirs to change, so a ready-made one's description would soon be wrong.
+  const about = place.customer ? "" : (w?.overview ?? (template ? plainBlurb(template.blurb) : "A Mon' Cafe agent."));
+  // Failures go to Telegram only, and a customer may not have connected it.
+  const conns = useMc(() => (place.customer ? mc.connections() : Promise.resolve([])), "bots");
+  const alerts = !place.customer || !!conns.data?.some((c) => c.piece === "telegram-bot" && c.meta.defaultChatId);
   const list = runs.data ?? [];
   // A run waiting on people: refresh every few seconds so it moves on as they answer.
   const going = runs.data;
@@ -132,7 +139,7 @@ function Overview({ initial, agentId, w, tab }: { initial: FlowView; agentId: st
             {w?.agent ? <AgentAvatar agent={w.agent} size={44} /> : <PieceLogo piece={steps[1]?.piece ?? "korefi"} size={44} />}
             <div className="min-w-0 flex-1 basis-64">
               <h1 className="truncate text-subtitle-lg font-medium text-(--color-text-primary)">{w?.title ?? flow.name}</h1>
-              <p className="mt-1 max-w-[720px] text-body-md text-(--color-text-secondary)">{about}</p>
+              {about && <p className="mt-1 max-w-[720px] text-body-md text-(--color-text-secondary)">{about}</p>}
             </div>
           </div>
 
@@ -153,7 +160,7 @@ function Overview({ initial, agentId, w, tab }: { initial: FlowView; agentId: st
                 {reach}
               </li>
             )}
-            {flow.state?.published && (
+            {flow.state?.published && alerts && (
               <li className="inline-flex items-center gap-1.5">
                 <BellRing className="size-4 text-(--color-primary)" aria-hidden />
                 Tells you on Telegram if a run fails
@@ -178,7 +185,7 @@ function Overview({ initial, agentId, w, tab }: { initial: FlowView; agentId: st
               <h2 id="how-h" className="flex-1 text-subtitle-sm font-medium text-(--color-text-primary)">
                 How it works
               </h2>
-              <Link href={`/agent?id=${agentId}&tab=workflow`} className="text-body-sm text-(--color-text-clickable) underline-offset-2 hover:underline">
+              <Link href={place.agent(agentId, "&tab=workflow")} className="text-body-sm text-(--color-text-clickable) underline-offset-2 hover:underline">
                 Open the canvas
               </Link>
             </div>
@@ -214,7 +221,7 @@ function Overview({ initial, agentId, w, tab }: { initial: FlowView; agentId: st
                 Latest runs
               </h2>
               {list.length > 5 && (
-                <Link href={`/agent?id=${agentId}&tab=runs`} className="inline-flex items-center gap-1 text-body-sm text-(--color-text-clickable) underline-offset-2 hover:underline">
+                <Link href={place.agent(agentId, "&tab=runs")} className="inline-flex items-center gap-1 text-body-sm text-(--color-text-clickable) underline-offset-2 hover:underline">
                   All {list.length} runs <ArrowRight className="size-3.5" aria-hidden />
                 </Link>
               )}
@@ -238,11 +245,11 @@ function Overview({ initial, agentId, w, tab }: { initial: FlowView; agentId: st
         <Loader className="size-5 animate-spin text-(--color-text-tertiary)" />
       </div>
     ) : !list.length ? (
-      <p className={cn(card, "px-4 py-8 text-center text-body-md text-(--color-text-secondary)")}>No runs yet. Press Run now to try it.</p>
+      <p className={cn(card, "px-4 py-8 text-center text-body-md text-(--color-text-secondary)")}>No runs yet. Press {place.customer ? "Test" : "Run now"} to try it.</p>
     ) : (
       <ul className={cn(card, "divide-y divide-(--color-border-default) overflow-hidden")}>
         {list.slice(0, n).map((r) => (
-          <RunRow key={r.id} run={r} steps={steps} canvasHref={`/agent?id=${agentId}&tab=workflow&run=${r.id}`} open={open === r.id} onToggle={() => setOpen((o) => (o === r.id ? null : r.id))} />
+          <RunRow key={r.id} run={r} steps={steps} canvasHref={place.agent(agentId, `&tab=workflow&run=${r.id}`)} open={open === r.id} onToggle={() => setOpen((o) => (o === r.id ? null : r.id))} />
         ))}
       </ul>
     );
@@ -266,6 +273,7 @@ function nextRunText(flow: FlowView, trigger: Step | undefined, now: number, tz:
 
 /** One stage of "How it works": a step as a sentence on a thin line, or several that run at the same time. */
 function HowStage({ steps, first, last }: { steps: Step[]; first: boolean; last: boolean }) {
+  const { customer } = usePlace();
   const lead = first ? "When" : steps.length > 1 ? "Then, at the same time" : "Then";
   const tz = useTimezone();
   const timed = first && steps[0].piece === "schedule" && steps[0].op !== "every_x_minutes";
@@ -281,7 +289,7 @@ function HowStage({ steps, first, last }: { steps: Step[]; first: boolean; last:
               {steps[0].displayName}
               {timed && <span className="font-normal text-(--color-text-secondary)"> ({tzName(tz)})</span>}
             </p>
-            <p className="mt-0.5 line-clamp-2 text-body-sm text-(--color-text-secondary)">{blurbOf(steps[0], first)}</p>
+            <p className="mt-0.5 line-clamp-2 text-body-sm text-(--color-text-secondary)">{blurbOf(steps[0], first, customer)}</p>
           </>
         ) : (
           <>
@@ -292,7 +300,7 @@ function HowStage({ steps, first, last }: { steps: Step[]; first: boolean; last:
                   <PieceLogo piece={s.piece} size={20} />
                   <span className="min-w-0">
                     <span className="block text-body-md font-medium text-(--color-text-primary)">{s.displayName}</span>
-                    <span className="line-clamp-1 block text-body-sm text-(--color-text-secondary)">{blurbOf(s, false)}</span>
+                    <span className="line-clamp-1 block text-body-sm text-(--color-text-secondary)">{blurbOf(s, false, customer)}</span>
                   </span>
                 </li>
               ))}
@@ -304,12 +312,12 @@ function HowStage({ steps, first, last }: { steps: Step[]; first: boolean; last:
   );
 }
 
-const blurbOf = (s: Step, trigger: boolean) => {
-  const op = opOf(s.piece, s.op, trigger);
+const blurbOf = (s: Step, trigger: boolean, customer: boolean) => {
+  const op = opFor(customer, s.piece, s.op, trigger);
   const c = onlyIf(s.input);
   // A step with a check reads as its condition first ("Only if the answer is “Approve”.").
   const when = c ? `Only if ${/\['answer'\]/.test(String(c.value)) ? "the answer" : "a value from an earlier step"} ${checkWords(c)}. ` : "";
-  return `${when}${op ? plainBlurb(op.blurb) : pieceOf(s.piece)?.title ?? ""}`;
+  return `${when}${op ? plainBlurb(op.blurb) : pieceFor(customer, s.piece)?.title ?? ""}`;
 };
 
 const ICON = { succeeded: Check, failed: CircleAlert, skipped: Minus, running: Loader, paused: Clock, waiting: Clock } as const;

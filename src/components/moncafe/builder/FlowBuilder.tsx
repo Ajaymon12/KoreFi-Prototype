@@ -16,6 +16,7 @@ import { allows } from "@/lib/moncafe/people";
 import { defaultsFor, fromSteps, sameFlow, withTemplateNotes, toSteps, type FlowDefinition, type FlowView, type Op, type Piece, type RunView, type Step } from "@/lib/moncafe/pieces";
 import { SetupNotice, ago } from "../parts";
 import { AgentHeader } from "../AgentHeader";
+import { usePlace } from "../place";
 import { FollowUps } from "./FollowUps";
 import { Canvas, type NodeState } from "./Canvas";
 import { PiecePicker } from "./PiecePicker";
@@ -45,6 +46,7 @@ type Tested = Record<string, { output?: unknown; error?: string; at: number; ms?
 
 function Builder({ initial, canEdit, agentId, title, runId }: { initial: FlowView; /** False for viewers: everything shows, nothing changes. */ canEdit: boolean; agentId: string; title?: string; runId: string | null }) {
   const router = useRouter();
+  const place = usePlace();
   const fileChat = useFileChat(agentId);
   const id = initial.id;
   const [flow, setFlowState] = useState(initial);
@@ -199,7 +201,7 @@ function Builder({ initial, canEdit, agentId, title, runId }: { initial: FlowVie
   const remove = async () => {
     try {
       await mc.deleteFlow(id);
-      router.push("/agents");
+      router.push(place.home);
     } catch (e) {
       fail(e);
     }
@@ -316,7 +318,7 @@ function Builder({ initial, canEdit, agentId, title, runId }: { initial: FlowVie
               ) : unpublished && !flow.state?.published ? (
                 <Notice>
                   <Info className="size-4 shrink-0 text-(--color-text-secondary)" aria-hidden />
-                  <span>Set up each step, press Run on it to check it, then Publish to let the agent run on its own.</span>
+                  <span>Set up each step, press Run on it to check it, then Publish to let {place.customer ? "it" : "the agent"} run on its own.</span>
                 </Notice>
               ) : null
             }
@@ -345,6 +347,7 @@ function Builder({ initial, canEdit, agentId, title, runId }: { initial: FlowVie
             steps={shown}
             index={stepIndex}
             conns={conns.data ?? []}
+            onConnected={conns.reload}
             samples={samples}
             onChange={(s) => edit((l) => l.map((x, j) => (j === stepIndex ? s : x)))}
             onNav={select}

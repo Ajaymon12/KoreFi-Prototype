@@ -43,6 +43,7 @@ export function Setup() {
     <PlainFrame
       right={
         <>
+          {me && <Link href="/workflows" className={cn(glassLink, "shrink-0")}>Workflows</Link>}
           <button type="button" onClick={() => void signOut()} className={cn(glassLink, "shrink-0")}>Sign out</button>
           {me && (
             <span className="order-first hidden h-8.5 min-w-0 items-center rounded-circle border border-(--color-border-default) bg-(--color-background-secondary) px-3.5 text-body-sm text-(--color-text-secondary) sm:flex">
@@ -269,16 +270,17 @@ function Finished({ view, onEdit }: { view: SetupView; onEdit?: (s: Editable) =>
         </div>
       )}
       {left.length > 0 && <p><span className="font-medium">Still to add:</span> {left.join(", ")}</p>}
-      {!unseen && <p>Your agents come next. They&apos;ll work from what you&apos;ve told me here.</p>}
+      <p>You can make workflows now: KoreFi does a job on a schedule or when you message it, using what you&apos;ve told me here.</p>
+      <Link href="/workflows" className={cn(plainPrimary, plainInline)}>{onEdit ? "Create a workflow" : "See the workflows"}</Link>
       {onEdit && (
         <div className="flex flex-wrap gap-3">
-          <button type="button" onClick={() => onEdit("add")} className={cn(left.length > (canMessage(view.messaging) ? 0 : 1) ? plainPrimary : plainSecondary, plainInline)}>Add files or website</button>
+          <button type="button" onClick={() => onEdit("add")} className={cn(plainSecondary, plainInline)}>Add files or website</button>
           <button type="button" onClick={() => onEdit("claude")} className={cn(plainSecondary, plainInline)}>Add with Claude</button>
           <button type="button" onClick={() => onEdit("sales")} className={cn(plainSecondary, plainInline)}>{s ? "Add or change sales" : "Add sales"}</button>
           {moreNotes(view).length > 0 && <button type="button" onClick={() => onEdit("knowledge")} className={cn(plainSecondary, plainInline, "lg:hidden")}>Change recipes and how-tos</button>}
           {/* On a wide window these are in the panel. */}
           <button type="button" onClick={() => onEdit("review")} className={cn(plainSecondary, plainInline, "lg:hidden")}>Change details</button>
-          <button type="button" onClick={() => onEdit("messages")} className={cn(left.length === 1 && !canMessage(view.messaging) ? plainPrimary : plainSecondary, plainInline, canMessage(view.messaging) && "lg:hidden")}>{canMessage(view.messaging) ? "Change where I message you" : "Connect messages"}</button>
+          <button type="button" onClick={() => onEdit("messages")} className={cn(plainSecondary, plainInline, canMessage(view.messaging) && "lg:hidden")}>{canMessage(view.messaging) ? "Change where I message you" : "Connect messages"}</button>
         </div>
       )}
     </Says>

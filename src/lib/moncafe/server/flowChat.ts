@@ -2,7 +2,7 @@
 // steps (flowTools), and the copy goes back for the owner to read and apply (builder/EditChat). Nothing here saves,
 // runs or sends anything. Server only.
 import { loop, type ChatTurn } from "./agent";
-import { CATALOG, managerNames, stepEditor } from "./flowTools";
+import { catalog, managerNames, stepEditor } from "./flowTools";
 import { withKnowledge } from "./knowledge";
 import type { FlowEditReply } from "../flowEdit";
 import { APPROVER_KEY, type Step } from "../pieces";
@@ -28,7 +28,7 @@ export async function editFlow({ name, steps, text, history, outputs = {} }: { n
   const saidManager = /\bmanagers?\b/i.test(text) && !/\b(me|i|owner|myself)\b/i.test(text);
   const editor = stepEditor(steps, { managers: await managerNames(), outputs, saidManager });
   const r = await loop({
-    system: await withKnowledge(`${RULES}\n\n<step_types>\n${CATALOG}\n</step_types>\n\n<workflow name=${JSON.stringify(name)}>\n${JSON.stringify(editor.view(), null, 1)}\n</workflow>`, { owner: true }),
+    system: await withKnowledge(`${RULES}\n\n<step_types>\n${catalog()}\n</step_types>\n\n<workflow name=${JSON.stringify(name)}>\n${JSON.stringify(editor.view(), null, 1)}\n</workflow>`, { owner: true }),
     messages: [...history.slice(-8).map((t) => ({ role: t.role, content: t.text })), { role: "user" as const, content: text }],
     tools: editor.tools,
   });

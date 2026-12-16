@@ -15,12 +15,14 @@ import { missing, sameFlow, toSteps, type FlowDefinition, type FlowView, type Ru
 import { pendingApproval } from "@/lib/moncafe/access";
 import { ApproveDialog } from "./ApproveDialog";
 import { Versions } from "./Versions";
+import { usePlace } from "../place";
 
 export function AgentStatus({ flow, draft, saving }: { flow: FlowView; draft: FlowDefinition; saving?: boolean | null }) {
+  const { customer } = usePlace();
   const unpublished = !sameFlow(flow.state?.published, draft);
   return (
     <span className="flex items-center gap-2">
-      {unpublished ? <Badge variant="warning">{flow.state?.published ? "Changes not live" : "Not set up yet"}</Badge> : flow.enabled ? <Badge variant="success">Running</Badge> : <Badge variant="secondary">Paused</Badge>}
+      {unpublished ? <Badge variant="warning">{flow.state?.published ? "Changes not live" : customer ? "Not published" : "Not set up yet"}</Badge> : flow.enabled ? <Badge variant="success">Running</Badge> : <Badge variant="secondary">Paused</Badge>}
       {saving != null && <span className="text-body-sm text-(--color-text-tertiary)">{saving ? "Saving…" : "Saved"}</span>}
     </span>
   );
@@ -41,6 +43,7 @@ export function AgentActions({ flow, draft, setFlow, save, onRan, onRestored, to
   const [busy, setBusy] = useState<"run" | "publish" | "copy" | null>(null);
   const router = useRouter();
   const me = useMe();
+  const place = usePlace();
   const [approving, setApproving] = useState(false);
   const steps = toSteps(draft);
   const unpublished = !sameFlow(flow.state?.published, draft);
@@ -85,7 +88,7 @@ export function AgentActions({ flow, draft, setFlow, save, onRan, onRestored, to
     try {
       await save?.();
       const copy = await mc.duplicateFlow(flow.id);
-      router.push(`/agent?id=flow:${copy.id}&tab=workflow`);
+      router.push(place.agent(`flow:${copy.id}`, "&tab=workflow"));
     } catch (e) {
       fail(e);
       setBusy(null);
@@ -121,9 +124,9 @@ export function AgentActions({ flow, draft, setFlow, save, onRan, onRestored, to
         <Copy className="size-4" aria-hidden />
         Duplicate
       </TipButton>
-      <TipButton variant="secondary" size="sm" disabled={busy === "run"} tip={unpublished && flow.state?.published ? "Runs your latest edits now, as a test. Publish makes them the version that runs on its own" : "Runs it once now"} onClick={run}>
+      <TipButton variant="secondary" size="sm" disabled={busy === "run"} tip={place.customer ? "Runs it once now, with your latest edits. Messages in it really are sent" : unpublished && flow.state?.published ? "Runs your latest edits now, as a test. Publish makes them the version that runs on its own" : "Runs it once now"} onClick={run}>
         {busy === "run" ? <Loader className="size-4 animate-spin" aria-hidden /> : <Play className="size-4" aria-hidden />}
-        {busy === "run" ? "Running…" : "Run now"}
+        {busy === "run" ? (place.customer ? "Testing…" : "Running…") : place.customer ? "Test" : "Run now"}
       </TipButton>
       <TipButton size="sm" disabled={!unpublished || busy === "publish" || incomplete > 0} tip={!unpublished ? "Everything here is live" : incomplete ? `Finish ${incomplete} step${incomplete > 1 ? "s" : ""} first` : "Make this version the one that runs on its own"} onClick={() => publish()}>{busy === "publish" ? "Publishing…" : "Publish"}</TipButton>
       {approving && <ApproveDialog definition={draft} steps={steps} pending={pending} busy={busy === "publish"} onApprove={() => publish(pending.map((s) => s.name))} onClose={() => setApproving(false)} />}

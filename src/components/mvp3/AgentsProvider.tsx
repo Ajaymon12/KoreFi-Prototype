@@ -111,6 +111,8 @@ type Ctx = {
 };
 
 const AgentsContext = createContext<Ctx | null>(null);
+/** Null outside the demo's workspace (a customer's /workflows has no KoreFi chat). */
+export const useAgentsIfAny = () => useContext(AgentsContext);
 export function useAgents() {
   const c = useContext(AgentsContext);
   if (!c) throw new Error("useAgents must be inside <AgentsProvider>");

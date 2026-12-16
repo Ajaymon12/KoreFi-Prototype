@@ -4,7 +4,7 @@
 import { useRouter } from "next/navigation";
 import { Paperclip } from "lucide-react";
 import { Button } from "@/components/shadcn/button";
-import { useAgents } from "@/components/mvp3/AgentsProvider";
+import { useAgentsIfAny } from "@/components/mvp3/AgentsProvider";
 import type { RunView } from "@/lib/moncafe/pieces";
 import type { AgentFileKind as FileKind } from "@/lib/moncafe/client";
 
@@ -23,11 +23,11 @@ const waitOutput = (run: RunView) => run.steps.find((s) => s.status === "waiting
  * for it. True when it did.
  */
 export function useFileChat(agentId: string) {
-  const { askForFile } = useAgents();
+  const askForFile = useAgentsIfAny()?.askForFile;
   const router = useRouter();
   return (run: RunView) => {
     const kind = fileWaitOf(run);
-    if (!kind) return false;
+    if (!kind || !askForFile) return false;
     askForFile({ kind, app: waitOutput(run)?.app, runUrl: `/agent?id=${encodeURIComponent(agentId)}&tab=workflow&run=${run.id}` });
     router.push("/");
     return true;

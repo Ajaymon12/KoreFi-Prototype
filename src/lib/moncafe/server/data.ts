@@ -60,7 +60,7 @@ export const PERIOD_LABEL: Record<Period, string> = {
 };
 
 /** [first, last] ISO days of a period, and how to name it ("Nov 23–29", "November 2026"). */
-function range(period: Period, now = new Date()): { from: string; to: string; name: string } {
+export function range(period: Period, now = new Date()): { from: string; to: string; name: string } {
   const today = Date.UTC(now.getFullYear(), now.getMonth(), now.getDate());
   const mon = lastWeekMonday(now);
   switch (period) {

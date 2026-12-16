@@ -21,11 +21,14 @@ export default async function proxy(req: NextRequest) {
   // Removed people lose access here. What each role may change is checked by each route (server/http handler).
   const me = await personOf(req.cookies.get(GATE_COOKIE)?.value).catch((e) => (console.error("[gate]", e), null));
   if (me) {
+    // The demo's own are under Agents.
+    if (me.org.id === DEMO_ORG.id && pathname.startsWith("/workflows")) return NextResponse.redirect(new URL("/agents", req.url));
     if (me.team || pathname.startsWith("/api/")) return NextResponse.next();
     // KoreFi's own pages. The routes behind them check it too.
     if (pathname === "/admin" || pathname.startsWith("/admin/")) return NextResponse.redirect(new URL("/", req.url));
-    // The workspace still shows the demo's restaurants, so a customer stays on their own page until setup replaces it.
-    if (me.org.id !== DEMO_ORG.id && pathname !== "/welcome" && pathname !== "/connect") return NextResponse.redirect(new URL("/welcome", req.url));
+    // The workspace shows the demo's restaurants, so a customer has pages of their own: setup and their workflows.
+    const own = pathname === "/welcome" || pathname === "/connect" || pathname === "/workflows" || pathname.startsWith("/workflows/");
+    if (me.org.id !== DEMO_ORG.id && !own) return NextResponse.redirect(new URL("/welcome", req.url));
     return NextResponse.next();
   }
   if (pathname.startsWith("/api/")) return Response.json({ error: "Sign in required." }, { status: 401 });
