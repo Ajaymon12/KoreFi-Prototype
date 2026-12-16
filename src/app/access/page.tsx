@@ -4,6 +4,7 @@ import Link from "next/link";
 import { TextField } from "@/components/ui/TextField";
 import { GlassPage, glassField, glassLink, glassNote, glassPrimary, glassSecondary } from "@/components/onboarding/GlassPage";
 import { PasswordField } from "@/components/onboarding/PasswordField";
+import { startAtMonCafe } from "@/lib/mvp3/startAccount";
 
 // The real sign-in, for KoreFi's team and customers (see lib/gate.ts). Separate from /login, which is the product's mock login.
 
@@ -34,6 +35,8 @@ export default function Access() {
             body: JSON.stringify({ email: f.get("email"), password: f.get("password") }),
           }).catch(() => null);
           if (res?.ok) {
+            const { team } = (await res.json().catch(() => ({}))) as { team?: boolean };
+            if (team === false) startAtMonCafe();
             const next = new URLSearchParams(window.location.search).get("next");
             window.location.assign(next && next.startsWith("/") && !next.startsWith("//") ? next : "/");
             return;

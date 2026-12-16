@@ -10,7 +10,7 @@ import { countingNow, decideInventory, INVENTORY_STEPS, inventorySays, inventory
 import { applySetupInput, readSetupInput, saveStockSetup, SETUP_STEP, stockSetupOpen, stockSetupStep, stockSetupWaitOver, type SetupInput } from "./stocksetup";
 import { FileError, KIND_NAME, keepFile, readFile, rowsFromFile, rowsFromSheet, type FileKind } from "./files";
 import { db } from "./db";
-import { currentOrg } from "./org";
+import { currentOrg, isDemoOrg } from "./org";
 import { fileArrived, wantsFiles } from "./events";
 import { telegramConnection, type ConnectionRow } from "./engine";
 import { aiConfigured, transcribe } from "./ai";
@@ -19,7 +19,7 @@ import { followUpOn } from "../knowledge";
 import { answerStaff } from "./staffGuide";
 import { parseManager, parseStaff } from "./phrases";
 import { inboundWhatsApp, placeCall, whatsappConfigured } from "./twilio";
-import { inboundSendblue, sendblueConfigured } from "./sendblue";
+import { inboundSendblue, sendblueNumber } from "./sendblue";
 import { sendToPhone } from "./phone";
 import { emptyWhatsApp, handleWhatsApp, withWhatsApp } from "./whatsapp";
 import { answerTap, downloadFile, editMessage, escapeHtml, getUpdates, sendMessage, type TgMessage, type TgTap } from "./telegram";
@@ -361,7 +361,9 @@ export async function handleStaffMessage(m: TgMessage) {
 export async function pollPhones() {
   const channels = [
     ...(whatsappConfigured() ? [pollPhone("WhatsApp", inboundWhatsApp)] : []),
-    ...(sendblueConfigured() ? [pollPhone("Sendblue", inboundSendblue)] : []),
+    // Only the demo's is read. Another restaurant's number may be one its customers text, and the schedule agent would
+    // answer them.
+    ...(isDemoOrg() && (await sendblueNumber()) ? [pollPhone("Sendblue", inboundSendblue)] : []),
   ];
   // One failing doesn't stop the other.
   for (const r of await Promise.allSettled(channels)) if (r.status === "rejected") throw r.reason;

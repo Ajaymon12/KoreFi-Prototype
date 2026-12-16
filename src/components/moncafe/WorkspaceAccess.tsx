@@ -148,6 +148,8 @@ export function UsersPanel({ say }: { say: (text: string) => void }) {
 
       {adding && (
         <AddDialog
+          team={me.team}
+          here={me.org.name}
           onClose={() => setAdding(false)}
           onAdded={(sent) => {
             setAdding(false);
@@ -206,10 +208,12 @@ export function UsersPanel({ say }: { say: (text: string) => void }) {
   );
 }
 
-function AddDialog({ onClose, onAdded }: { onClose: () => void; onAdded: (sent: LinkSent) => void }) {
+function AddDialog({ team, here, onClose, onAdded }: { /** KoreFi's own team: may also start a new restaurant. */ team: boolean; here: string; onClose: () => void; onAdded: (sent: LinkSent) => void }) {
   const [name, setName] = useState("");
   const [email, setEmail] = useState("");
   const [role, setRole] = useState<AccessRole>("editor");
+  const [where, setWhere] = useState<"here" | "new">("here");
+  const [restaurant, setRestaurant] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const submit = async (e: React.FormEvent) => {
@@ -218,7 +222,7 @@ function AddDialog({ onClose, onAdded }: { onClose: () => void; onAdded: (sent: 
     setBusy(true);
     setError(null);
     try {
-      onAdded(await mc.addPerson({ name, email, role }));
+      onAdded(await (where === "new" ? mc.addCustomer({ restaurant, name, email }) : mc.addPerson({ name, email, role })));
     } catch (err) {
       setError(err instanceof Error ? err.message : String(err));
       setBusy(false);
@@ -234,13 +238,28 @@ function AddDialog({ onClose, onAdded }: { onClose: () => void; onAdded: (sent: 
           {/* The dialog focuses its first field itself; autoFocus here would lose the way back to the button that opened it. */}
           <TextInput label="Name" value={name} onChange={setName} />
           <TextInput label="Email" type="email" value={email} onChange={setEmail} />
-          <div>
+          {team && (
+            <div>
+              <PickOne
+                label="What they open"
+                value={where}
+                onChange={setWhere}
+                options={[
+                  { value: "here", label: here },
+                  { value: "new", label: "A new restaurant" },
+                ]}
+              />
+              <p className="mt-1.5 text-body-sm text-(--color-text-secondary)">{where === "here" ? `They see ${here} as it is now, with no setup.` : `They start with setup, become the admin and never see ${here}. You'll find them in KoreFi admin, under Customers.`}</p>
+            </div>
+          )}
+          {where === "new" && <TextInput label="Restaurant" value={restaurant} onChange={setRestaurant} />}
+          {where === "here" && <div>
             <PickOne label="Role" value={role} onChange={(r) => setRole(r as AccessRole)} options={ROLE_OPTIONS} />
             <p className="mt-1.5 text-body-sm text-(--color-text-secondary)">
               {ACCESS_ROLES[role].can}
               {role !== "viewer" && " Running or publishing an agent can send real messages."}
             </p>
-          </div>
+          </div>}
           {error && (
             <p role="alert" className="text-body-md text-(--color-text-danger)">
               {error}

@@ -6,6 +6,7 @@ import { useDismiss } from "@/components/dashboard/useDismiss";
 import { BrandMark } from "@/components/onboarding/marks";
 import type { Brand } from "@/lib/org/types";
 import { ACCOUNTS, DEFAULT_ACCOUNT, type Account } from "@/lib/mvp3/accounts";
+import { ACCOUNT_KEY } from "@/lib/mvp3/startAccount";
 
 // /mvp3's top-bar switcher: which restaurant account is open (lib/mvp3/accounts). Just the restaurant name,
 // no branch step: agents always look across every outlet. Switching resets the chats to that account's.
@@ -22,10 +23,9 @@ export function useAccount() {
   return c;
 }
 
-const KEY = "korefi.mvp3.account";
 const read = () => {
   try {
-    return window.localStorage.getItem(KEY) ?? window.sessionStorage.getItem(KEY);
+    return window.localStorage.getItem(ACCOUNT_KEY) ?? window.sessionStorage.getItem(ACCOUNT_KEY);
   } catch {
     return null;
   }
@@ -46,7 +46,7 @@ export function AccountProvider({ children }: { children: React.ReactNode }) {
     const next = ACCOUNTS.find((a) => a.id === id) ?? DEFAULT_ACCOUNT;
     setPicked(next.id);
     try {
-      window.localStorage.setItem(KEY, next.id);
+      window.localStorage.setItem(ACCOUNT_KEY, next.id);
     } catch {
       // Storage blocked (private mode): the pick lasts until the next refresh.
     }

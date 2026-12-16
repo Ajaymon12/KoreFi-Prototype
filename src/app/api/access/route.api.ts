@@ -26,7 +26,7 @@ export async function POST(req: Request) {
   // Right password, but their restaurant is switched off.
   if (!me) return Response.json({ error: "KoreFi is switched off for your restaurant. Contact KoreFi to turn it back on." }, { status: 403 });
   await withOrg(me.org, () => record(req, { action: "signin", text: "Signed in" }, me));
-  return new Response(JSON.stringify({ ok: true }), {
+  return new Response(JSON.stringify({ ok: true, team: me.team }), {
     headers: { "content-type": "application/json", "set-cookie": sessionCookie(session) },
   });
 }
