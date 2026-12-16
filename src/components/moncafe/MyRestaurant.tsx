@@ -11,7 +11,7 @@ import { useAccount } from "@/components/mvp3/AccountSwitcher";
 import { Toast } from "@/components/ui/Toast";
 import { saveCostSettings, settingText } from "@/lib/finance/costSettings";
 import { mc, useMc, type CostsView } from "@/lib/moncafe/client";
-import { FIELD_MAX, LIMIT_KEYS, LIMITS, NOTE_MAX, NOTES, ROLE_IDS, ROLES, SHIFT_KEYS, SHIFTS, type Knowledge, type Limits, type Manager, type NoteKey, type OutletInfo, type Pay, type ShiftNeeds } from "@/lib/moncafe/knowledge";
+import { FIELD_MAX, LIMIT_KEYS, LIMITS, noteMax, NOTES, ROLE_IDS, ROLES, SHIFT_KEYS, SHIFTS, type Knowledge, type Limits, type Manager, type NoteKey, type OutletInfo, type Pay, type ShiftNeeds } from "@/lib/moncafe/knowledge";
 import { SetupNotice } from "./parts";
 import { Detail, EditRow, heading, rows, SectionPage } from "./SectionPage";
 
@@ -320,7 +320,7 @@ function Notes({ keys, data, save }: PanelProps & { keys: NoteKey[] }) {
           name={NOTES[k]}
           value={data[k]}
           save={(next) => save({ [k]: next })}
-          fields={(d, set) => <TextArea label={NOTES[k]} rows={5} autoFocus maxLength={NOTE_MAX} value={d} onChange={set} />}
+          fields={(d, set) => <TextArea label={NOTES[k]} rows={5} autoFocus maxLength={noteMax(k)} value={d} onChange={set} />}
         >
           <Detail label={NOTES[k]}>{data[k].trim() || "Not added yet"}</Detail>
         </EditRow>

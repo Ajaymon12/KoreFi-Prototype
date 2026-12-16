@@ -19,24 +19,17 @@ const PIECES = [
   { src: "coral", className: "-bottom-[31vmax] left-[19vw] w-[42vmax] opacity-90", turn: "-32deg", seconds: 34 },
 ];
 
-/** Setup's: kept to the corners, since its chat fills more of the page and scrolls. */
-const CORNERS = [
-  { src: "green", className: "-left-[37vmax] top-[4vh] w-[50vmax]", turn: "8deg", seconds: 41 },
-  { src: "coral", className: "-bottom-[33vmax] -left-[16vmax] w-[42vmax]", turn: "-32deg", seconds: 34 },
-  { src: "indigo", className: "-right-[26vmax] -bottom-[24vmax] w-[58vmax]", turn: "-18deg", seconds: 37 },
-  { src: "indigo", className: "-top-[22vmax] -right-[10vmax] w-[38vmax] opacity-80 hue-rotate-[-28deg]", turn: "150deg", seconds: 29 },
-];
 
-/** The page, its shapes and the top bar. `corners`: the quieter arrangement, for a page with more on it. */
-export function GlassFrame({ corners, right, className, children }: { corners?: boolean; /** Top right, after the theme switch. */ right?: React.ReactNode; className?: string; children: React.ReactNode }) {
+/** The page, its shapes and the top bar. */
+function GlassFrame({ right, children }: { /** Top right, after the theme switch. */ right?: React.ReactNode; children: React.ReactNode }) {
   const { resolved } = useTheme("dark");
   const light = resolved === "light";
   return (
-    <div data-product="owner" className={cn(resolved, "relative isolate flex min-h-dvh flex-col bg-[#f7f5f3] text-(--color-text-primary) dark:bg-black", className)} style={{ colorScheme: resolved }}>
+    <div data-product="owner" className={cn(resolved, "relative isolate flex min-h-dvh flex-col bg-[#f7f5f3] text-(--color-text-primary) dark:bg-black")} style={{ colorScheme: resolved }}>
       {/* What shows past the edges when the page bounces on a scroll */}
       <style>{`html, body { background: ${light ? "#f7f5f3" : "#000"}; }`}</style>
       <div aria-hidden className="pointer-events-none absolute inset-0 -z-10 overflow-hidden">
-        {(corners ? CORNERS : PIECES).map((p, i) => (
+        {PIECES.map((p, i) => (
           <div key={i} className={cn("absolute", p.className)} style={{ rotate: p.turn }}>
             <Image src={asset(`/get-started/glass-${p.src}${light ? "-light" : ""}.webp`)} alt="" width={1100} height={1100} priority unoptimized className="kf-drift h-auto w-full" style={{ animationDuration: `${p.seconds}s`, animationDelay: `${-7 * i}s` }} />
           </div>
@@ -46,7 +39,7 @@ export function GlassFrame({ corners, right, className, children }: { corners?: 
           <DotField />
         </div>
         {/* Keeps the column readable on narrow windows, where the shapes come closer */}
-        {!corners && <div className="absolute inset-0 bg-[radial-gradient(ellipse_340px_420px_at_center,rgb(247_245_243/0.9)_45%,transparent)] dark:bg-[radial-gradient(ellipse_340px_420px_at_center,rgb(0_0_0/0.85)_45%,transparent)]" />}
+        <div className="absolute inset-0 bg-[radial-gradient(ellipse_340px_420px_at_center,rgb(247_245_243/0.9)_45%,transparent)] dark:bg-[radial-gradient(ellipse_340px_420px_at_center,rgb(0_0_0/0.85)_45%,transparent)]" />
       </div>
       <header className="flex shrink-0 items-center justify-between gap-4 px-6 pt-5">
         <Image src={asset("/get-started/logo.svg")} alt="KoreFi" width={84} height={20} priority unoptimized className="dark:invert" />
@@ -71,7 +64,7 @@ export function GlassMark({ small }: { small?: boolean }) {
   );
 }
 
-export const glassTitle = "text-center text-[24px] leading-8 text-balance text-[#1f1c1a] dark:text-[#e4e0dd]";
+const glassTitle = "text-center text-[24px] leading-8 text-balance text-[#1f1c1a] dark:text-[#e4e0dd]";
 
 export function GlassPage({ title, description, right, children }: { title: React.ReactNode; description?: React.ReactNode; right?: React.ReactNode; children: React.ReactNode }) {
   return (
@@ -95,10 +88,3 @@ export const glassPrimary = `${button} bg-[#1f1c1a] text-white hover:bg-[#3a3531
 export const glassSecondary = `${button} bg-[#e9e4e0]/90 text-[#1f1c1a] hover:bg-[#ded7d2] dark:bg-[#1c1b1a]/90 dark:text-[#d2cecb] dark:hover:bg-[#2a2827]`;
 export const glassNote = "text-center text-body-sm text-balance text-[#6a635e] dark:text-[#a8a39f]";
 export const glassLink = "flex h-8.5 items-center rounded-circle border border-(--color-border-default) bg-(--color-background-secondary) px-3.5 text-body-md text-(--color-text-primary) outline-none transition-colors hover:bg-(--color-neutral-light) focus-visible:outline-2 focus-visible:outline-(--color-focus-primary)";
-/** Frosted: the shapes glow through it. */
-export const glassCard = "rounded-large border border-black/6 bg-white/75 backdrop-blur-2xl dark:border-white/8 dark:bg-[#161514]/75";
-/** A field on a glassCard, which is already the colour fields have on the page. */
-export const glassCardField = "h-12 rounded-large border-[#ddd7d2] bg-white px-4 dark:border-transparent dark:bg-white/7 dark:hover:border-white/15 dark:focus-visible:bg-white/10";
-/** Added to a main or second button that sits beside or under text rather than filling a form. */
-export const glassInline = "h-11 w-auto shrink-0 gap-2 px-5 text-body-md";
-export const glassText = "rounded-small text-body-md text-[#6a635e] outline-none hover:text-(--color-text-primary) hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-(--color-focus-primary) disabled:opacity-60 dark:text-[#a8a39f]";

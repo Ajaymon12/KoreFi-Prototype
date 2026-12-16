@@ -170,6 +170,8 @@ async function pollTelegram(flows: FlowRow[], busy: Set<string>) {
   const listening = flows.filter((f) => live(f)!.trigger.settings.pieceName === "telegram-bot");
   const conns = await db.select<ConnectionRow>("mc_connections", { piece: "eq.telegram-bot" });
   for (const c of conns) {
+    // KoreFi's own bot is every restaurant's: only its connect links are read, by server/sharedBot.
+    if (c.meta.shared) continue;
     const mine = listening.filter((f) => !live(f)!.trigger.settings.input.auth || live(f)!.trigger.settings.input.auth === c.id || conns.length === 1);
     await pollConnection(c, busy, mine).catch((e) => console.warn("[moncafe] Telegram poll failed:", e instanceof Error ? e.message : e));
   }
@@ -180,6 +182,7 @@ async function pollTelegram(flows: FlowRow[], busy: Set<string>) {
  * the chat picker, and starts `flows` for each message. Also called by the "Find my chat" button.
  */
 export async function pollConnection(c: ConnectionRow, busy: Set<string> = g.__moncafeEngine?.busy ?? new Set(), flows?: FlowRow[]): Promise<Recent[]> {
+  if (c.meta.shared) return [];
   const lock = `tg:${c.id}`;
   if (busy.has(lock)) return (c.meta.recentChats as Recent[]) ?? [];
   busy.add(lock);

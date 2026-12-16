@@ -1,24 +1,23 @@
 "use client";
 // Uploading sales: get the template, choose a file, see what KoreFi read, then save it. Nothing is kept until Save.
 // Server: api/moncafe/sales.
-import { useRef, useState } from "react";
+import { useEffect, useEffectEvent, useRef, useState } from "react";
 import { Download, FileSpreadsheet, Upload } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { mc, useMc } from "@/lib/moncafe/client";
 import type { AccessRole } from "@/lib/moncafe/people";
 import type { SalesPreview, SalesSummary } from "@/lib/moncafe/sales";
-import { glassInline, glassPrimary, glassSecondary, glassText } from "./GlassPage";
+import { plainInline, plainPrimary, plainSecondary, plainText } from "./PlainPage";
 
 export const money = (n: number) => n.toLocaleString("en-US", { style: "currency", currency: "USD" });
 export const day = (iso: string) => new Date(`${iso}T00:00:00Z`).toLocaleDateString("en-US", { timeZone: "UTC", month: "short", day: "numeric", year: "numeric" });
 export const count = (n: number, one: string, many = `${one}s`) => `${n.toLocaleString("en-US")} ${n === 1 ? one : many}`;
-/** A second button, a step brighter than usual since it sits on a card. */
-const second = cn(glassSecondary, glassInline, "bg-black/7 hover:bg-black/12 dark:bg-white/9 dark:hover:bg-white/14");
-const box = "rounded-large bg-black/4 dark:bg-white/5";
+const second = cn(plainSecondary, plainInline);
+const box = "rounded-medium bg-[#f7f5f3] dark:bg-white/5";
 
 /** `onChange`: the saved sales changed. `children`: what comes after, left out while a file waits to be saved so it can't be
  *  passed over by mistake. */
-export function SalesUpload({ role, onChange, children }: { role: AccessRole; onChange?: () => void; children?: React.ReactNode }) {
+export function SalesUpload({ role, queue = [], onChange, children }: { /** Files already given, checked one after another. */ queue?: File[]; role: AccessRole; onChange?: () => void; children?: React.ReactNode }) {
   const saved = useMc(() => mc.sales());
   const input = useRef<HTMLInputElement>(null);
   const [picked, setPicked] = useState<{ file: File; preview: SalesPreview } | null>(null);
@@ -36,19 +35,30 @@ export function SalesUpload({ role, onChange, children }: { role: AccessRole; on
     await fn().catch((e) => setError(e instanceof Error ? e.message : String(e)));
     setBusy("");
   };
+  const waiting = useRef([...queue]);
   const read = (file: File | undefined) => {
     if (!file) return;
     setPicked(null);
     void run("reading", async () => setPicked({ file, preview: await mc.sendSales(file, false) }));
   };
-  const save = () =>
+  const next = () => read(waiting.current.shift());
+  const started = useRef(false);
+  const open = useEffectEvent(next);
+  useEffect(() => {
+    if (!started.current) open();
+    started.current = true;
+  }, []);
+  const save = () => {
+    let ok = false;
     void run("saving", async () => {
       const { summary } = await mc.sendSales(picked!.file, true);
       setPicked(null);
       setDone(`Saved ${count(summary!.days, "day")} of sales.`);
       saved.reload();
       onChange?.();
-    });
+      ok = true;
+    }).then(() => ok && waiting.current.length > 0 && next());
+  };
 
   if (saved.error) return <p role="alert" className="text-body-md text-(--color-text-danger)">{saved.error.message}</p>;
   if (saved.loading && !saved.data) return <p className="text-body-md text-(--color-text-secondary)">Loading…</p>;
@@ -92,9 +102,9 @@ export function SalesUpload({ role, onChange, children }: { role: AccessRole; on
             </div>
           )}
           <div className="mt-5 flex flex-wrap justify-end gap-2">
-            <button type="button" disabled={!!busy} onClick={() => setPicked(null)} className={second}>{p.summary ? "Cancel" : "Choose another file"}</button>
+            <button type="button" disabled={!!busy} onClick={() => (setPicked(null), next())} className={second}>{p.summary ? "Cancel" : "Choose another file"}</button>
             {p.summary && (
-              <button type="button" disabled={!!busy} onClick={save} className={cn(glassPrimary, glassInline)}>
+              <button type="button" disabled={!!busy} onClick={save} className={cn(plainPrimary, plainInline)}>
                 {busy === "saving" ? "Saving…" : p.problemCount ? `Save the other ${count(p.read, "row")}` : "Save sales"}
               </button>
             )}
@@ -113,7 +123,7 @@ export function SalesUpload({ role, onChange, children }: { role: AccessRole; on
             className={cn("flex flex-col items-center gap-4 rounded-large border border-dashed px-4 py-8 text-center", over ? "border-(--color-primary) bg-(--color-primary)/8" : "border-black/20 dark:border-white/20")}
           >
             <p className="text-body-md text-(--color-text-secondary)">Drop an Excel or CSV file here, or</p>
-            <button type="button" disabled={!!busy} onClick={() => input.current?.click()} className={saved.data ? second : cn(glassPrimary, glassInline)}>
+            <button type="button" disabled={!!busy} onClick={() => input.current?.click()} className={saved.data ? second : cn(plainPrimary, plainInline)}>
               <Upload aria-hidden className="size-4" />
               {busy === "reading" ? "Reading…" : "Choose a file"}
             </button>
@@ -129,7 +139,7 @@ export function SalesUpload({ role, onChange, children }: { role: AccessRole; on
               }}
             />
           </div>
-          <a href="/api/moncafe/sales?template" download className={cn(glassText, "flex items-center gap-1.5 self-center")}>
+          <a href="/api/moncafe/sales?template" download className={cn(plainText, "flex items-center gap-1.5 self-center")}>
             <Download aria-hidden className="size-4" />
             Download the Excel template
           </a>
@@ -157,7 +167,7 @@ export function SalesUpload({ role, onChange, children }: { role: AccessRole; on
                 </button>
               </div>
             ) : (
-              <button type="button" onClick={() => setRemoving(true)} className={cn(glassText, "self-center")}>Remove uploaded sales</button>
+              <button type="button" onClick={() => setRemoving(true)} className={cn(plainText, "self-center")}>Remove uploaded sales</button>
             ))}
         </>
       )}
@@ -179,7 +189,7 @@ function Summary({ s }: { s: SalesSummary }) {
     [s.channels.length === 1 ? "Channel" : `${s.channels.length} channels`, <Parts key="c" list={s.channels} />],
   ];
   return (
-    <dl className="grid grid-cols-[auto_1fr] gap-x-6 gap-y-2 text-body-md">
+    <dl className="grid grid-cols-[minmax(0,1fr)_minmax(0,1.3fr)] gap-x-4 sm:grid-cols-[auto_1fr] sm:gap-x-6 gap-y-2 text-body-md">
       {items.map(([k, v]) => (
         <div key={k} className="contents">
           <dt className="text-(--color-text-secondary)">{k}</dt>
