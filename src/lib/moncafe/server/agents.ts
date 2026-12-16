@@ -5,7 +5,9 @@ import { db } from "./db";
 import { currentOrg, DEMO_ORG, isDemoOrg, restaurantName } from "./org";
 import { fillSheetConnections, type FlowRow } from "./engine";
 import { approvalsFor, fingerprint, sendingSteps } from "../access";
-import { TEMPLATES, fromSteps, toSteps, type FlowDefinition, type Step } from "../pieces";
+import { TEMPLATES, fromSteps, toSteps, type FlowDefinition, type Step, type Template } from "../pieces";
+import { byText, customerTemplates } from "../customer";
+import { sendblueNumber } from "./sendblue";
 
 /**
  * The labor agents read clock-ins from a Timesheets sheet (standing in for the POS) since 2026-12-07. Their flows
@@ -94,6 +96,17 @@ export function templateSteps(steps: Step[]): Step[] {
   const fit = (v: unknown): unknown =>
     typeof v === "string" ? v.replaceAll(DEMO_ORG.name, restaurantName()) : Array.isArray(v) ? v.map(fit) : v && typeof v === "object" ? Object.fromEntries(Object.entries(v).map(([k, x]) => [k, k === "outlet" && x === "Hyde Park" ? "" : fit(x)])) : v;
   return fit(steps) as Step[];
+}
+
+/** The ready-made agents this restaurant can start from (lib/moncafe/customer). */
+export const templatesHere = (): Template[] => (isDemoOrg() ? TEMPLATES : customerTemplates());
+/** One's steps, ready to save here. */
+export async function startingSteps(t: Template): Promise<Step[]> {
+  if (isDemoOrg()) return templateSteps(t.steps);
+  const steps = structuredClone(t.steps);
+  if (!(await sendblueNumber())) return steps;
+  const [bot] = await db.select<{ id: string }>("mc_connections", { select: "id", piece: "eq.telegram-bot", limit: "1" });
+  return bot ? steps : byText(steps);
 }
 
 const asks = ((globalThis as unknown as { __moncafeSkillAsks?: Map<string, Promise<FlowRow | null>> }).__moncafeSkillAsks ??= new Map());

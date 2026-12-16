@@ -6,7 +6,10 @@ import { newInsights, type Insight } from "./insights";
 import { db } from "./db";
 import { ask, transcribe } from "./ai";
 import { runAgent } from "./agent";
-import { chargebackReport, periodOf, salesReport } from "./data";
+import { chargebackReport, periodOf } from "./data";
+import { salesFor } from "./uploadedSales";
+import { hasDemoData, messagesPlace } from "./org";
+import { publicRequest } from "./website";
 import { downloadFile, escapeHtml, sendChatAction, sendMessage, type TgMessage } from "./telegram";
 import { fetchSheetRows, yesterdayVsLastWeek } from "./sheets";
 import { buildPnl } from "./pnl";
@@ -18,7 +21,7 @@ import { fileKindOf, ORDERING_STEPS, type Source } from "./ordering";
 import { INVENTORY_STEPS } from "./inventory";
 import { readFile } from "./files";
 import { placeCall, whatsappConfigured } from "./twilio";
-import { sendblueNumber } from "./sendblue";
+import { sendblueNumber, sendbluePhone } from "./sendblue";
 import { sendToPhone } from "./phone";
 import { toWhatsApp } from "./whatsapp";
 import { forecastFrom, getTimesheets, leakageFrom, payrollFrom, watchOvertime } from "./labor";
@@ -55,6 +58,14 @@ function lookup(path: string, ctx: Record<string, unknown>): unknown {
   return v;
 }
 
+/** What came back, as data when it is JSON. */
+const asJson = (raw: string): unknown => {
+  try {
+    return JSON.parse(raw);
+  } catch {
+    return raw;
+  }
+};
 const asText = (v: unknown) => (v == null ? "" : typeof v === "string" ? v : typeof v === "number" || typeof v === "boolean" ? String(v) : JSON.stringify(v, null, 2));
 
 /** A value that is exactly one {{ref}} keeps its type (an object stays an object); refs inside text become text. */
@@ -75,7 +86,7 @@ export function resolve(value: unknown, ctx: Record<string, unknown>, escape?: (
 export async function telegramConnection(id: unknown): Promise<ConnectionRow> {
   const rows = await db.select<ConnectionRow>("mc_connections", { piece: "eq.telegram-bot", order: "created_at.desc" });
   const c = (typeof id === "string" && id && rows.find((r) => r.id === id)) || rows[0];
-  if (!c) throw new Error("No Telegram bot is connected. Connect one in Integrations → Telegram.");
+  if (!c) throw new Error(`No Telegram bot is connected. Connect one in ${messagesPlace()}.`);
   return c;
 }
 
@@ -90,7 +101,7 @@ export async function noteSheetRead(id: string, rows: number) {
 
 async function googleSheetConnection(id: unknown): Promise<ConnectionRow> {
   const rows = await db.select<ConnectionRow>("mc_connections", { piece: "eq.google-sheets", order: "created_at.desc" });
-  if (!rows.length) throw new Error("No Google Sheet is connected. Connect one in Integrations → Google Sheets.");
+  if (!rows.length) throw new Error(`No Google Sheet is connected. Connect one in ${hasDemoData() ? "Integrations → Google Sheets" : "this step's settings"}.`);
   if (typeof id === "string" && id) {
     const c = rows.find((r) => r.id === id);
     if (!c) throw new Error("This step's sheet was disconnected. Pick another sheet in the step.");
@@ -188,7 +199,7 @@ async function runAction(piece: string, op: string, input: Record<string, unknow
     case "korefi/check_payroll":
       return payrollFrom(input.timesheets, input.payroll);
     case "korefi/get_sales":
-      return salesReport(periodOf(input, "yesterday"));
+      return salesFor(periodOf(input, "yesterday"));
     case "ai/ask": {
       const prompt = asText(input.prompt);
       if (!prompt.trim()) throw new Error("The prompt is empty.");
@@ -228,10 +239,10 @@ async function runAction(piece: string, op: string, input: Record<string, unknow
       return { message_id: m.message_id, chat_id: m.chat.id, text: m.text };
     }
     case "whatsapp/send_message": {
-      if (!whatsappConfigured() && !(await sendblueNumber())) throw new Error("Add the TWILIO_ or SENDBLUE_ settings to .env.local to message phones.");
+      if (!whatsappConfigured() && !(await sendblueNumber())) throw new Error(hasDemoData() ? "Add the TWILIO_ or SENDBLUE_ settings to .env.local to message phones." : "Sendblue isn't connected. Connect it in Setup, under Messages.");
       const to = asText(input.to).trim() || "manager";
       const store = await readStore();
-      const phone = to.toLowerCase() === "manager" ? store.wa?.manager : Number(to.replace(/\D/g, "")) || undefined;
+      const phone = to.toLowerCase() === "manager" ? (store.wa?.manager ?? (await sendbluePhone())) : Number(to.replace(/\D/g, "")) || undefined;
       if (!phone) throw new Error(to.toLowerCase() === "manager" ? "No manager on a phone yet. From the manager's phone, write “manager” to the KoreFi WhatsApp or Sendblue number." : "Write the number with its country code, like 13125550183.");
       const text = asText(input.text);
       if (!text.trim()) throw new Error("The message is empty.");
@@ -278,13 +289,14 @@ async function runAction(piece: string, op: string, input: Record<string, unknow
     }
     case "http/send_request": {
       const method = asText(input.method) || "GET";
+      // A customer's address may only lead to the public internet, never to anything beside this server.
+      if (!hasDemoData()) {
+        const r = await publicRequest(asText(input.url), method, method === "GET" ? undefined : asText(input.body) || undefined);
+        return { status: r.status, body: asJson(r.text) };
+      }
       const res = await fetch(asText(input.url), { method, cache: "no-store", headers: { "Content-Type": "application/json" }, body: method === "GET" ? undefined : asText(input.body) || undefined });
       const raw = await res.text();
-      let body: unknown = raw;
-      try {
-        body = JSON.parse(raw);
-      } catch {}
-      return { status: res.status, body };
+      return { status: res.status, body: asJson(raw) };
     }
     default:
       throw new Error(`Unknown step "${key}".`);
@@ -534,7 +546,7 @@ export async function alertFailure(flowId: string, kind: string, error: string) 
     const chat = c?.meta.defaultChatId;
     if (!c || !chat || !(await getKnowledge()).alertOnFailure) return;
     await db.update("mc_flows", f.id, { state: { ...f.state, alertedAt: Date.now() } });
-    const text = `⚠️ <b>${escapeHtml(f.name)}</b> didn't finish (${KIND_WORDS[kind] ?? "run"}).\n${escapeHtml(error.slice(0, 600))}\n\nKoreFi → Agents → ${escapeHtml(f.name)} → Runs shows where it stopped. You won't hear about this agent again for an hour.`;
+    const text = `⚠️ <b>${escapeHtml(f.name)}</b> didn't finish (${KIND_WORDS[kind] ?? "run"}).\n${escapeHtml(error.slice(0, 600))}\n\nKoreFi → ${hasDemoData() ? "Agents" : "Workflows"} → ${escapeHtml(f.name)} → Runs shows where it stopped. You won't hear about this agent again for an hour.`;
     await sendMessage(c.secret, String(chat), text, true);
   } catch (e) {
     console.warn("[moncafe] failure alert not sent:", e instanceof Error ? e.message : e);

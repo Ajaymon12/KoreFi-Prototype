@@ -4,8 +4,10 @@
 // step that's gone, runs later or doesn't give it. Server only.
 import { DAY_NAMES, SCHEDULE_PARAM, scheduleTrigger, type ChatTool } from "./agent";
 import { getKnowledge } from "./knowledge";
+import { isDemoOrg } from "./org";
 import { accessOf } from "../access";
-import { APPROVER_KEY, IF_CHECKS, PIECES, TEMPLATES, checkNeedsCompare, defaultsFor, missing, opOf, withoutOnlyIf, type Op, type Prop, type Step } from "../pieces";
+import { piecesFor } from "../customer";
+import { APPROVER_KEY, IF_CHECKS, PIECES, TEMPLATES, checkNeedsCompare, defaultsFor, missing, opOf, withoutOnlyIf, type Op, type Piece, type Prop, type Step } from "../pieces";
 
 const MAX_STEPS = 40;
 const REF = /\{\{\s*(trigger|step_\d+|new_\d+)/g;
@@ -116,9 +118,15 @@ function scheduleTitle({ piece, op, input }: Step): string | null {
 const NOT_ADDED = new Set(["gmail"]);
 
 const props = (op: Op) => op.props.map((p) => `${p.key}${p.required ? "*" : ""}${p.type === "connection" ? " (connection, owner picks)" : p.options ? `=${p.options.map((o) => `${o.value || '""'}:${o.label}`).join("|")}` : p.type === "number" ? " (number)" : ""}${p.hint ? ` [${p.hint}]` : ""}`).join("; ");
-export const CATALOG = PIECES.filter((p) => !NOT_ADDED.has(p.name)).flatMap((p) => [...p.triggers.map((o) => ({ p, o, t: true })), ...p.actions.map((o) => ({ p, o, t: false }))])
-  .map(({ p, o, t }) => `- ${p.name}/${o.name}${t ? " (start only)" : ""}: ${o.title}. ${o.blurb}${o.props.length ? ` Settings: ${props(o)}` : ""}`)
+const list = (pieces: Piece[]) =>
+  pieces.filter((p) => !NOT_ADDED.has(p.name)).flatMap((p) => [...p.triggers.map((o) => ({ p, o, t: true })), ...p.actions.map((o) => ({ p, o, t: false }))])
+    .map(({ p, o, t }) => `- ${p.name}/${o.name}${t ? " (start only)" : ""}: ${o.title}. ${o.blurb}${o.props.length ? ` Settings: ${props(o)}` : ""}`)
   .join("\n");
+const ALL = list(PIECES);
+const FOR_CUSTOMERS = list(piecesFor(true));
+/** The step types the current restaurant can use (lib/moncafe/customer). */
+export const catalog = () => (isDemoOrg() ? ALL : FOR_CUSTOMERS);
+const offered = (piece: string, op: string, trigger: boolean) => !NOT_ADDED.has(piece) && !!piecesFor(!isDemoOrg()).find((p) => p.name === piece)?.[trigger ? "triggers" : "actions"].some((o) => o.name === op);
 
 export const SETTINGS_PARAM = { type: "object", description: "Setting key → new value, only the ones to change. Keys are in the step types list.", additionalProperties: true };
 export const NOTE_PARAMS = {
@@ -212,7 +220,7 @@ export function stepEditor(steps: Step[], { managers, outputs = {}, saidManager 
         if (a.type && a.type !== `${s.piece}/${s.op}`) {
           const [piece, op] = String(a.type).split("/");
           const o = opOf(piece, op, i === 0);
-          if (!o || NOT_ADDED.has(piece)) throw new Error(`${String(a.type)} isn't a ${i === 0 ? "way to start an agent" : "step type"}.`);
+          if (!o || !offered(piece, op, i === 0)) throw new Error(`${String(a.type)} isn't a ${i === 0 ? "way to start an agent" : "step type"}.`);
           s = { ...s, piece, op, displayName: o.title, input: defaultsFor(o) };
         }
         const o = opOf(s.piece, s.op, i === 0);
@@ -243,7 +251,7 @@ export function stepEditor(steps: Step[], { managers, outputs = {}, saidManager 
         const i = find(a.after_id);
         const [piece, op] = String(a.type).split("/");
         const o = opOf(piece, op, false);
-        if (!o || NOT_ADDED.has(piece)) throw new Error(`${String(a.type)} isn't a step type you can add.`);
+        if (!o || !offered(piece, op, false)) throw new Error(`${String(a.type)} isn't a step type you can add.`);
         const name = String(a.new_id ?? "") || `new_${++made}`;
         if (!/^new_\d+$/.test(name) || work.some((s) => s.name === name)) throw new Error("new_id must look like new_1 and not be used yet.");
         const s = withConnection(withNotes(withOnlyIf({ name, displayName: o.title, piece, op, input: withSettings(defaultsFor(o), o, a.settings, false) }, a.only_if, false), a), a.connection, connections, false);

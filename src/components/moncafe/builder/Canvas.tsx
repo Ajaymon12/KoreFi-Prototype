@@ -20,7 +20,9 @@ import { CalendarClock, Check, ChevronDown, CircleAlert, Clock, Copy, Globe, Han
 import { accessOf } from "@/lib/moncafe/access";
 import { cn } from "@/lib/utils";
 import { appName } from "@/lib/moncafe/knowledge";
-import { PIECES, checkWords, missing, onlyIf, thresholdText, opOf, pieceOf, standInOf, type Op, type Piece, type Step, type StepRun } from "@/lib/moncafe/pieces";
+import { opFor, pieceFor, piecesFor } from "@/lib/moncafe/customer";
+import { usePlace } from "../place";
+import { checkWords, missing, onlyIf, thresholdText, opOf, standInOf, type Op, type Piece, type Step, type StepRun } from "@/lib/moncafe/pieces";
 import { dependsOn, drawnDeps, levels } from "@/lib/moncafe/graph";
 import { useTimezone } from "@/lib/moncafe/client";
 import { tzName } from "@/lib/moncafe/time";
@@ -113,6 +115,7 @@ export function buildView(all: Step[], open: Set<string>, selected: number | nul
 
 
 export function Canvas({ storageKey, steps: all, selected, onSelect, onOpenSettings, onAddOp, onPickAt, onDuplicate, onDelete, onRun, runningStep, nodes, readOnly, top, after, pending, layout, onLayout }: Props) {
+  const { customer } = usePlace();
   const [openStages, setOpenStages] = useState<Set<string>>(() => new Set());
   const view = useMemo(() => buildView(all, openStages, selected), [all, openStages, selected]);
   const steps = useMemo(() => view.items.map((v) => v.step), [view]);
@@ -422,7 +425,7 @@ export function Canvas({ storageKey, steps: all, selected, onSelect, onOpenSetti
         </div>
         {!readOnly && (
           <div className="flex items-center gap-0.5 rounded-large border border-(--color-border-default) bg-(--color-background-secondary) p-1 shadow-[0_4px_16px_rgb(0_0_0/0.08)]">
-            {PIECES.filter((p) => p.actions.length).map((p) => {
+            {piecesFor(customer).filter((p) => p.actions.length).map((p) => {
               const Icon = KIND_ICON[p.name] ?? Sparkles;
               return (
                 <Tool key={p.name} label={`Add ${p.title}: ${p.actions[0].title}`} onClick={() => onAddOp(addAfter, p, p.actions[0])}>
@@ -471,8 +474,9 @@ function Port({ piece, side }: { piece: string; side: "in" | "out" }) {
 
 function Node({ step, index, last, compact, selected, state, running, readOnly, needsApproval, onRun, onSettings, onDuplicate, onDelete }: { step: Step; index: number; last: boolean; compact: boolean; selected: boolean; state?: NodeState; running: boolean; readOnly?: boolean; needsApproval?: boolean; onRun: () => void; onSettings: () => void; onDuplicate: () => void; onDelete: () => void }) {
   const isTrigger = index === 0;
-  const op = opOf(step.piece, step.op, isTrigger);
-  const piece = pieceOf(step.piece);
+  const { customer } = usePlace();
+  const op = opFor(customer, step.piece, step.op, isTrigger);
+  const piece = pieceFor(customer, step.piece);
   const gaps = missing(step, isTrigger).length > 0;
   const hue = HUE[step.piece];
   const toManagers = invites(step);
@@ -594,7 +598,7 @@ function oneLine(step: Step, state?: NodeState): string {
   if (isObj(o.fmt) && typeof o.fmt.charged === "string" && typeof o.fmt.wonBack === "string") return `${o.fmt.charged} charged · ${o.fmt.wonBack} won back`;
   if (isObj(o.fmt) && typeof o.fmt.sales === "string" && typeof o.fmt.profit === "string") return `${o.fmt.sales} sales · ${o.fmt.profit} profit`;
   if (invites(step)) return "Sent to the managers";
-  if (step.piece === "whatsapp") return "Sent on WhatsApp";
+  if (step.piece === "whatsapp") return "Sent by WhatsApp or text";
   if (step.piece === "phone") return "Called";
   if (step.piece === "telegram-bot" && step.op === "send_text_message") return "Sent to Telegram";
   if (step.op === "update_dashboard") return "Dashboard updated";

@@ -12,7 +12,10 @@ import { Check, ChevronLeft, ChevronRight, CircleAlert, Database, LayoutDashboar
 import { AGENT_GROUPS, accessOf, agentGroups } from "@/lib/moncafe/access";
 import { cn } from "@/lib/utils";
 import { fieldClass } from "@/components/ui/TextField";
-import { APPROVER_KEY, APPROVER_MINUTES, ONLY_IF, PIECES, checkNeedsCompare, defaultsFor, missing, onlyIf, opOf, standInOf, withoutOnlyIf, type ConnectionView, type Prop, type Step, type StepRun } from "@/lib/moncafe/pieces";
+import { APPROVER_KEY, APPROVER_MINUTES, ONLY_IF, checkNeedsCompare, defaultsFor, missing, onlyIf, standInOf, withoutOnlyIf, type ConnectionView, type Prop, type Step, type StepRun } from "@/lib/moncafe/pieces";
+import { Button } from "@/components/shadcn/button";
+import { opFor, piecesFor } from "@/lib/moncafe/customer";
+import { usePlace } from "../place";
 import { ago } from "../parts";
 import { mc, sampleFileUrl, useMc, useTimezone, type AgentFileKind } from "@/lib/moncafe/client";
 import { tzName } from "@/lib/moncafe/time";
@@ -37,15 +40,18 @@ type Props = {
   /** Viewing a run: every step's entry in it, to trace this step's figures to the steps they came from. */
   runSteps?: StepRun[];
   /** For a step that sends to someone: approved as it is, or needs approval on Publish. */
+  /** A sheet was connected here (customers only): read the connections again. */
+  onConnected?: () => void;
   approval?: "approved" | "pending";
   /** Viewers: the settings show, but can't be changed or tried. */
   locked?: boolean;
 };
 
-export function StepPanel({ flowId, steps, index, conns, samples, onChange, onNav, onClose, onTest, testing, tested, result, runSteps, approval, locked }: Props) {
+export function StepPanel({ flowId, steps, index, conns, onConnected, samples, onChange, onNav, onClose, onTest, testing, tested, result, runSteps, approval, locked }: Props) {
   const step = steps[index];
   const isTrigger = index === 0;
-  const op = opOf(step.piece, step.op, isTrigger);
+  const place = usePlace();
+  const op = opFor(place.customer, step.piece, step.op, isTrigger);
   const [renaming, setRenaming] = useState(false);
   const [active, setActive] = useState<string | null>(null);
   const fields = useRef<Record<string, HTMLTextAreaElement | HTMLInputElement | null>>({});
@@ -55,7 +61,7 @@ export function StepPanel({ flowId, steps, index, conns, samples, onChange, onNa
   const tz = useTimezone();
   const knowledge = useMc(() => mc.knowledge(), "step-panel");
   const managers = (knowledge.data?.managers ?? []).map((m) => m.name).filter(Boolean);
-  const choices = useMemo(() => PIECES.flatMap((p) => (isTrigger ? p.triggers : p.actions).map((o) => ({ value: `${p.name}/${o.name}`, label: `${p.title} · ${o.title}`, piece: p.name, op: o }))), [isTrigger]);
+  const choices = useMemo(() => piecesFor(place.customer).flatMap((p) => (isTrigger ? p.triggers : p.actions).map((o) => ({ value: `${p.name}/${o.name}`, label: `${p.title} · ${o.title}`, piece: p.name, op: o }))), [isTrigger, place.customer]);
   const gaps = missing(step, isTrigger);
   const set = (key: string, v: unknown) => onChange({ ...step, input: { ...step.input, [key]: v } });
 
@@ -165,7 +171,7 @@ export function StepPanel({ flowId, steps, index, conns, samples, onChange, onNa
             {isTrigger && step.piece === "schedule" && step.op !== "every_x_minutes" && (
               <p className="text-body-sm text-(--color-text-secondary)">
                 Times are {tzName(tz)}.{" "}
-                <Link href="/settings?section=general" className="text-(--color-text-clickable) underline-offset-2 hover:underline">
+                <Link href={place.timezone} className="text-(--color-text-clickable) underline-offset-2 hover:underline">
                   Change the time zone
                 </Link>
               </p>
@@ -174,7 +180,7 @@ export function StepPanel({ flowId, steps, index, conns, samples, onChange, onNa
               step.piece === "ai" && step.op === "agent" && p.key === "tools" ? (
                 <AgentData key={p.key} value={step.input.tools} onChange={(v) => set("tools", v)} />
               ) : (
-              <Field key={p.key} prop={p} piece={step.piece} value={step.input[p.key]} conns={conns} invalid={gaps.includes(p.label)} onChange={(v) => set(p.key, v)} onFocus={() => ((replacing.current = null), setActive(p.key))} onPick={() => ((replacing.current = p.key), setActive(p.key))} plain={!advanced} bind={(el) => (fields.current[p.key] = el)} replyRef={steps[0].piece === "telegram-bot" && !isTrigger ? "{{trigger['message']['chat']['id']}}" : null} steps={steps} />
+              <Field key={p.key} prop={p} piece={step.piece} value={step.input[p.key]} conns={conns} onConnected={onConnected} invalid={gaps.includes(p.label)} onChange={(v) => set(p.key, v)} onFocus={() => ((replacing.current = null), setActive(p.key))} onPick={() => ((replacing.current = p.key), setActive(p.key))} plain={!advanced} bind={(el) => (fields.current[p.key] = el)} replyRef={steps[0].piece === "telegram-bot" && !isTrigger ? "{{trigger['message']['chat']['id']}}" : null} steps={steps} />
               ),
             )}
 
@@ -195,7 +201,7 @@ export function StepPanel({ flowId, steps, index, conns, samples, onChange, onNa
                 />
                 {onlyIf(step.input) &&
                   ONLY_IF.filter((p) => p.key !== "_if_compare" || checkNeedsCompare(String(step.input._if_check))).map((p) => (
-                    <Field key={p.key} prop={p} piece={step.piece} value={step.input[p.key]} conns={conns} invalid={p.key === "_if_value" && !String(step.input._if_value ?? "").trim()} onChange={(v) => set(p.key, v)} onFocus={() => ((replacing.current = null), setActive(p.key))} onPick={() => ((replacing.current = p.key), setActive(p.key))} plain={!advanced} bind={(el) => (fields.current[p.key] = el)} replyRef={null} steps={steps} />
+                    <Field key={p.key} prop={p} piece={step.piece} value={step.input[p.key]} conns={conns} onConnected={onConnected} invalid={p.key === "_if_value" && !String(step.input._if_value ?? "").trim()} onChange={(v) => set(p.key, v)} onFocus={() => ((replacing.current = null), setActive(p.key))} onPick={() => ((replacing.current = p.key), setActive(p.key))} plain={!advanced} bind={(el) => (fields.current[p.key] = el)} replyRef={null} steps={steps} />
                   ))}
               </section>
             )}
@@ -315,6 +321,65 @@ function AccessBox({ step, approval, managers, onApprover }: { step: Step; appro
   );
 }
 
+/** A customer picks a sheet here, or connects one: they have no Integrations page. */
+function SheetPick({ prop, sheets, value, invalid, onChange, onConnected }: { prop: Prop; sheets: ConnectionView[]; value: string; invalid: boolean; onChange: (v: unknown) => void; onConnected?: () => void }) {
+  const [adding, setAdding] = useState(false);
+  const [link, setLink] = useState("");
+  const [name, setName] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  const open = adding || !sheets.length;
+  const connect = async () => {
+    setBusy(true);
+    setError("");
+    try {
+      const c = await mc.connectGoogleSheet(link, name);
+      onConnected?.();
+      onChange(c.id);
+      setAdding(false);
+      setLink("");
+      setName("");
+    } catch (e) {
+      setError(e instanceof Error ? e.message : String(e));
+    }
+    setBusy(false);
+  };
+  return (
+    <div className="space-y-3">
+      {sheets.length > 0 && (
+        <Labelled label={prop.label} required={prop.required} invalid={invalid}>
+          <select className={cn(fieldClass, invalid && "border-(--color-danger-default)")} value={value} onChange={(e) => onChange(e.target.value)}>
+            <option value="">Choose a sheet…</option>
+            {sheets.map((b) => (
+              <option key={b.id} value={b.id}>
+                {b.name}
+              </option>
+            ))}
+          </select>
+        </Labelled>
+      )}
+      {open ? (
+        <div className="space-y-3 rounded-large border border-(--color-border-default) p-3">
+          <p className="text-body-sm text-(--color-text-secondary)">In Google Sheets, press Share and choose “Anyone with the link” as Viewer. Anyone who has that link can then read the sheet, so leave private details out of it.</p>
+          <Labelled label="Sheet link">
+            <input className={fieldClass} value={link} onChange={(e) => setLink(e.target.value)} placeholder="https://docs.google.com/spreadsheets/d/…" autoComplete="off" spellCheck={false} />
+          </Labelled>
+          <Labelled label="Name">
+            <input className={fieldClass} value={name} onChange={(e) => setName(e.target.value)} placeholder="e.g. Supplier prices" autoComplete="off" />
+          </Labelled>
+          {error && <p role="alert" className="text-body-sm text-(--color-text-danger)">{error}</p>}
+          <div className="flex gap-2">
+            <Button size="sm" disabled={busy || !link.trim()} onClick={() => void connect()}>{busy ? "Connecting…" : "Connect sheet"}</Button>
+            {sheets.length > 0 && <Button size="sm" variant="ghost" onClick={() => setAdding(false)}>Cancel</Button>}
+          </div>
+        </div>
+      ) : (
+        <button type="button" onClick={() => setAdding(true)} className="text-body-sm text-(--color-text-clickable) hover:underline">Connect another sheet</button>
+      )}
+    </div>
+  );
+}
+
 function Labelled({ label, required, invalid, hint, children }: { label: string; required?: boolean; invalid?: boolean; hint?: React.ReactNode; children: React.ReactNode }) {
   return (
     <label className="flex flex-col gap-1.5">
@@ -340,12 +405,17 @@ function Switchy({ label, note, on, onChange }: { label: string; note: string; o
   );
 }
 
-function Field({ prop, piece, value, conns, invalid, onChange, onFocus, onPick, plain, bind, replyRef, steps }: { prop: Prop; piece: string; value: unknown; conns: ConnectionView[]; invalid: boolean; onChange: (v: unknown) => void; onFocus: () => void; onPick: () => void; plain: boolean; bind: (el: HTMLTextAreaElement | HTMLInputElement | null) => void; replyRef: string | null; steps: Step[] }) {
+function Field({ prop, piece, value, conns, onConnected, invalid, onChange, onFocus, onPick, plain, bind, replyRef, steps }: { prop: Prop; piece: string; value: unknown; conns: ConnectionView[]; onConnected?: () => void; invalid: boolean; onChange: (v: unknown) => void; onFocus: () => void; onPick: () => void; plain: boolean; bind: (el: HTMLTextAreaElement | HTMLInputElement | null) => void; replyRef: string | null; steps: Step[] }) {
+  const place = usePlace();
   const v = value == null ? "" : String(value);
   const cls = cn(fieldClass, invalid && "border-(--color-danger-default)");
   if (prop.type === "connection") {
     const bots = conns.filter((c) => c.piece === piece);
     const sheets = piece === "google-sheets";
+    if (sheets && place.customer)
+      return (
+        <SheetPick prop={prop} sheets={bots} value={v} invalid={invalid} onChange={onChange} onConnected={onConnected} />
+      );
     return (
       <Labelled
         label={prop.label}
@@ -353,7 +423,7 @@ function Field({ prop, piece, value, conns, invalid, onChange, onFocus, onPick, 
         invalid={invalid}
         hint={
           !bots.length ? (
-            <Link href={sheets ? "/integrations?app=google-sheets" : "/integrations?app=telegram"} className="text-(--color-text-danger) underline">
+            <Link href={sheets ? "/integrations?app=google-sheets" : place.telegram} className="text-(--color-text-danger) underline">
               {sheets ? "No sheet connected. Connect Google Sheets" : "No bot connected. Connect Telegram"}
             </Link>
           ) : sheets && v && !bots.some((b) => b.id === v) ? (

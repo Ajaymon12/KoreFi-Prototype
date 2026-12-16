@@ -2,6 +2,7 @@
 // Shared bits for the Mon' Cafe automation screens.
 import { CircleAlert, Terminal, MessageCircle } from "lucide-react";
 import { cn } from "@/lib/utils";
+import { usePlace } from "./place";
 import type { StatusView } from "@/lib/moncafe/pieces";
 
 /** Telegram's paper plane on its blue circle (Simple Icons path, CC0), on the directory's white tile. */
@@ -52,11 +53,20 @@ export function GoogleSheetsMark({ size = 40 }: { size?: number }) {
 
 /** Shown when the engine can't run yet: what's missing and the one-time steps to fix it. */
 export function SetupNotice({ status, error, className }: { status?: StatusView | null; error?: string | null; className?: string }) {
+  const { customer } = usePlace();
   const missing = [
     ...(!status?.db && !error ? [status?.dbError ?? "Supabase isn't connected."] : []),
     ...(status && !status.ai ? ["AI_API_KEY isn't set (Gemini or OpenCode), so AI steps will fail."] : []),
   ];
   if (!error && !missing.length) return null;
+  // A customer can't set up the server: they only need to know what went wrong.
+  if (customer)
+    return (
+      <p role="alert" className={cn("flex items-start gap-2 rounded-large border border-(--color-border-default) bg-(--color-neutral-lightest) p-4 text-body-md", className)}>
+        <CircleAlert className="mt-0.5 size-4 shrink-0 text-(--color-text-warning)" aria-hidden />
+        {error ?? "KoreFi can't run workflows right now. Try again in a few minutes."}
+      </p>
+    );
   return (
     <div className={cn("rounded-large border border-(--color-border-default) bg-(--color-neutral-lightest) p-4 text-body-md", className)}>
       <p className="flex items-center gap-2 font-medium text-(--color-text-primary)">

@@ -1,4 +1,5 @@
-import { templateSteps } from "@/lib/moncafe/server/agents";
+import { startingSteps, templatesHere } from "@/lib/moncafe/server/agents";
+import { isDemoOrg } from "@/lib/moncafe/server/org";
 import { db } from "@/lib/moncafe/server/db";
 import { handler } from "@/lib/moncafe/server/http";
 import { record } from "@/lib/moncafe/server/people";
@@ -23,8 +24,8 @@ export const POST = handler(async (req: Request) => {
     await record(req, { action: "duplicate", text: `Duplicated ${from.name}`, detail: `New agent: ${copy.name}`, flowId: copy.id });
     return Response.json(copy);
   }
-  const t = TEMPLATES.find((x) => x.id === templateId) ?? TEMPLATES[TEMPLATES.length - 1];
-  const row = await db.insert<FlowRow>("mc_flows", { name: t.id === "blank" ? "Untitled flow" : t.name, enabled: false, definition: fromSteps(templateSteps(t.steps)), state: t.skillId ? { skillId: t.skillId } : {} });
+  const t = templatesHere().find((x) => x.id === templateId) ?? TEMPLATES[TEMPLATES.length - 1];
+  const row = await db.insert<FlowRow>("mc_flows", { name: t.id === "blank" ? (isDemoOrg() ? "Untitled flow" : "Untitled workflow") : t.name, enabled: false, definition: fromSteps(await startingSteps(t)), state: t.skillId ? { skillId: t.skillId } : {} });
   await record(req, { action: "create", text: `Created ${row.name}`, flowId: row.id });
   return Response.json(row);
 });

@@ -153,3 +153,31 @@ export async function readWebsite(address: string): Promise<{ host: string; text
   const each = Math.floor(TEXT_MAX / pages.length);
   return { host, text: pages.map((p) => `=== ${p.url.pathname}\n${pageText(p.body.toString("utf8")).slice(0, each)}`).join("\n\n"), pdf: more.find((p) => p.type.includes("pdf"))?.body ?? null };
 }
+
+const ANSWER_MAX = 1_000_000;
+/** A workflow's "Send HTTP Request" for a customer. Redirects aren't followed, and only public addresses connect. */
+export async function publicRequest(address: string, method: string, body?: string): Promise<{ status: number; text: string }> {
+  const url = siteAddress(address);
+  if (!url) throw new WebsiteError("That isn't a web address this step can call. Write it like https://example.com/orders.");
+  const host = url.hostname.replace(/^\[|\]$/g, "");
+  if (isIP(host) && !isPublicIp(host)) throw new WebsiteError("That address isn't on the public internet.");
+  return new Promise((resolve, reject) => {
+    const req = (url.protocol === "https:" ? httpsRequest : httpRequest)(
+      url,
+      { method, lookup: publicOnly, signal: AbortSignal.timeout(15_000), agent: false, headers: { "User-Agent": "KoreFi", Accept: "application/json, text/plain, */*;q=0.5", "Accept-Encoding": "identity", ...(body !== undefined && { "Content-Type": "application/json", "Content-Length": Buffer.byteLength(body) }) } },
+      (res) => {
+        const parts: Buffer[] = [];
+        let size = 0;
+        res.on("data", (c: Buffer) => {
+          size += c.length;
+          if (size > ANSWER_MAX) req.destroy(new WebsiteError("That address sent back too much to use."));
+          else parts.push(c);
+        });
+        res.on("end", () => resolve({ status: res.statusCode ?? 0, text: Buffer.concat(parts).toString("utf8") }));
+        res.on("error", reject);
+      },
+    );
+    req.on("error", reject);
+    req.end(body);
+  });
+}

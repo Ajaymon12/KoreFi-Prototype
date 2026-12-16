@@ -27,6 +27,9 @@ async function config(): Promise<Config | null> {
 /** The number messages go out from, or null when Sendblue isn't connected. */
 export const sendblueNumber = async () => (await config())?.from ?? null;
 
+/** The phone of whoever connected their own Sendblue. The demo's manager writes in to be known instead. */
+export const sendbluePhone = async () => (isDemoOrg() ? undefined : Number(((await row())?.meta as { phone?: string } | undefined)?.phone?.replace(/\D/g, "")) || undefined);
+
 async function call<T>(c: Config, path: string, body?: Record<string, string>): Promise<T> {
   const res = await fetch(`https://api.sendblue.com/api/${path}`, {
     method: body ? "POST" : "GET",

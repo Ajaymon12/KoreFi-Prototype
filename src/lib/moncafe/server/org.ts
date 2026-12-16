@@ -29,6 +29,9 @@ export const isDemoOrg = () => store.getStore()?.id === DEMO_ORG.id;
 /** For messages and reports. (Scripts have no org set: they're the demo's.) */
 export const restaurantName = () => (store.getStore() ?? DEMO_ORG).name;
 
+/** Where messages are connected: the demo's workspace has Integrations, everyone else has setup. (Scripts are the demo's.) */
+export const messagesPlace = () => (hasDemoData() ? "Integrations → Telegram" : "Setup, under Messages");
+
 /** Something KoreFi can't work out because the restaurant hasn't given it the data. Shown as it is. */
 export class NoDataError extends Error {}
 

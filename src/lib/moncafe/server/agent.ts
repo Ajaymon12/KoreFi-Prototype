@@ -6,7 +6,8 @@
 
 import { PREFERENCE_MAX, type Preference } from "../knowledge";
 import { chatWithTools, type ChatMessage, type ToolSpec } from "./ai";
-import { chargebackReport, PERIOD_LABEL, salesReport, type Period } from "./data";
+import { chargebackReport, PERIOD_LABEL, type Period } from "./data";
+import { salesFor } from "./uploadedSales";
 import { getCosts } from "./costs";
 import { changePreference, getKnowledge, withKnowledge } from "./knowledge";
 import { forecastFrom, getTimesheets, leakageFrom, watchOvertime } from "./labor";
@@ -27,7 +28,7 @@ const TOOLS: Tool[] = [
     name: "get_sales",
     description: "The restaurant's sales for a period: totals (gross, net, fees, error charges, orders), each outlet split by channel (in-store and each delivery app), and day by day for periods longer than a day.",
     parameters: { type: "object", properties: { period: { type: "string", enum: PERIODS, description: "Which period. Default yesterday." } } },
-    run: async (a) => salesReport(periodArg(a, "yesterday")),
+    run: async (a) => salesFor(periodArg(a, "yesterday")),
   },
   {
     group: "sales",

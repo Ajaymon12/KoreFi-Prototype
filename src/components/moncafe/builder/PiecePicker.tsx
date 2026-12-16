@@ -4,7 +4,9 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { LayoutGrid, Puzzle, Search, Sparkles, Wrench } from "lucide-react";
 import { cn } from "@/lib/utils";
-import { PIECES, type Category, type Op, type Piece } from "@/lib/moncafe/pieces";
+import { piecesFor } from "@/lib/moncafe/customer";
+import { usePlace } from "../place";
+import { type Category, type Op, type Piece } from "@/lib/moncafe/pieces";
 import { AP, PieceLogo } from "./ui";
 
 type Tab = "explore" | Category;
@@ -16,14 +18,15 @@ const TABS: { id: Tab; label: string; Icon: typeof LayoutGrid }[] = [
 ];
 
 export function PiecePicker({ anchor, trigger, onPick, onClose }: { anchor: DOMRect; trigger: boolean; onPick: (piece: Piece, op: Op) => void; onClose: () => void }) {
+  const { customer } = usePlace();
   const [q, setQ] = useState("");
   const [tab, setTab] = useState<Tab>("explore");
   const list = useMemo(() => {
     const needle = q.trim().toLowerCase();
-    return PIECES.filter((p) => (trigger ? p.triggers : p.actions).length)
+    return piecesFor(customer).filter((p) => (trigger ? p.triggers : p.actions).length)
       .filter((p) => tab === "explore" || p.category === tab)
       .filter((p) => !needle || `${p.title} ${p.blurb} ${(trigger ? p.triggers : p.actions).map((o) => o.title).join(" ")}`.toLowerCase().includes(needle));
-  }, [q, tab, trigger]);
+  }, [q, tab, trigger, customer]);
   const [hover, setHover] = useState<string | null>(null);
   const current = list.find((p) => p.name === hover) ?? list[0];
   const ref = useRef<HTMLDivElement>(null);
