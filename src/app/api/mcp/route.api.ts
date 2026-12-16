@@ -40,7 +40,7 @@ export async function POST(req: Request) {
   switch (m.method) {
     case "initialize": {
       const asked = String(m.params?.protocolVersion ?? "");
-      return ok({ protocolVersion: VERSIONS.includes(asked) ? asked : VERSIONS[0], capabilities: { tools: {} }, serverInfo: { name: "korefi", title: "KoreFi", version: "1.0.0" }, instructions: instructionsFor(me.org.name) });
+      return ok({ protocolVersion: VERSIONS.includes(asked) ? asked : VERSIONS[0], capabilities: { tools: {} }, serverInfo: { name: "korefi", title: "KoreFi", version: "1.0.0" }, instructions: instructionsFor(me.org) });
     }
     case "ping":
       return ok({});

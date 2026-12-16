@@ -55,7 +55,10 @@ export type SetupAnswer =
   | { step: "skip"; timezone: string }
   | { step: "messages"; /** Nothing connected, and that's fine for now. */ skip?: boolean }
   | { step: "sales" }
-  | { step: "review"; name: string; timezone: string; outlets: (SetupOutlet & { was?: string })[]; notes: Partial<Record<SetupNote, string>> }
+  | { step: "review"; name: string; timezone: string; outlets: (SetupOutlet & { was?: string })[]; /** The outlets they were shown: one that isn't in here was added meanwhile, so it stays. */ shown: string[]; notes: Partial<Record<SetupNote, string>> }
   | { step: "knowledge"; notes: Partial<Record<SetupNote, string>>; outlets?: SetupOutlet[]; timezone?: string; from?: string };
+/** What the agents still need to know before they can help. */
+export const missingInfo = (notes: Record<"menu" | "recipes" | "suppliers", string>, outlets: SetupOutlet[]) =>
+  [!notes.menu && "menu", !outlets.some((o) => o.weekdays || o.weekends) && "hours", !notes.recipes && "recipes", !notes.suppliers && "suppliers"].filter((x) => !!x) as string[];
 /** The first step still to do, or null once setup is finished. */
 export const nextStep = (v: SetupView): SetupStep | null => SETUP_STEPS.find((s) => !v.done.includes(s)) ?? null;

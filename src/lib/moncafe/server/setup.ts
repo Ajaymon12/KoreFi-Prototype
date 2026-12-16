@@ -2,7 +2,7 @@
 // are done is one mc_connections row (piece "workspace-setup"); the answers go where the rest of KoreFi reads them: the
 // org's name, and its outlets, hours, notes and time zone in the knowledge base. Server only.
 import { db, everyOrg, orgTable } from "./db";
-import { getKnowledge, saveKnowledge } from "./knowledge";
+import { editKnowledge, getKnowledge, saveKnowledge } from "./knowledge";
 import { currentOrg, isDemoOrg, NoDataError } from "./org";
 import { forgetOrgs } from "./orgs";
 import { SETUP_PIECE } from "./people";
@@ -10,12 +10,12 @@ import { salesSummary } from "./sales";
 import { SENDBLUE_PIECE } from "./sendblue";
 import { SetupError } from "./setupError";
 import { sharedBotOn } from "./sharedBot";
-import { FIELD_MAX, noteMax, NOTES, parseHours } from "../knowledge";
+import { FIELD_MAX, noteMax, NOTES, parseHours, type OutletInfo } from "../knowledge";
 import { canMessage, DELIVERY_APP_IDS, DELIVERY_APPS, OUTLETS_MAX, SETUP_NOTES, SETUP_STEPS, type DeliveryAppId, type Messaging, type SetupAnswer, type SetupNote, type SetupOutlet, type SetupStep, type SetupView } from "../setup";
 import { validTz } from "../time";
 
 /** `done` may also hold the longer setup's steps: whoever answered those isn't asked to start again. */
-type Meta = { done: string[]; apps?: DeliveryAppId[]; readFrom?: string; skipped?: boolean; checked?: boolean };
+type Meta = { done: string[]; apps?: DeliveryAppId[]; readFrom?: string; skipped?: boolean; checked?: boolean; /** Claude set the time zone, so their computer's isn't used. */ zoned?: boolean };
 const row = async () => (await db.select<{ id: string; meta: Meta }>("mc_connections", { piece: `eq.${SETUP_PIECE}`, order: "created_at.asc", limit: "1" }))[0];
 
 const notDemo = () => {
@@ -65,7 +65,10 @@ const clean = (o: Partial<SetupOutlet> | undefined) => ({ name: field(o?.name).s
 /** Adds outlets that were read, and fills in hours that are missing. What's already there stays. */
 async function addOutlets(given: unknown): Promise<void> {
   const found = (Array.isArray(given) ? given : []).map(clean).filter((o) => o.name);
-  const { outlets: had } = await getKnowledge();
+  await editKnowledge(({ outlets }) => ({ outlets: withOutlets(outlets, found) }));
+}
+/** `had` with the ones in `found` that aren't there yet. */
+export function withOutlets(had: OutletInfo[], found: SetupOutlet[]): OutletInfo[] {
   // The one it starts from, named after the restaurant, makes way for the real ones.
   const started = had.length === 1 && same(had[0].name, currentOrg().name) && !had[0].weekdays && !had[0].weekends && found.length > 0;
   const outlets = (started ? [] : had).map((o) => {
@@ -75,7 +78,7 @@ async function addOutlets(given: unknown): Promise<void> {
   for (const f of found) if (!outlets.some((o) => same(o.name, f.name))) outlets.push({ ...f, managerId: "" });
   // One outlet to start from when none was found. Most have just the one.
   if (!outlets.length) outlets.push({ name: currentOrg().name.slice(0, FIELD_MAX), weekdays: "", weekends: "", managerId: "" });
-  await saveKnowledge({ outlets: outlets.slice(0, OUTLETS_MAX) });
+  return outlets.slice(0, OUTLETS_MAX);
 }
 
 async function saveNotes(given: unknown): Promise<void> {
@@ -104,6 +107,8 @@ async function saveDetails(a: Extract<SetupAnswer, { step: "review" }>, before: 
       if ([o.weekdays, o.weekends].some((v) => v && !parseHours(v))) throw new SetupError(`Write ${o.name}'s hours like “6:30 AM–7 PM”.`);
       return { ...o, managerId: old.find((x) => same(x.name, was || o.name))?.managerId ?? "" };
     });
+  const shown = (Array.isArray(a.shown) ? a.shown : []).map(field);
+  if (Array.isArray(a.shown)) outlets.push(...old.filter((x) => !shown.some((n) => same(n, x.name)) && !outlets.some((o) => same(o.name, x.name))));
   if (!outlets.length) throw new SetupError("Add at least one outlet.");
   if (outlets.length > OUTLETS_MAX) throw new SetupError(`KoreFi takes up to ${OUTLETS_MAX} outlets for now.`);
   const twice = outlets.find((o, i) => outlets.findIndex((x) => same(x.name, o.name)) !== i);
@@ -114,6 +119,13 @@ async function saveDetails(a: Extract<SetupAnswer, { step: "review" }>, before: 
     await orgTable.rename(currentOrg().id, name);
     forgetOrgs();
   }
+}
+
+/** Their Claude added something (server/claude/restaurant). Counts as the first step, once that's been skipped. */
+export async function addedByClaude({ zoned }: { zoned: boolean }): Promise<void> {
+  const r = await row();
+  const first = !!r?.meta.done.includes("read") && !r.meta.readFrom;
+  if ((zoned && !r?.meta.zoned) || first) await note({ ...(zoned && { zoned }), ...(first && { readFrom: "your Claude" }) });
 }
 
 /** Saves one answer and returns where setup is now. */
@@ -133,7 +145,7 @@ export async function answerSetup(a: SetupAnswer): Promise<SetupView> {
     // Pressed twice, or in another tab: what's been checked since isn't put back.
     if (before.done.includes("read")) return before;
     if (a.step === "read") await saveNotes(a.notes);
-    if (validTz(a.timezone)) await saveKnowledge({ timezone: a.timezone });
+    if (validTz(a.timezone) && !(await row())?.meta.zoned) await saveKnowledge({ timezone: a.timezone });
     await addOutlets(a.step === "read" ? a.outlets : []);
     return a.step === "skip" ? note({ skipped: true }, ...SETUP_STEPS) : note({ readFrom: field(a.from).slice(0, 200) }, "read");
   }

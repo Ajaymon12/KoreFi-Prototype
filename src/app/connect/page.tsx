@@ -39,6 +39,8 @@ export default function Connect() {
     setState("bad");
   };
   const viewer = me?.role === "viewer";
+  // A new restaurant has no workflows yet, so its Claude can't do anything with them (server/claude/tools).
+  const workflows = me?.org.id === "moncafe";
 
   return (
     <AuthFrame backdrop={<DotField />} right={<span />}>
@@ -55,23 +57,25 @@ export default function Connect() {
               <section>
                 <h2 className="font-medium">Your Claude will be able to</h2>
                 <ul className="mt-1.5 list-disc space-y-1 pl-5 text-(--color-text-secondary)">
-                  <li>See the workflows and their settings, including the messages they send</li>
-                  {!viewer && <li>Create and duplicate workflows, switched off</li>}
-                  {!viewer && <li>Change workflow drafts, under your name in the activity log</li>}
-                  {!viewer && <li>Connect Google Sheets you give it a link to</li>}
+                  <li>See what KoreFi knows about your restaurant, like its menu, recipes and suppliers</li>
+                  {!viewer && <li>Add to it, under your name in the activity log</li>}
+                  {workflows && <li>See the workflows and their settings, including the messages they send</li>}
+                  {workflows && !viewer && <li>Create and duplicate workflows, switched off</li>}
+                  {workflows && !viewer && <li>Change workflow drafts, under your name in the activity log</li>}
+                  {workflows && !viewer && <li>Connect Google Sheets you give it a link to</li>}
                   {!viewer && <li>Send feature requests to KoreFi&apos;s team</li>}
                 </ul>
               </section>
               <section>
                 <h2 className="font-medium">It can&apos;t</h2>
                 <ul className="mt-1.5 list-disc space-y-1 pl-5 text-(--color-text-secondary)">
-                  <li>Run, publish or delete a workflow</li>
+                  {workflows ? <li>Run, publish or delete a workflow</li> : <li>Remove anything from KoreFi</li>}
                   <li>Message your staff, managers or suppliers</li>
                   <li>See passwords, keys or who has access</li>
                 </ul>
               </section>
             </div>
-            <p className="mt-5 text-body-sm text-(--color-text-secondary)">Only allow this if you just started it in Claude. You can disconnect it in Settings at any time.</p>
+            <p className="mt-5 text-body-sm text-(--color-text-secondary)">Only allow this if you just started it in Claude. You can disconnect it in {workflows ? "Settings" : "KoreFi, under Add with Claude,"} at any time.</p>
             <div className="mt-6 flex flex-col gap-2">
               <Button type="primary" size="medium" block disabled={state !== "ask" || !me} onClick={() => void choose(true)}>
                 {state === "leaving" ? "Going back to Claude…" : "Allow"}

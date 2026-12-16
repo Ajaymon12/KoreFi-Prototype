@@ -287,9 +287,13 @@ const HOURS = [
   { key: "weekends", label: "Weekends", placeholder: "7 AM–7 PM" },
 ] as const;
 
+/** Only what they changed, so something their Claude added while this was open isn't saved over. */
+const changed = (shown: SetupView["notes"], now: SetupView["notes"]) => Object.fromEntries(SETUP_NOTES.filter((n) => now[n] !== shown[n]).map((n) => [n, now[n]]));
+
 export function DetailsCard({ view, busy, answer }: CardProps) {
   const [name, setName] = useState(view.name);
   const [timezone, setTimezone] = useState(view.timezone);
+  const [shown] = useState(view);
   const [notes, setNotes] = useState(view.notes);
   // Recipes and the rest are only here when their files had some.
   const more = MORE_NOTES.filter((n) => view.notes[n]);
@@ -303,7 +307,7 @@ export function DetailsCard({ view, busy, answer }: CardProps) {
       noValidate
       onSubmit={(e) => {
         e.preventDefault();
-        answer({ step: "review", name, timezone, notes: Object.fromEntries((["about", "menu", ...more] as const).map((n) => [n, notes[n]])), outlets: outlets.map(({ was, name, weekdays, weekends }) => ({ was, name, weekdays, weekends })) });
+        answer({ step: "review", name, timezone, shown: shown.outlets.map((o) => o.name), notes: changed(shown.notes, notes), outlets: outlets.map(({ was, name, weekdays, weekends }) => ({ was, name, weekdays, weekends })) });
       }}
       className={cn(card, "flex w-full flex-col gap-5 p-4 sm:p-5")}
     >
@@ -346,13 +350,14 @@ export function DetailsCard({ view, busy, answer }: CardProps) {
 const MORE_NOTES = SETUP_NOTES.filter((n) => n !== "about" && n !== "menu");
 
 export function KnowledgeCard({ view, busy, answer }: CardProps) {
+  const [shown] = useState(view.notes);
   const [notes, setNotes] = useState(view.notes);
   return (
     <form
       noValidate
       onSubmit={(e) => {
         e.preventDefault();
-        answer({ step: "knowledge", notes: Object.fromEntries(MORE_NOTES.map((n) => [n, notes[n]])) });
+        answer({ step: "knowledge", notes: changed(shown, notes) });
       }}
       className={cn(card, "flex w-full flex-col gap-4 p-4 sm:p-5")}
     >
