@@ -11,7 +11,7 @@ import { allows, type AccessRole, type Me } from "../people";
 import { whoIs } from "./people";
 import { LinkError } from "./links";
 import { SendblueError } from "./sendblue";
-import { SetupError } from "./setup";
+import { SetupError } from "./setupError";
 import { NoDataError, withOrg } from "./org";
 
 /** These routes answer only on this machine unless MONCAFE_ALLOW_REMOTE=true (the hosted demo, behind its sign-in). */

@@ -14,6 +14,8 @@ export const PERSON_PIECE = "workspace-person";
 export const INVITE_PIECE = "workspace-invite";
 /** How far a new restaurant's setup is (setup). */
 export const SETUP_PIECE = "workspace-setup";
+/** A one-time link to connect KoreFi's own Telegram bot (sharedBot). */
+export const LINK_PIECE = "telegram-link";
 /** A month of uploaded sales (sales). */
 export const SALES_PIECE = "sales-month";
 export const LOG_PIECE = "change-log";
@@ -21,7 +23,7 @@ export const LOG_PIECE = "change-log";
 export const CLAUDE_PIECE = "claude-link";
 /** Rows that aren't connections, so the connections routes can't touch them: these, and what KoreFi keeps
  *  (the names in server/knowledge, server/invites and server/files). */
-const PRIVATE = new Set([PERSON_PIECE, INVITE_PIECE, SALES_PIECE, SETUP_PIECE, LOG_PIECE, CLAUDE_PIECE, "knowledge-base", "schedule-invites", "file-upload"]);
+const PRIVATE = new Set([PERSON_PIECE, INVITE_PIECE, SALES_PIECE, SETUP_PIECE, LINK_PIECE, LOG_PIECE, CLAUDE_PIECE, "knowledge-base", "schedule-invites", "file-upload"]);
 /** For a query: everything but those. */
 export const NOT_PRIVATE = `not.in.(${[...PRIVATE].join(",")})`;
 export const isPrivatePiece = (piece: string) => PRIVATE.has(piece);

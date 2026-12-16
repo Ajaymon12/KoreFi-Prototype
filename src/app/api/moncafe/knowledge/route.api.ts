@@ -1,7 +1,7 @@
 import { handler } from "@/lib/moncafe/server/http";
 import { record } from "@/lib/moncafe/server/people";
 import { changePreference, getKnowledge, saveKnowledge } from "@/lib/moncafe/server/knowledge";
-import { appOf, FIELD_MAX, FOLLOW_UPS, LIMIT_KEYS, LIMITS, NOTE_MAX, NOTES, parseHours, parseTime, PREFERENCE_MAX, ROLE_IDS, SHIFT_KEYS, type Knowledge, type NoteKey, type Preference } from "@/lib/moncafe/knowledge";
+import { appOf, FIELD_MAX, FOLLOW_UPS, LIMIT_KEYS, LIMITS, noteMax, NOTES, parseHours, parseTime, PREFERENCE_MAX, ROLE_IDS, SHIFT_KEYS, type Knowledge, type NoteKey, type Preference } from "@/lib/moncafe/knowledge";
 import { validTz } from "@/lib/moncafe/time";
 
 export const dynamic = "force-dynamic";
@@ -37,7 +37,7 @@ export const PUT = handler(async (req: Request) => {
   for (const key of Object.keys(NOTES) as NoteKey[]) {
     const v: unknown = body[key];
     if (v === undefined) continue;
-    if (typeof v !== "string" || v.length > NOTE_MAX) return bad(`Keep “${NOTES[key]}” under ${NOTE_MAX.toLocaleString("en-US")} characters.`);
+    if (typeof v !== "string" || v.length > noteMax(key)) return bad(`Keep “${NOTES[key]}” under ${noteMax(key).toLocaleString("en-US")} characters.`);
     patch[key] = v.trim();
   }
   // The same managers and outlets as before: only their details change here.

@@ -105,6 +105,8 @@ export const followUpOn = (k: Pick<Knowledge, "followUps"> | undefined, key: Fol
 
 /** Per note. Every AI step carries the whole text, so it stays short. */
 export const NOTE_MAX = 3000;
+/** These hold a whole recipe book or staff handbook. */
+export const noteMax = (n: NoteKey) => (n === "recipes" || n === "howTo" ? 20_000 : n === "menu" ? 6000 : NOTE_MAX);
 export const FIELD_MAX = 80;
 
 // ───────── Times ─────────
