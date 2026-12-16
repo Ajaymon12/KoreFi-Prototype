@@ -21,7 +21,9 @@ const start = async (f: FlowRow, kind: TriggerKind, payload: unknown) => (await 
 const published = (f: FlowRow): FlowDefinition | undefined => f.state?.published ?? undefined;
 
 async function liveWith(piece: string, op: string): Promise<FlowRow[]> {
-  const rows = await db.select<FlowRow>("mc_flows", { org: "eq.moncafe", enabled: "eq.true" });
+  // Picked by the database: a flow's row holds its test data (up to 1 MB), and this is asked on every tick.
+  const t = "state->published->trigger->settings->>";
+  const rows = await db.select<FlowRow>("mc_flows", { org: "eq.moncafe", enabled: "eq.true", [`${t}pieceName`]: `eq.${piece}`, [`${t}triggerName`]: `eq.${op}` });
   return rows.filter((f) => {
     const t = published(f)?.trigger.settings;
     return t?.pieceName === piece && t.triggerName === op;

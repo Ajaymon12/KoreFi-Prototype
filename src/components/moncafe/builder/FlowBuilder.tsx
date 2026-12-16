@@ -11,7 +11,7 @@ import { useRouter } from "next/navigation";
 import { ChevronDown, Info, Loader, MessageSquare, Pencil, Trash2, X } from "lucide-react";
 import { Button } from "@/components/shadcn/button";
 import { Toast } from "@/components/ui/Toast";
-import { mc, useMc, useMe } from "@/lib/moncafe/client";
+import { mc, stillGoing, useMc, useMe } from "@/lib/moncafe/client";
 import { allows } from "@/lib/moncafe/people";
 import { defaultsFor, fromSteps, sameFlow, withTemplateNotes, toSteps, type FlowDefinition, type FlowView, type Op, type Piece, type RunView, type Step } from "@/lib/moncafe/pieces";
 import { SetupNotice, ago } from "../parts";
@@ -91,18 +91,20 @@ function Builder({ initial, canEdit, agentId, title, runId }: { initial: FlowVie
 
   // A run waiting on people (a paused Auto ordering run): fetch the runs every few seconds so the nodes move on as
   // staff reply and managers approve.
-  const watching = runs.data?.some((r) => r.status === "paused" || r.status === "running");
+  const list = runs.data;
+  const watching = !!list?.some(stillGoing);
   const setRuns = runs.setData;
   useEffect(() => {
-    if (!watching) return;
+    if (!watching || !list) return;
     const t = setInterval(async () => {
-      const fresh = await mc.runs(id).catch(() => null);
-      if (!fresh) return;
-      setRuns(fresh);
-      setViewing((v) => (v ? (fresh.find((r) => r.id === v.id) ?? v) : v));
+      if (document.visibilityState !== "visible") return;
+      const update = await mc.refreshRuns(list).catch(() => null);
+      if (!update) return;
+      setRuns(update);
+      setViewing((v) => (v ? (update([v])?.[0] ?? v) : v));
     }, 3000);
     return () => clearInterval(t);
-  }, [watching, id, setRuns]);
+  }, [watching, list, setRuns]);
 
   // Autosave the draft (debounced).
   // Only when something changed: compared with what was last saved, so opening the tab doesn't save.
