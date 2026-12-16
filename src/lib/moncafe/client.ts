@@ -13,6 +13,7 @@ import type { ScheduleView } from "./server/weeks";
 import { runTimeLabel, SCHEDULE_DASH, type RunTime } from "./scheduleAsk";
 import type { AccessRole, InviteView, LinkSent, LogEntry, Me, PersonView } from "./people";
 import type { SalesPreview, SalesSummary } from "./sales";
+import type { SetupAnswer, SetupView } from "./setup";
 import { DEFAULT_TZ, tzOr } from "./time";
 import type { FlowEditReply } from "./flowEdit";
 import type { ConnectionView, FlowDefinition, FlowView, RunView, StatusView, Step, StepRun } from "./pieces";
@@ -70,6 +71,9 @@ export const mc = {
     if (save) body.set("save", "yes");
     return api<SalesPreview>("/sales", { method: "POST", body });
   },
+  /** A new restaurant's setup (/welcome). */
+  setup: () => api<SetupView>("/setup"),
+  answerSetup: (a: SetupAnswer) => api<SetupView>("/setup", { method: "POST", json: a }),
   clearSales: () => api<void>("/sales", { method: "DELETE" }),
   /** Your own Claude connections. */
   claudeLinks: () => api<{ id: string; connectedAt: string }[]>("/claude"),

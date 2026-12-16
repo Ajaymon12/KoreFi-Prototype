@@ -5,7 +5,7 @@
 import { db, dbConfigured } from "./db";
 import { DEFAULT_TZ, tzName, tzOr } from "../time";
 import { MONCAFE_OUTLETS } from "./data";
-import { hasDemoData } from "./org";
+import { hasDemoData, isDemoOrg } from "./org";
 import type { ConnectionRow } from "./engine";
 import { NOTES, PRIVATE_NOTES, ROLE_IDS, ROLES, SHIFT_KEYS, SHIFTS, PREFERENCES_MAX, type Knowledge, type NoteKey, type Preference, type PreferenceChange } from "../knowledge";
 
@@ -75,8 +75,11 @@ const withStarter = (saved?: Record<string, unknown>) => {
  * The engine's "local time" is the restaurant's: shift timing in cover, ordering and labor reads the clock with
  * getHours() / getDay(), so the server process keeps its time zone set to Settings → General. Set whenever the
  * knowledge is read or saved (every tick reads it), so a hosted server in UTC still says 8 AM in Chicago.
+ * One clock for the whole server, so only the demo sets it: those agents run on the demo's data alone, and another
+ * restaurant's time zone must not move them. Anything new should use lib/moncafe/time (zoned) instead.
  */
 export function setRestaurantClock(tz: unknown) {
+  if (!isDemoOrg()) return;
   const want = tzOr(tz);
   if (process.env.TZ !== want) process.env.TZ = want;
 }

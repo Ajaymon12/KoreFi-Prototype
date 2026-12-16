@@ -60,8 +60,9 @@ export const db = {
   remove: async (table: OrgTable, id: string) => rest<void>(`${table}?${mine({ id: `eq.${id}` })}`, { method: "DELETE" }),
 };
 
-/** Adding a restaurant, or switching one off and on (server/orgs). */
+/** Adding a restaurant, renaming it, or switching it off and on (server/orgs, server/setup). */
 export const orgTable = {
+  rename: async (id: string, name: string) => void (await rest(`mc_orgs?${q({ id: `eq.${id}` })}`, { method: "PATCH", body: JSON.stringify({ name }), ...returning })),
   insert: async <T>(row: { id: string; name: string }) => (await rest<T[]>("mc_orgs", { method: "POST", body: JSON.stringify(row), ...returning }))[0],
   setActive: async <T>(id: string, active: boolean) => (await rest<T[]>(`mc_orgs?${q({ id: `eq.${id}` })}`, { method: "PATCH", body: JSON.stringify({ active }), ...returning }))[0],
 };

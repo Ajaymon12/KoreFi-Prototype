@@ -87,6 +87,16 @@
   .kf-float { animation: none; }
 }
 
+/* The glass pieces behind the sign-in pages (components/onboarding/GlassPage). */
+@keyframes kf-drift {
+  from { transform: translate(-1.5%, -2%) rotate(-4deg); }
+  to { transform: translate(2%, 2.5%) rotate(5deg); }
+}
+.kf-drift { animation: kf-drift 30s ease-in-out infinite alternate; }
+@media (prefers-reduced-motion: reduce) {
+  .kf-drift { animation: none; }
+}
+
 /* Indeterminate progress sweep (admin file upload "Reading file…"). */
 @keyframes kf-indeterminate {
   0% { transform: translateX(-100%); }

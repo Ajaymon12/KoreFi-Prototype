@@ -26,6 +26,9 @@ export async function orgById(id: string): Promise<Org | null> {
   return (await everyOrg.select<Org>("mc_orgs", { select: "id,name", id: `eq.${id}`, active: "eq.true" }))[0] ?? null;
 }
 
+/** A restaurant changed: read them again. */
+export const forgetOrgs = () => void (cache = null);
+
 /** Adds a restaurant, empty. Its id is for the database: the name's letters, and a few random ones so two can share a name. */
 export async function addOrg(name: string): Promise<Org> {
   const slug = name.toLowerCase().normalize("NFKD").replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 40).replace(/-+$/, "") || "org";

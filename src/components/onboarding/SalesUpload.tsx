@@ -3,18 +3,22 @@
 // Server: api/moncafe/sales.
 import { useRef, useState } from "react";
 import { Download, FileSpreadsheet, Upload } from "lucide-react";
-import { Button } from "@/components/ui/Button";
 import { cn } from "@/lib/utils";
 import { mc, useMc } from "@/lib/moncafe/client";
 import type { AccessRole } from "@/lib/moncafe/people";
 import type { SalesPreview, SalesSummary } from "@/lib/moncafe/sales";
+import { glassInline, glassPrimary, glassSecondary, glassText } from "./GlassPage";
 
-const money = (n: number) => n.toLocaleString("en-US", { style: "currency", currency: "USD" });
-const day = (iso: string) => new Date(`${iso}T00:00:00Z`).toLocaleDateString("en-US", { timeZone: "UTC", month: "short", day: "numeric", year: "numeric" });
-const count = (n: number, one: string, many = `${one}s`) => `${n.toLocaleString("en-US")} ${n === 1 ? one : many}`;
-const box = "rounded-medium border border-(--color-border-default)";
+export const money = (n: number) => n.toLocaleString("en-US", { style: "currency", currency: "USD" });
+export const day = (iso: string) => new Date(`${iso}T00:00:00Z`).toLocaleDateString("en-US", { timeZone: "UTC", month: "short", day: "numeric", year: "numeric" });
+export const count = (n: number, one: string, many = `${one}s`) => `${n.toLocaleString("en-US")} ${n === 1 ? one : many}`;
+/** A second button, a step brighter than usual since it sits on a card. */
+const second = cn(glassSecondary, glassInline, "bg-black/7 hover:bg-black/12 dark:bg-white/9 dark:hover:bg-white/14");
+const box = "rounded-large bg-black/4 dark:bg-white/5";
 
-export function SalesUpload({ role }: { role: AccessRole }) {
+/** `onChange`: the saved sales changed. `children`: what comes after, left out while a file waits to be saved so it can't be
+ *  passed over by mistake. */
+export function SalesUpload({ role, onChange, children }: { role: AccessRole; onChange?: () => void; children?: React.ReactNode }) {
   const saved = useMc(() => mc.sales());
   const input = useRef<HTMLInputElement>(null);
   const [picked, setPicked] = useState<{ file: File; preview: SalesPreview } | null>(null);
@@ -43,6 +47,7 @@ export function SalesUpload({ role }: { role: AccessRole }) {
       setPicked(null);
       setDone(`Saved ${count(summary!.days, "day")} of sales.`);
       saved.reload();
+      onChange?.();
     });
 
   if (saved.error) return <p role="alert" className="text-body-md text-(--color-text-danger)">{saved.error.message}</p>;
@@ -87,11 +92,11 @@ export function SalesUpload({ role }: { role: AccessRole }) {
             </div>
           )}
           <div className="mt-5 flex flex-wrap justify-end gap-2">
-            <Button size="small" disabled={!!busy} onClick={() => setPicked(null)}>{p.summary ? "Cancel" : "Choose another file"}</Button>
+            <button type="button" disabled={!!busy} onClick={() => setPicked(null)} className={second}>{p.summary ? "Cancel" : "Choose another file"}</button>
             {p.summary && (
-              <Button size="small" type="primary" disabled={!!busy} onClick={save}>
+              <button type="button" disabled={!!busy} onClick={save} className={cn(glassPrimary, glassInline)}>
                 {busy === "saving" ? "Saving…" : p.problemCount ? `Save the other ${count(p.read, "row")}` : "Save sales"}
-              </Button>
+              </button>
             )}
           </div>
         </div>
@@ -105,12 +110,13 @@ export function SalesUpload({ role }: { role: AccessRole }) {
               setOver(false);
               read(e.dataTransfer.files[0]);
             }}
-            className={cn("flex flex-col items-center gap-3 rounded-medium border border-dashed px-4 py-7 text-center", over ? "border-(--color-primary) bg-(--color-primary)/8" : "border-(--color-border-darker)")}
+            className={cn("flex flex-col items-center gap-4 rounded-large border border-dashed px-4 py-8 text-center", over ? "border-(--color-primary) bg-(--color-primary)/8" : "border-black/20 dark:border-white/20")}
           >
             <p className="text-body-md text-(--color-text-secondary)">Drop an Excel or CSV file here, or</p>
-            <Button size="small" type="primary" disabled={!!busy} iconLeft={<Upload aria-hidden />} onClick={() => input.current?.click()}>
+            <button type="button" disabled={!!busy} onClick={() => input.current?.click()} className={saved.data ? second : cn(glassPrimary, glassInline)}>
+              <Upload aria-hidden className="size-4" />
               {busy === "reading" ? "Reading…" : "Choose a file"}
-            </Button>
+            </button>
             <input
               ref={input}
               type="file"
@@ -123,7 +129,7 @@ export function SalesUpload({ role }: { role: AccessRole }) {
               }}
             />
           </div>
-          <a href="/api/moncafe/sales?template" download className="flex items-center gap-1.5 self-start text-body-md text-(--color-text-clickable) hover:underline">
+          <a href="/api/moncafe/sales?template" download className={cn(glassText, "flex items-center gap-1.5 self-center")}>
             <Download aria-hidden className="size-4" />
             Download the Excel template
           </a>
@@ -132,10 +138,10 @@ export function SalesUpload({ role }: { role: AccessRole }) {
             (removing ? (
               <div className="flex flex-wrap items-center gap-2 text-body-md text-(--color-text-primary)">
                 <span className="mr-auto">Remove all uploaded sales? This can&apos;t be undone.</span>
-                <Button size="tiny" onClick={() => setRemoving(false)}>Keep them</Button>
-                <Button
-                  size="tiny"
-                  type="danger"
+                <button type="button" onClick={() => setRemoving(false)} className={second}>Keep them</button>
+                <button
+                  type="button"
+                  className={cn(second, "text-(--color-text-danger) dark:text-(--color-text-danger)")}
                   disabled={!!busy}
                   onClick={() =>
                     void run("removing", async () => {
@@ -143,18 +149,20 @@ export function SalesUpload({ role }: { role: AccessRole }) {
                       setRemoving(false);
                       setDone("Uploaded sales removed.");
                       saved.reload();
+                      onChange?.();
                     })
                   }
                 >
                   Remove all
-                </Button>
+                </button>
               </div>
             ) : (
-              <button type="button" onClick={() => setRemoving(true)} className="self-start text-body-md text-(--color-text-secondary) hover:underline">Remove uploaded sales</button>
+              <button type="button" onClick={() => setRemoving(true)} className={cn(glassText, "self-center")}>Remove uploaded sales</button>
             ))}
         </>
       )}
       {error && <p role="alert" className="text-body-md text-(--color-text-danger)">{error}</p>}
+      {!picked && children}
     </div>
   );
 }

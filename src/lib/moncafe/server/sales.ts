@@ -4,6 +4,7 @@
 import { randomUUID } from "node:crypto";
 import { db } from "./db";
 import { FileError } from "./files";
+import { getKnowledge } from "./knowledge";
 import { currentOrg, isDemoOrg } from "./org";
 import { SALES_PIECE } from "./people";
 import { AMOUNTS, lineKey, readSales, type SalesLine } from "./salesFile";
@@ -31,7 +32,10 @@ function summarise(lines: SalesLine[]): SalesSummary | null {
   if (!lines.length) return null;
   const days = [...new Set(lines.map((l) => l.date))].sort();
   const totals = Object.fromEntries(AMOUNTS.map((f) => [f, cents(lines.reduce((n, l) => n + l[f], 0))])) as SalesTotals;
-  return { days: days.length, from: days[0], to: days.at(-1)!, outlets: grossBy(lines, "outlet"), channels: grossBy(lines, "channel"), totals };
+  const perDay = new Map<string, number>();
+  for (const l of lines) perDay.set(l.date, (perDay.get(l.date) ?? 0) + l.gross);
+  const [date, gross] = [...perDay].reduce((a, b) => (b[1] > a[1] ? b : a));
+  return { days: days.length, from: days[0], to: days.at(-1)!, best: { date, gross: cents(gross) }, outlets: grossBy(lines, "outlet"), channels: grossBy(lines, "channel"), totals };
 }
 
 export const salesSummary = async () => summarise(await salesLines());
@@ -44,7 +48,8 @@ const latestToday = () => new Date(Date.now() + 14 * 60 * 60_000).toISOString().
 export async function takeSales(bytes: Uint8Array, name: string, save: boolean): Promise<SalesPreview> {
   if (isDemoOrg()) throw new FileError("Mon' Cafe is the demo, and its sales come from its own sheets. Sign in to another restaurant to upload sales.");
   const before = await salesLines();
-  const known = [...new Set(before.map((l) => l.outlet))];
+  // Outlets already on KoreFi: the ones typed in setup, and those in earlier files.
+  const known = [...new Map([...before.map((l) => l.outlet), ...(await getKnowledge()).outlets.map((o) => o.name)].map((o) => [o.toLowerCase(), o])).values()];
   const { lines, read, notes, problems } = readSales(bytes, name, { home: known.length === 1 ? known[0] : currentOrg().name, known, today: latestToday() });
   if (save) {
     if (!lines.length) throw new FileError("There are no sales in that file to save.");
