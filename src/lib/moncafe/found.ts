@@ -58,6 +58,51 @@ export function mergeFound(saved: Notes, founds: Pick<Found, "notes">[]): Merged
   return { notes, fresh: SETUP_NOTES.filter((n) => notes[n] !== saved[n]), replaced, twice };
 }
 
+/** What's new in `sent`, without entries that say something else than a saved one: those come back as `differs`. */
+export function withoutConflicts(saved: Notes, sent: Found["notes"]): { notes: Found["notes"]; differs: { in: SetupNote; saved: string; sent: string }[] } {
+  const notes = { ...sent };
+  const differs: { in: SetupNote; saved: string; sent: string }[] = [];
+  if (sent.about && saved.about && sent.about !== saved.about) {
+    differs.push({ in: "about", saved: saved.about, sent: sent.about });
+    delete notes.about;
+  }
+  for (const n of ["recipes", "howTo", "suppliers"] as const) {
+    const had = linesOf(saved[n]);
+    notes[n] = linesOf(sent[n] ?? "")
+      .filter((l) => {
+        const old = keyOf(l) && had.find((x) => keyOf(x) === keyOf(l));
+        if (!old || old.toLowerCase() === l.toLowerCase()) return true;
+        differs.push({ in: n, saved: old, sent: l });
+        return false;
+      })
+      .join("\n");
+  }
+  return { notes, differs };
+}
+
+const many = (n: number, one: string) => `${n} ${one}${n === 1 ? "" : "s"}`;
+const ONE = { recipes: "recipe", howTo: "how-to", suppliers: "supplier", opening: "opening task" } as const;
+/** "2 outlets, 12 recipes". Empty when there's nothing but the description. */
+export function foundText(f: Pick<Found, "notes" | "outlets">): string {
+  const items = parseMenu(f.notes.menu ?? "").reduce((n, s) => n + s.items.length, 0);
+  return [f.outlets.length && many(f.outlets.length, "outlet"), items && many(items, "menu item"), ...(Object.keys(ONE) as (keyof typeof ONE)[]).map((n) => f.notes[n] && many(linesOf(f.notes[n]).length, ONE[n]))].filter(Boolean).join(", ");
+}
+
+/** What `now` has that `before` didn't. */
+export function addedSince(before: { notes: Notes; outlets: Found["outlets"] }, now: { notes: Notes; outlets: Found["outlets"] }): Pick<Found, "notes" | "outlets"> {
+  const notes: Found["notes"] = {};
+  for (const n of SETUP_NOTES) {
+    if (n === "menu") {
+      const had = new Set(parseMenu(before.notes.menu).flatMap((s) => s.items.map((i) => `${s.name}|${i}`.toLowerCase())));
+      notes.menu = menuText(parseMenu(now.notes.menu).map((s) => ({ ...s, items: s.items.filter((i) => !had.has(`${s.name}|${i}`.toLowerCase())) })).filter((s) => s.items.length));
+    } else {
+      const had = new Set(linesOf(before.notes[n]));
+      notes[n] = linesOf(now.notes[n]).filter((l) => !had.has(l)).join("\n");
+    }
+  }
+  return { notes, outlets: now.outlets.filter((o) => !before.outlets.some((x) => x.name === o.name && x.weekdays === o.weekdays && x.weekends === o.weekends)) };
+}
+
 /** Outlets from several files, one of each, with the first hours given. */
 export function joinOutlets(founds: Pick<Found, "outlets">[]): Found["outlets"] {
   const out: Found["outlets"] = [];

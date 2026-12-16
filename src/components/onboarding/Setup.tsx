@@ -9,12 +9,13 @@ import { cn } from "@/lib/utils";
 import { mc, useMc, useMe } from "@/lib/moncafe/client";
 import { parseMenu } from "@/lib/moncafe/menuText";
 import type { Me } from "@/lib/moncafe/people";
-import { canMessage, DELIVERY_APPS, nextStep, SETUP_NOTES, type Messaging, type SetupAnswer, type SetupStep, type SetupView } from "@/lib/moncafe/setup";
+import { canMessage, DELIVERY_APPS, missingInfo, nextStep, SETUP_NOTES, type Messaging, type SetupAnswer, type SetupStep, type SetupView } from "@/lib/moncafe/setup";
 import { TIMEZONES } from "@/lib/moncafe/time";
 import { GlassMark, glassLink } from "./GlassPage";
 import { PlainFrame, plainCard as card, plainInline, plainPrimary, plainSecondary, plainSheet, plainText } from "./PlainPage";
 import { count, day, money, SalesUpload } from "./SalesUpload";
 import { AddCard } from "./AddCard";
+import { ClaudeCard } from "./ClaudeCard";
 import { NOTE_FIELDS } from "./NoteArea";
 import { DetailsCard, Done, KnowledgeCard, MessagesCard, type CardProps } from "./SetupCards";
 
@@ -25,10 +26,10 @@ const hoursSet = (v: SetupView) => v.outlets.filter((o) => o.weekdays || o.weeke
 const moreNotes = (v: SetupView) => SETUP_NOTES.filter((n) => n !== "about" && n !== "menu" && v.notes[n]).map((n) => NOTE_FIELDS[n].label.split(",")[0]);
 
 /** What the agents still need to know before they can help. */
-const missing = (v: SetupView) => [!v.notes.menu && "menu", !hoursSet(v) && "hours", !v.notes.recipes && "recipes", !v.notes.suppliers && "suppliers", !canMessage(v.messaging) && "where to message you"].filter((x) => !!x) as string[];
+const missing = (v: SetupView) => [...missingInfo(v.notes, v.outlets), ...(canMessage(v.messaging) ? [] : ["where to message you"])];
 
 /** What "Change" says in the chat, and which parts have it. */
-const CHANGE = { review: "my restaurant's details", messages: "where you message me", sales: "my sales", knowledge: "the knowledge base", add: "what you know" } as const;
+const CHANGE = { review: "my restaurant's details", messages: "where you message me", sales: "my sales", knowledge: "the knowledge base", add: "what you know", claude: "my Claude" } as const;
 type Editable = keyof typeof CHANGE;
 
 export function Setup() {
@@ -174,11 +175,13 @@ function Chat({ me, view, setView }: { me: Me; view: SetupView; setView: (v: Set
           )}
           {editing && (
             <>
-              <You>{late && !picked ? "What's next?" : editing === "add" ? "Add my files or website" : view.sales || editing !== "sales" ? editing === "messages" && !canMessage(view.messaging) ? "Connect my messages" : `Change ${CHANGE[editing]}` : "Add my sales"}</You>
+              <You>{late && !picked ? "What's next?" : editing === "add" ? "Add my files or website" : editing === "claude" ? "Add it with my Claude" : view.sales || editing !== "sales" ? editing === "messages" && !canMessage(view.messaging) ? "Connect my messages" : `Change ${CHANGE[editing]}` : "Add my sales"}</You>
               <Says>
                 <p>
                   {late && !picked
                     ? "One thing is missing: where to message you."
+                    : editing === "claude"
+                      ? "If your Claude already has your recipes, menus or Google Drive, it can send them to me."
                     : editing === "add"
                       ? "Give me whatever you have. I'll show you what I found before saving anything."
                     : editing === "sales" && sales.length
@@ -192,6 +195,7 @@ function Chat({ me, view, setView }: { me: Me; view: SetupView; setView: (v: Set
                           : "Sure. Make your change and save it."}
                 </p>
                 {editing === "add" && <AddCard {...add} />}
+                {editing === "claude" && <ClaudeCard view={view} setView={setView} me={me} onClose={() => setPicked(null)} />}
                 {editing === "review" && <DetailsCard {...props} />}
                 {editing === "messages" && <MessagesCard {...props} refresh={refresh} />}
                 {editing === "knowledge" && <KnowledgeCard {...props} />}
@@ -251,7 +255,7 @@ function Finished({ view, onEdit }: { view: SetupView; onEdit?: (s: Editable) =>
   const unseen = view.skipped && !view.checked;
   return (
     <Says>
-      <p>{s ? "Here's a first look at your sales." : unseen ? "Your agents need to know your restaurant before they can help. Add it whenever you're ready." : "You're all set. When you have a minute, add your sales and I'll show you how each outlet is doing."}</p>
+      <p>{s ? "Here's a first look at your sales." : unseen ? (missingInfo(view.notes, view.outlets).length ? "Your agents need to know your restaurant before they can help. Add it whenever you're ready." : "That's what your agents need to know about your restaurant.") : "You're all set. When you have a minute, add your sales and I'll show you how each outlet is doing."}</p>
       {s && (
         <div className={cn(card, "flex w-full flex-col gap-6 p-4 sm:p-5")}>
           <dl className="grid grid-cols-2 gap-x-4 gap-y-4 sm:grid-cols-4">
@@ -269,6 +273,7 @@ function Finished({ view, onEdit }: { view: SetupView; onEdit?: (s: Editable) =>
       {onEdit && (
         <div className="flex flex-wrap gap-3">
           <button type="button" onClick={() => onEdit("add")} className={cn(left.length > (canMessage(view.messaging) ? 0 : 1) ? plainPrimary : plainSecondary, plainInline)}>Add files or website</button>
+          <button type="button" onClick={() => onEdit("claude")} className={cn(plainSecondary, plainInline)}>Add with Claude</button>
           <button type="button" onClick={() => onEdit("sales")} className={cn(plainSecondary, plainInline)}>{s ? "Add or change sales" : "Add sales"}</button>
           {moreNotes(view).length > 0 && <button type="button" onClick={() => onEdit("knowledge")} className={cn(plainSecondary, plainInline, "lg:hidden")}>Change recipes and how-tos</button>}
           {/* On a wide window these are in the panel. */}
@@ -332,7 +337,7 @@ function Panel({ view, at, onEdit }: { view: SetupView; at: SetupStep | Editable
   const now = STEPS.find((p) => p.step === at);
   const hours = hoursSet(view);
   const details: Record<SetupStep, string[]> = {
-    read: [view.readFrom || "Typed in"],
+    read: [view.readFrom ? view.readFrom.replace(/^your/, "Your") : "Typed in"],
     messages: [messagesTo(view.messaging)],
     review: [view.outlets.length === 1 ? view.outlets[0].name : `${view.outlets.length} outlets: ${listed(view.outlets.map((o) => o.name))}`, hours === view.outlets.length ? "Hours set" : hours ? `Hours set for ${hours}` : "No hours yet", zoneName(view.timezone), view.notes.menu ? "Menu added" : "No menu yet"],
   };

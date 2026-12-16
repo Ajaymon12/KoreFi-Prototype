@@ -5,10 +5,9 @@ import { useRef, useState } from "react";
 import { Check, CircleAlert, LoaderCircle, X } from "lucide-react";
 import { TextField } from "@/components/ui/TextField";
 import { mc } from "@/lib/moncafe/client";
-import { joinOutlets, mergeFound } from "@/lib/moncafe/found";
+import { foundText, joinOutlets, mergeFound } from "@/lib/moncafe/found";
 import { noteMax } from "@/lib/moncafe/knowledge";
-import { parseMenu } from "@/lib/moncafe/menuText";
-import { extOf, FILE_BYTES_MAX, FILES_MAX, READABLE, type Found, type SetupAnswer, type SetupNote, type SetupView } from "@/lib/moncafe/setup";
+import { extOf, FILE_BYTES_MAX, FILES_MAX, READABLE, type Found, type SetupAnswer, type SetupView } from "@/lib/moncafe/setup";
 import { TIMEZONES } from "@/lib/moncafe/time";
 import { cn } from "@/lib/utils";
 import { MenuEditor } from "./MenuEditor";
@@ -41,14 +40,7 @@ type Item = { id: number; name: string; file: File; state: "waiting" | "reading"
 const canRetry = (i: Item) => i.state === "failed" && READABLE.includes(extOf(i.name)) && i.file.size <= FILE_BYTES_MAX;
 type Site = { address: string; state: "reading" | "read" | "failed"; found?: Found; note?: string };
 
-const lines = (s = "") => s.split("\n").filter((l) => l.trim()).length;
-const ONE: Partial<Record<SetupNote, string>> = { recipes: "recipe", howTo: "how-to", suppliers: "supplier", opening: "opening task" };
-/** "12 recipes, 3 suppliers" */
-function says(f: Found): string {
-  const items = parseMenu(f.notes.menu ?? "").reduce((n, s) => n + s.items.length, 0);
-  const parts = [f.outlets.length && count(f.outlets.length, "outlet"), items && count(items, "menu item"), ...(Object.keys(ONE) as SetupNote[]).map((n) => lines(f.notes[n]) && count(lines(f.notes[n]), ONE[n]!))].filter(Boolean);
-  return `${parts.join(", ") || "About your restaurant"}${f.cut ? ". It's long, so only the first part was read. Split it to add the rest" : ""}`;
-}
+const says = (f: Found) => `${foundText(f) || "About your restaurant"}${f.cut ? ". It's long, so only the first part was read. Split it to add the rest" : ""}`;
 
 type Props = { view: SetupView; busy: boolean; answer: (a: SetupAnswer) => Promise<boolean>; /** Files with sales in them, for the sales upload. */ onSales: (files: File[]) => void; /** Writing it themselves instead. */ onType?: () => void; onClose?: () => void };
 
@@ -196,6 +188,7 @@ export function AddCard({ view, busy, answer, onSales, onType, onClose }: Props)
           <button type="button" disabled={busy} onClick={() => (first ? void answer({ step: "skip", timezone: zone() }) : onClose?.())} className={plainText}>{first ? "Skip for now" : "Not now"}</button>
         </div>
       )}
+      {first && !working && <p className="-mt-2 text-center text-body-sm text-balance text-(--color-text-secondary)">If you skip, you can add it later here or with your Claude.</p>}
     </form>
   );
 }

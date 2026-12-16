@@ -90,15 +90,38 @@ export const getKnowledge = async (): Promise<Knowledge> => {
   return k;
 };
 
-/** Saves the parts given and keeps the rest. */
-export async function saveKnowledge(patch: Partial<Knowledge>): Promise<Knowledge> {
-  const existing = await row();
-  const meta = { ...withStarter(existing?.meta), ...patch };
-  if (existing) await db.update("mc_connections", existing.id, { meta });
-  else await db.insert("mc_connections", { piece: KNOWLEDGE_PIECE, name: "Knowledge base", secret: "", meta });
-  setRestaurantClock(meta.timezone);
-  return meta;
+/**
+ * Saves what `change` makes of the knowledge as it is now. Two at once (Claude sends several things together) would each
+ * save over the other, so a save only counts if nobody else saved since it was read, and is made again if they did.
+ */
+export async function editKnowledge(change: (now: Knowledge) => Partial<Knowledge>): Promise<Knowledge> {
+  for (let tries = 0; tries < 8; tries++) {
+    const existing = await row();
+    const now = withStarter(existing?.meta);
+    const next = { ...now, ...change(now) };
+    const meta = { ...next, v: crypto.randomUUID() };
+    if (existing) {
+      const was = (existing.meta as { v?: string }).v;
+      if (!(await db.updateWhere("mc_connections", { id: `eq.${existing.id}`, "meta->>v": was ? `eq.${was}` : "is.null" }, { meta })).length) {
+        await new Promise((r) => setTimeout(r, 40 + Math.random() * 120));
+        continue;
+      }
+    } else {
+      const made = await db.insert<ConnectionRow>("mc_connections", { piece: KNOWLEDGE_PIECE, name: "Knowledge base", secret: "", meta });
+      // Someone else's first save got in before this one: theirs is the one that's read, so this goes on top of it.
+      if ((await row())?.id !== made.id) {
+        await db.remove("mc_connections", made.id);
+        continue;
+      }
+    }
+    setRestaurantClock(next.timezone);
+    return next;
+  }
+  throw new Error("Someone else is saving the restaurant's details right now. Try again in a moment.");
 }
+
+/** Saves the parts given and keeps the rest. */
+export const saveKnowledge = (patch: Partial<Knowledge>): Promise<Knowledge> => editKnowledge(() => patch);
 
 /** Adds, edits, removes or puts back one preference. Returns the knowledge as saved, and the one that was written. */
 export async function changePreference(change: PreferenceChange, source: Preference["source"] = "owner"): Promise<{ knowledge: Knowledge; preference?: Preference }> {
