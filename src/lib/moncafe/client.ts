@@ -46,6 +46,9 @@ async function api<T>(path: string, init?: RequestInit & { json?: unknown }): Pr
   return data as T;
 }
 
+/** Running or waiting on people. Nothing goes on past a day (the engine stops waiting), so an older one was cut off, not going. */
+export const stillGoing = (r: Pick<RunView, "status" | "started_at">) => (r.status === "paused" || r.status === "running") && Date.now() - Date.parse(r.started_at) < 25 * 3_600_000;
+
 export const SCHEDULE_CHANGED = "moncafe-schedule";
 /** A flow changed outside its builder (its run time, from chat): open dashboards re-read the flows. */
 export const FLOWS_CHANGED = "moncafe-flows";
@@ -171,6 +174,11 @@ export const mc = {
   activity: (days: number) => api<{ runs: Pick<RunView, "id" | "flow_id" | "status" | "started_at">[]; more: boolean }>(`/runs?days=${days}`),
   /** One run, or undefined. */
   run: (id: string) => api<RunView[]>(`/runs?id=${encodeURIComponent(id)}`).then((r) => r[0]),
+  /** Reads the runs still going again, and gives the change to make to the list. Only those: a run can hold over 1 MB. */
+  refreshRuns: async (runs: RunView[]) => {
+    const fresh = await Promise.all(runs.filter(stillGoing).map((r) => mc.run(r.id)));
+    return (list: RunView[] | null) => list && list.map((r) => fresh.find((f) => f?.id === r.id) ?? r);
+  },
   /** A file for the Auto ordering agent (its shifts or order list); `kind` left out: what it asked for. */
   sendFile: (file: File, kind?: AgentFileKind) => {
     const body = new FormData();
