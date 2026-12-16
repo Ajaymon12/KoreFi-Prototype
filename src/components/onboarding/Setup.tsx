@@ -12,10 +12,11 @@ import { FieldShell, fieldClass, TextField } from "@/components/ui/TextField";
 import { cn } from "@/lib/utils";
 import { mc, useMc, useMe } from "@/lib/moncafe/client";
 import type { Me } from "@/lib/moncafe/people";
-import { DELIVERY_APP_IDS, DELIVERY_APPS, nextStep, SETUP_STEPS, type DeliveryAppId, type SetupAnswer, type SetupStep, type SetupView } from "@/lib/moncafe/setup";
+import { canMessage, DELIVERY_APP_IDS, DELIVERY_APPS, nextStep, SETUP_NOTES, SETUP_STEPS, type DeliveryAppId, type Messaging, type SetupAnswer, type SetupStep, type SetupView } from "@/lib/moncafe/setup";
 import { TIMEZONES } from "@/lib/moncafe/time";
 import { GlassFrame, GlassMark, glassCard as card, glassCardField, glassInline, glassLink, glassPrimary, glassSecondary, glassText, glassTitle } from "./GlassPage";
 import { count, day, money, SalesUpload } from "./SalesUpload";
+import { Done, HoursCard, KnowledgeCard, MessagesCard, NOTE_FIELDS, type CardProps } from "./SetupCards";
 
 const listed = (names: string[], max = 4) => (names.length > max ? `${names.slice(0, max).join(", ")} and ${names.length - max} more` : names.join(", "));
 const zoneName = (tz: string) => TIMEZONES.find((t) => t.value === tz)?.label ?? tz;
@@ -57,14 +58,25 @@ export function Setup() {
   );
 }
 
-type CardProps = { view: SetupView; me: Me; busy: boolean; answer: (a: SetupAnswer) => void };
+const messagesTo = (m: Messaging) => [m.telegram?.chat && `Telegram (${m.telegram.chat})`, m.sendblue && `Sendblue (${m.sendblue.number})`].filter(Boolean).join(" and ") || "Not connected";
+const hoursSet = (v: SetupView) => v.hours.filter((o) => o.weekdays || o.weekends).length;
+const managersOf = (v: SetupView) => [...new Set(v.hours.map((o) => o.manager).filter(Boolean))];
+const notesOf = (v: SetupView) => SETUP_NOTES.filter((n) => v.notes[n]).map((n) => NOTE_FIELDS[n].label.split(",")[0]);
+
+/** What "Change" says in the chat, and which steps have it. */
+const CHANGE = { restaurant: "my restaurant", messages: "where you message me", sales: "my sales", apps: "my delivery apps", hours: "hours and managers", knowledge: "the knowledge base" } as const;
+type Editable = keyof typeof CHANGE;
+const canEdit = (s: SetupStep | null): s is Editable => !!s && s in CHANGE;
 
 function Chat({ me, view, setView }: { me: Me; view: SetupView; setView: (v: SetupView) => void }) {
-  const [editing, setEditing] = useState<SetupStep | null>(null);
+  const [picked, setPicked] = useState<Editable | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const viewer = me.role === "viewer";
   const next = nextStep(view);
+  // Finished before a step was added: that step is asked like a change, at the end of the chat.
+  const late = !viewer && view.done.includes("review") && canEdit(next) ? next : null;
+  const editing = picked ?? late;
   const at = viewer ? null : (editing ?? next);
   const end = useRef<HTMLDivElement>(null);
   const body = useRef<HTMLDivElement>(null);
@@ -93,18 +105,18 @@ function Chat({ me, view, setView }: { me: Me; view: SetupView; setView: (v: Set
     setError("");
     try {
       setView(await mc.answerSetup(a));
-      setEditing(null);
+      setPicked(null);
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e));
     }
     setBusy(false);
   };
-  const edit = (s: SetupStep) => {
+  const edit = (s: Editable) => {
     setError("");
-    setEditing(s);
+    setPicked(s);
   };
   const props: CardProps = { view, me, busy, answer: (a) => void answer(a) };
-  const refresh = () => void mc.setup().then(setView, () => {});
+  const refresh = () => mc.setup().then(setView, () => {});
   const did = (s: SetupStep) => view.done.includes(s);
 
   return (
@@ -112,7 +124,7 @@ function Chat({ me, view, setView }: { me: Me; view: SetupView; setView: (v: Set
     // sr-only labels, which would otherwise stretch the page.
     <div className="relative flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto overscroll-contain px-3 [scrollbar-color:rgb(128_128_128/0.45)_transparent] [scrollbar-width:thin] lg:flex-row-reverse lg:px-6">
       <div className="sticky top-7 z-10 mt-7 shrink-0 lg:top-0 lg:mt-0 lg:flex lg:h-full lg:items-center lg:py-7">
-        <Panel view={view} at={at} onEdit={viewer || !did("apps") ? undefined : edit} />
+        <Panel view={view} at={at} onEdit={viewer || !did("knowledge") ? undefined : edit} />
       </div>
       <main className="flex min-w-0 flex-1 flex-col lg:min-h-full lg:self-start">
         {/* Messages fade out under the top bar. Laid over them: a mask on the scroller would stop the panel's blur. */}
@@ -124,7 +136,7 @@ function Chat({ me, view, setView }: { me: Me; view: SetupView; setView: (v: Set
           </div>
           <Says>
             <p>{`Hi ${me.name.split(" ")[0]}, I'm KoreFi. I'll take you through it one step at a time.`}</p>
-            <p>It takes about five minutes: your outlets, your sales, and the delivery apps you use. You can stop any time and carry on later.</p>
+            <p>It takes about ten minutes: your outlets, where to message you, your sales, and what your agents should know. You can stop any time and carry on later.</p>
             {at === "welcome" && <button type="button" disabled={busy} onClick={() => props.answer({ step: "welcome" })} className={cn(glassPrimary, glassInline)}>Let&apos;s start</button>}
           </Says>
 
@@ -142,11 +154,22 @@ function Chat({ me, view, setView }: { me: Me; view: SetupView; setView: (v: Set
           {did("restaurant") && (
             <>
               <You>{`${view.name}: ${listed(view.outlets.filter((o) => !view.fromSales.includes(o)))}`}</You>
-              {(did("sales") || at === "sales") && (
+              {(did("messages") || at === "messages") && (
                 <Says>
                   <Done>{`Saved ${count(view.outlets.length - view.fromSales.length, "outlet")} on ${zoneName(view.timezone)} time`}</Done>
+                  <p>Where should I message you? Connect Telegram or Sendblue, and I&apos;ll send a test to check it works. Your agents will write to you there.</p>
+                  {at === "messages" && !editing && <MessagesCard {...props} refresh={refresh} />}
+                </Says>
+              )}
+            </>
+          )}
+          {did("messages") && (
+            <>
+              <You>{canMessage(view.messaging) ? `Message me on ${messagesTo(view.messaging)}` : "Nothing connected"}</You>
+              {(did("sales") || at === "sales") && (
+                <Says>
                   <p>Now your sales. Upload an export from your POS, or fill in our Excel template. I&apos;ll show you what I read before saving anything.</p>
-                  {at === "sales" && !editing && <SalesCard {...props} refresh={refresh} />}
+                  {at === "sales" && !editing && <SalesCard {...props} refresh={() => void refresh()} />}
                 </Says>
               )}
             </>
@@ -167,6 +190,28 @@ function Chat({ me, view, setView }: { me: Me; view: SetupView; setView: (v: Set
           {did("apps") && (
             <>
               <You>{view.apps?.length ? appNames(view.apps) : "None of these"}</You>
+              {(did("hours") || at === "hours") && (
+                <Says>
+                  <p>When are you open, and who runs each outlet?</p>
+                  {at === "hours" && !editing && <HoursCard {...props} />}
+                </Says>
+              )}
+            </>
+          )}
+          {did("hours") && (
+            <>
+              <You>{hoursSet(view) || managersOf(view).length ? `Hours for ${hoursSet(view)} of ${count(view.hours.length, "outlet")}, ${managersOf(view).length ? `run by ${listed(managersOf(view))}` : "no managers yet"}` : "I'll add hours later"}</You>
+              {(did("knowledge") || at === "knowledge") && (
+                <Says>
+                  <p>Last, your knowledge base: what your agents should know about the restaurant. Write or paste what you have and leave the rest blank. You can change it any time.</p>
+                  {at === "knowledge" && !editing && <KnowledgeCard {...props} />}
+                </Says>
+              )}
+            </>
+          )}
+          {did("knowledge") && (
+            <>
+              <You>{notesOf(view).length ? `Added: ${listed(notesOf(view), 6)}` : "I'll fill this in later"}</You>
               {(did("review") || at === "review" || editing) && (
                 <Says>
                   <p>Here&apos;s everything I have. Check it, and change anything that&apos;s off.</p>
@@ -184,14 +229,17 @@ function Chat({ me, view, setView }: { me: Me; view: SetupView; setView: (v: Set
           )}
           {editing && (
             <>
-              <You>{editing === "restaurant" ? "Change my restaurant" : editing === "sales" ? "Change my sales" : "Change my delivery apps"}</You>
+              <You>{late && !picked ? "What's next?" : `Change ${CHANGE[editing]}`}</You>
               <Says>
-                <p>Sure. Make your change and save it.</p>
+                <p>{late && !picked ? "Setup has a new step since you finished. It only takes a few minutes." : "Sure. Make your change and save it."}</p>
                 {editing === "restaurant" && <RestaurantCard {...props} />}
-                {editing === "sales" && <SalesCard {...props} refresh={refresh} />}
+                {editing === "messages" && <MessagesCard {...props} refresh={refresh} />}
+                {editing === "sales" && <SalesCard {...props} refresh={() => void refresh()} />}
                 {editing === "apps" && <AppsCard {...props} />}
-                {/* Sales save themselves as they're uploaded, so there's nothing to take back there. */}
-                {editing !== "sales" && <button type="button" disabled={busy} onClick={() => setEditing(null)} className={glassText}>Keep it as it was</button>}
+                {editing === "hours" && <HoursCard {...props} />}
+                {editing === "knowledge" && <KnowledgeCard {...props} />}
+                {/* Sales and messaging save as they're done, so there's nothing to take back there. */}
+                {picked && picked !== "sales" && picked !== "messages" && <button type="button" disabled={busy} onClick={() => setPicked(null)} className={glassText}>Keep it as it was</button>}
               </Says>
             </>
           )}
@@ -222,14 +270,6 @@ const You = ({ children }: { children: React.ReactNode }) => (
   <p className="kf-fade ml-11 max-w-[85%] self-end rounded-large bg-[#e9e4e0]/90 px-4 py-2.5 dark:bg-[#232120]/90 text-body-md break-words text-(--color-text-primary)">
     <span className="sr-only">You said: </span>
     {children}
-  </p>
-);
-
-/** Something KoreFi has really done. */
-const Done = ({ children }: { children: React.ReactNode }) => (
-  <p className="flex items-start gap-2 text-(--color-text-secondary)">
-    <Check aria-hidden className="mt-0.5 size-4 shrink-0 text-(--color-success-default)" />
-    <span className="min-w-0 break-words">{children}</span>
   </p>
 );
 
@@ -301,20 +341,24 @@ function AppsCard({ view, busy, answer }: CardProps) {
   );
 }
 
-type Row = { step: Exclude<SetupStep, "welcome" | "review">; label: string; value: string };
+type Row = { step: Editable; label: string; value: string };
 const rowsOf = (v: SetupView): Row[] => [
   { step: "restaurant", label: "Restaurant", value: v.name },
   { step: "restaurant", label: v.outlets.length === 1 ? "Outlet" : `${v.outlets.length} outlets`, value: v.outlets.join(", ") },
   { step: "restaurant", label: "Time zone", value: zoneName(v.timezone) },
+  { step: "messages", label: "Messages", value: messagesTo(v.messaging) },
   { step: "sales", label: "Sales", value: v.sales ? `${money(v.sales.totals.gross)} gross, ${day(v.sales.from)} to ${day(v.sales.to)}` : "Not added yet" },
   { step: "apps", label: "Delivery apps", value: appNames(v.apps) },
+  { step: "hours", label: "Hours", value: !hoursSet(v) ? "Not added yet" : hoursSet(v) === v.hours.length ? (v.hours.length === 1 ? "Set" : "Set for every outlet") : `Set for ${hoursSet(v)} of ${count(v.hours.length, "outlet")}` },
+  { step: "hours", label: "Managers", value: listed(managersOf(v)) || "Not added yet" },
+  { step: "knowledge", label: "Knowledge base", value: notesOf(v).join(", ") || "Not added yet" },
 ];
 
-function Review({ view, onEdit }: { view: SetupView; onEdit?: (s: SetupStep) => void }) {
+function Review({ view, onEdit }: { view: SetupView; onEdit?: (s: Editable) => void }) {
   const all = rowsOf(view);
   return (
     <ul className={cn(card, "w-full divide-y divide-black/6 dark:divide-white/8")}>
-      {(["restaurant", "sales", "apps"] as const).map((s) => (
+      {(Object.keys(CHANGE) as Editable[]).map((s) => (
         <li key={s} className="flex items-start gap-4 px-4 py-3.5">
           <dl className="min-w-0 flex-1 space-y-1.5">
             {all.filter((r) => r.step === s).map((r) => (
@@ -324,14 +368,14 @@ function Review({ view, onEdit }: { view: SetupView; onEdit?: (s: SetupStep) => 
               </div>
             ))}
           </dl>
-          {onEdit && <button type="button" aria-label={`Change ${s === "apps" ? "delivery apps" : s}`} onClick={() => onEdit(s)} className={glassText}>Change</button>}
+          {onEdit && <button type="button" aria-label={`Change ${CHANGE[s]}`} onClick={() => onEdit(s)} className={glassText}>Change</button>}
         </li>
       ))}
     </ul>
   );
 }
 
-function Finished({ view, onEdit }: { view: SetupView; onEdit?: (s: SetupStep) => void }) {
+function Finished({ view, onEdit }: { view: SetupView; onEdit?: (s: Editable) => void }) {
   const s = view.sales;
   if (!s)
     return (
@@ -353,7 +397,7 @@ function Finished({ view, onEdit }: { view: SetupView; onEdit?: (s: SetupStep) =
         <Bars title="By outlet" list={s.outlets} />
         <Bars title="By channel" list={s.channels} />
       </div>
-      <p>Your agents come next, and they&apos;ll work from these sales. Until then you can add newer sales here any time.</p>
+      <p>Your agents come next, and they&apos;ll work from these sales and your knowledge base. Until then you can add newer sales here any time.</p>
       {onEdit && <button type="button" onClick={() => onEdit("sales")} className={cn(glassSecondary, glassInline)}>Add or change sales</button>}
     </Says>
   );
@@ -400,13 +444,16 @@ function Bars({ title, list }: { title: string; list: { name: string; gross: num
 
 const PANEL: { step: SetupStep; label: string }[] = [
   { step: "restaurant", label: "Your restaurant" },
+  { step: "messages", label: "Messages" },
   { step: "sales", label: "Sales" },
   { step: "apps", label: "Delivery apps" },
+  { step: "hours", label: "Hours and managers" },
+  { step: "knowledge", label: "Knowledge base" },
   { step: "review", label: "Review" },
 ];
 
 /** Beside the chat on a wide window, a progress bar above it otherwise. */
-function Panel({ view, at, onEdit }: { view: SetupView; at: SetupStep | null; onEdit?: (s: SetupStep) => void }) {
+function Panel({ view, at, onEdit }: { view: SetupView; at: SetupStep | null; onEdit?: (s: Editable) => void }) {
   const done = PANEL.filter((p) => view.done.includes(p.step)).length;
   const now = PANEL.find((p) => p.step === at);
   return (
@@ -431,8 +478,8 @@ function Panel({ view, at, onEdit }: { view: SetupView; at: SetupStep | null; on
                 <p className={cn("flex items-center justify-between gap-2", ok || at === step ? "font-medium text-(--color-text-primary)" : "text-(--color-text-secondary)")}>
                   {label}
                   <span className="sr-only">{ok ? (skipped ? "skipped" : "done") : at === step ? "now" : "to do"}</span>
-                  {ok && onEdit && step !== "review" && at !== step && (
-                    <button type="button" aria-label={`Change ${label.toLowerCase()}`} onClick={() => onEdit(step)} className={cn(glassText, "text-body-sm font-normal")}>
+                  {ok && onEdit && canEdit(step) && at !== step && (
+                    <button type="button" aria-label={`Change ${CHANGE[step]}`} onClick={() => onEdit(step)} className={cn(glassText, "text-body-sm font-normal")}>
                       Change
                     </button>
                   )}

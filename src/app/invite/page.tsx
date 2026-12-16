@@ -4,6 +4,7 @@ import Link from "next/link";
 import { TextField } from "@/components/ui/TextField";
 import { GlassPage, glassField, glassPrimary, glassSecondary } from "@/components/onboarding/GlassPage";
 import { PasswordField } from "@/components/onboarding/PasswordField";
+import { startAtMonCafe } from "@/lib/mvp3/startAccount";
 
 // Where an emailed link lands (lib/moncafe/server/links): accept an invite, or set a new password. The link's token is
 // after the #, so it stays in the browser until this page sends it.
@@ -40,7 +41,10 @@ export default function Invite() {
     setBusy(true);
     setError("");
     const r = await send({ password: f.get("password"), name: f.get("name") ?? undefined });
-    if (r.data) return window.location.assign("/");
+    if (r.data) {
+      if (link?.kind === "join") startAtMonCafe();
+      return window.location.assign("/");
+    }
     setBusy(false);
     if (r.status === 410) setBad(r.error!);
     else setError(r.error!);

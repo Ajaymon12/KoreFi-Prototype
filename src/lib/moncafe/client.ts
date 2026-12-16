@@ -30,7 +30,7 @@ export class ApiError extends Error {
 async function api<T>(path: string, init?: RequestInit & { json?: unknown }): Promise<T> {
   let res: Response;
   try {
-    res = await fetch(`/api/moncafe${path}`, {
+    res = await fetch(path.startsWith("/api/") ? path : `/api/moncafe${path}`, {
       ...init,
       headers: init?.json !== undefined ? { "Content-Type": "application/json" } : undefined,
       body: init?.json !== undefined ? JSON.stringify(init.json) : init?.body,
@@ -55,6 +55,8 @@ export const mc = {
   people: () => api<PersonView[]>("/people"),
   /** Emails someone an invite. The link comes back too, for when it can't be emailed. */
   addPerson: (p: { name: string; email: string; role: AccessRole }) => api<LinkSent>("/people", { method: "POST", json: p }),
+  /** KoreFi's team only: a new, empty restaurant and an invite for its first admin. */
+  addCustomer: (p: { restaurant: string; name: string; email: string }) => api<LinkSent>("/api/admin/orgs", { method: "POST", json: p }),
   invites: () => api<InviteView[]>("/invites"),
   resendInvite: (id: string) => api<LinkSent>(`/invites/${id}`, { method: "POST" }),
   cancelInvite: (id: string) => api<void>(`/invites/${id}`, { method: "DELETE" }),
@@ -81,6 +83,8 @@ export const mc = {
   status: () => api<StatusView>("/status"),
   whatsapp: () => api<PhoneView>("/whatsapp"),
   sendblue: () => api<PhoneView>("/sendblue"),
+  /** A restaurant's own Sendblue account. Texts `to` a test before it's saved. */
+  connectSendblue: (p: { keyId: string; secret: string; from: string; to: string }) => api<{ number: string }>("/sendblue", { method: "POST", json: p }),
   connections: () => api<ConnectionView[]>("/connections"),
   connectTelegram: (token: string) => api<ConnectionView>("/connections", { method: "POST", json: { token } }),
   /** A bot that plays a staff member in the schedule demo. */

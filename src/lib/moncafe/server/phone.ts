@@ -3,10 +3,10 @@
 
 import type { Store } from "./cover";
 import { sendSendblue } from "./sendblue";
-import { sendWhatsApp } from "./twilio";
+import { sendWhatsApp, whatsappConfigured } from "./twilio";
 import type { Send } from "./whatsapp";
 
 export const sendToPhone =
   (store: Store): Send =>
   (phone, body) =>
-    store.wa?.sendblue?.includes(phone) ? sendSendblue(phone, body) : sendWhatsApp(phone, body);
+    store.wa?.sendblue?.includes(phone) || !whatsappConfigured() ? sendSendblue(phone, body) : sendWhatsApp(phone, body);

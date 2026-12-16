@@ -20,6 +20,8 @@ export const POST = handler(async (req: Request, { params }: Params<"id">) => {
     return Response.json({ ok: true, rows: rows.slice(0, 5), count: rows.length });
   }
 
+  // The secret goes to Telegram, so only a bot's may.
+  if (!c.piece.startsWith("telegram-")) return Response.json({ error: "That can't be tested here." }, { status: 400 });
   const { chatId } = (await req.json().catch(() => ({}))) as { chatId?: string };
   const chat = chatId || (c.meta.defaultChatId as string | undefined);
   if (!chat) return Response.json({ error: "Pick a chat first." }, { status: 400 });

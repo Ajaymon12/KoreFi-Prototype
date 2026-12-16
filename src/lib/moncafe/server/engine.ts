@@ -18,7 +18,7 @@ import { fileKindOf, ORDERING_STEPS, type Source } from "./ordering";
 import { INVENTORY_STEPS } from "./inventory";
 import { readFile } from "./files";
 import { placeCall, whatsappConfigured } from "./twilio";
-import { sendblueConfigured } from "./sendblue";
+import { sendblueNumber } from "./sendblue";
 import { sendToPhone } from "./phone";
 import { toWhatsApp } from "./whatsapp";
 import { forecastFrom, getTimesheets, leakageFrom, payrollFrom, watchOvertime } from "./labor";
@@ -228,7 +228,7 @@ async function runAction(piece: string, op: string, input: Record<string, unknow
       return { message_id: m.message_id, chat_id: m.chat.id, text: m.text };
     }
     case "whatsapp/send_message": {
-      if (!whatsappConfigured() && !sendblueConfigured()) throw new Error("Add the TWILIO_ or SENDBLUE_ settings to .env.local to message phones.");
+      if (!whatsappConfigured() && !(await sendblueNumber())) throw new Error("Add the TWILIO_ or SENDBLUE_ settings to .env.local to message phones.");
       const to = asText(input.to).trim() || "manager";
       const store = await readStore();
       const phone = to.toLowerCase() === "manager" ? store.wa?.manager : Number(to.replace(/\D/g, "")) || undefined;

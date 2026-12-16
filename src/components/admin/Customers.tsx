@@ -1,12 +1,13 @@
 "use client";
 // Dashboard → Customers: the real restaurants on KoreFi, unlike the sample users in the other tabs. Adding one makes its
-// own empty workspace and invites its first admin. Server: api/admin/orgs, KoreFi's team only.
+// own empty workspace and invites its first admin; the same form invites someone to a restaurant already here. Server: api/admin/orgs, KoreFi's team only.
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Check, Copy, X } from "lucide-react";
 import { StatusBadge } from "@/components/dashboard/primitives";
 import { Button } from "@/components/ui/Button";
 import { TextField } from "@/components/ui/TextField";
-import type { LinkSent, OrgView } from "@/lib/moncafe/people";
+import { Select } from "@/components/ui/Select";
+import { ACCESS_ROLES, ROLE_LIST, type AccessRole, type LinkSent, type OrgView } from "@/lib/moncafe/people";
 
 async function api<T>(path: string, method = "GET", body?: unknown): Promise<T> {
   const res = await fetch(`/api/admin/orgs${path}`, { method, cache: "no-store", headers: body ? { "Content-Type": "application/json" } : undefined, body: body ? JSON.stringify(body) : undefined }).catch(() => null);
@@ -101,7 +102,7 @@ export function Customers({ adding, onAddClose, say }: { adding: boolean; onAddC
         </ul>
       )}
 
-      {adding && <InviteForm title="Add customer" onClose={onAddClose} onSent={(s) => (onAddClose(), onSent(s))} send={(b) => api<LinkSent>("", "POST", b)} askRestaurant />}
+      {adding && <InviteForm title="Invite someone" orgs={(list ?? []).filter((o) => o.active)} onClose={onAddClose} onSent={(s) => (onAddClose(), onSent(s))} send={({ org, ...b }) => api<LinkSent>(org ? `/${org}` : "", "POST", b)} />}
       {inviting && <InviteForm title={`Invite an admin to ${inviting.name}`} onClose={() => setInviting(null)} onSent={(s) => (setInviting(null), onSent(s))} send={(b) => api<LinkSent>(`/${inviting.id}`, "POST", b)} />}
       {switching && (
         <Modal title={`Switch off ${switching.name}?`} onClose={() => setSwitching(null)}>
@@ -146,11 +147,13 @@ export function Customers({ adding, onAddClose, say }: { adding: boolean; onAddC
   );
 }
 
-type Fields = { restaurant?: string; name: string; email: string };
+type Fields = { /** The restaurant they join; empty: a new one. */ org?: string; role?: string; restaurant?: string; name: string; email: string };
 
-function InviteForm({ title, askRestaurant, send, onSent, onClose }: { title: string; askRestaurant?: boolean; send: (b: Fields) => Promise<LinkSent>; onSent: (s: LinkSent) => void; onClose: () => void }) {
+function InviteForm({ title, orgs, send, onSent, onClose }: { title: string; /** Left out: the restaurant is already known. */ orgs?: OrgView[]; send: (b: Fields) => Promise<LinkSent>; onSent: (s: LinkSent) => void; onClose: () => void }) {
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
+  const [org, setOrg] = useState("");
+  const [role, setRole] = useState<AccessRole>("editor");
   const submit = async (e: React.FormEvent<HTMLFormElement>) => {
     e.preventDefault();
     const f = Object.fromEntries(new FormData(e.currentTarget)) as Fields;
@@ -166,9 +169,20 @@ function InviteForm({ title, askRestaurant, send, onSent, onClose }: { title: st
   return (
     <Modal title={title} onClose={onClose}>
       <form noValidate onSubmit={submit} className="flex flex-col gap-4">
-        {askRestaurant && <TextField label="Restaurant" name="restaurant" hint="They get their own empty workspace under this name." />}
+        {orgs && (
+          <Select
+            label="What they open"
+            name="org"
+            value={org}
+            onChange={(e) => setOrg(e.target.value)}
+            options={[{ value: "", label: "A new restaurant" }, ...orgs.map((o) => ({ value: o.id, label: o.name }))]}
+            hint={org ? "They see this restaurant as it is now, with no setup." : "They start with setup, in their own empty workspace."}
+          />
+        )}
+        {orgs && !org && <TextField label="Restaurant" name="restaurant" />}
         <TextField label="Their name" name="name" />
-        <TextField label="Their email" name="email" type="email" hint="They become the restaurant's admin and can invite their team." />
+        <TextField label="Their email" name="email" type="email" hint={org ? undefined : "They become the restaurant's admin and can invite their team."} />
+        {org && <Select label="Role" name="role" value={role} onChange={(e) => setRole(e.target.value as AccessRole)} hint={ACCESS_ROLES[role].can} options={[...ROLE_LIST].reverse().map((r) => ({ value: r, label: ACCESS_ROLES[r].label }))} />}
         {error && <p role="alert" className="text-body-md text-(--color-text-danger)">{error}</p>}
         <div className="flex justify-end gap-2">
           <Button size="small" onClick={onClose}>Cancel</Button>

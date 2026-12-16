@@ -24,7 +24,7 @@ import { useAccounts } from "@/lib/admin/store";
 //   user in a ReportTable (search, Status / Data / Onboarding filters, sort, pages). Opening a user
 //   enters their workspace (components/admin/Workspace). Rows can be ticked for bulk actions in a bar
 //   at the bottom. Dummy data;
-//   Customers — the real restaurants (components/admin/Customers). "Add customer" makes one and emails its admin.
+//   Customers — the real restaurants (components/admin/Customers). "Invite someone" adds one, or invites to one already there.
 
 const plural = (n: number, w: string) => `${n} ${w}${n === 1 ? "" : "s"}`;
 const pending = (a: Account) => a.status === "invited" || a.status === "onboarding" || a.status === "stalled";
@@ -109,7 +109,7 @@ export function ClientsHome() {
           ))}
         </div>
         <Button type="primary" size="tiny" onClick={() => (setTab("customers"), setAdding(true))} iconLeft={<Plus aria-hidden />}>
-          Add customer
+          Invite someone
         </Button>
       </div>
 
