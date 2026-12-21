@@ -36,7 +36,7 @@ export type Msg = {
 };
 type NewMsg = Omit<Msg, "id" | "at">;
 type Then = { covered: string; by: string } | "team-take";
-type Later = { at: number; chat: ChatId; msg?: NewMsg; then?: Then };
+type Later = { at: number; /** KoreFi shows as typing until then. */ soon?: boolean; chat: ChatId; msg?: NewMsg; then?: Then };
 export type TaskId = "checklist" | "count" | "delivery" | "buy" | "week" | "cover";
 /** `note`: how it went, once it's done. */
 export type Task = { id: TaskId; done: boolean; note: string };
@@ -142,7 +142,7 @@ export const openAsk = (s: StaffState, id: ChatId) => s.chats[id].findLast((m) =
 /** What to do now: the newest thing asked. Nothing once the day is over. */
 export const due = (s: StaffState) => (s.day === "over" ? undefined : s.tasks.findLast((t) => !t.done));
 /** KoreFi is about to answer here. */
-export const typing = (s: StaffState, id: ChatId) => s.later.some((l) => l.chat === id && l.msg?.who === "korefi" && l.at - (s.chats[id].at(-1)?.at ?? 0) < 3_000);
+export const typing = (s: StaffState, id: ChatId) => s.later.some((l) => l.chat === id && l.soon);
 /** Every shift from today on, soonest first. */
 export const shifts = (s: StaffState): Shift[] => [s.today, ...(s.week.some((x) => x.date === s.next.date) ? [] : [s.next]), ...s.week].sort((a, b) => a.date.localeCompare(b.date));
 export const nextShift = (s: StaffState) => shifts(s).find((x) => x.date > s.date && (x.state === "on" || x.state === "asked")) ?? s.next;
@@ -155,7 +155,7 @@ function put(s: StaffState, chat: ChatId, m: NewMsg, at: number) {
 }
 /** KoreFi says something in a moment. */
 function reply(s: StaffState, chat: ChatId, text: string, now: number, more: Partial<NewMsg> = {}, after = REPLY, then?: Then): undefined {
-  s.later.push({ at: now + after, chat, msg: { who: "korefi", text, ...more }, then });
+  s.later.push({ at: now + after, soon: after < 3_000, chat, msg: { who: "korefi", text, ...more }, then });
 }
 const yours = (sh: Shift, detail: string): Row => ({ shift: { ...sh }, detail });
 const task = (s: StaffState, id: TaskId) => s.tasks.find((t) => t.id === id);
