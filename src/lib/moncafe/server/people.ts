@@ -6,7 +6,7 @@ import { GATE_COOKIE, gateEnabled, gateUsers, readSession } from "@/lib/gate";
 import { db, dbConfigured, everyOrg } from "./db";
 import { DEMO_ORG, isDemoOrg } from "./org";
 import { orgById } from "./orgs";
-import { isAccessRole, type AccessRole, type LogAction, type LogEntry, type Me, type PersonView } from "../people";
+import { accessFor, savedAccess, type Access, type LogAction, type LogEntry, type Me, type PersonView } from "../people";
 import { describeChanges, type FlowDefinition } from "../pieces";
 
 export const PERSON_PIECE = "workspace-person";
@@ -28,7 +28,8 @@ const PRIVATE = new Set([PERSON_PIECE, INVITE_PIECE, SALES_PIECE, SETUP_PIECE, L
 export const NOT_PRIVATE = `not.in.(${[...PRIVATE].join(",")})`;
 export const isPrivatePiece = (piece: string) => PRIVATE.has(piece);
 
-type PersonMeta = { name: string; role: AccessRole; addedBy?: string; /** Sessions from before this (ms) have ended. */ sessionsFrom?: number };
+/** Read the access with savedAccess: it may be from before the roles changed. */
+type PersonMeta = Partial<Access> & { name: string; addedBy?: string; /** Sessions from before this (ms) have ended. */ sessionsFrom?: number };
 export type PersonRow = { id: string; org: string; piece: string; name: string; secret: string; meta: PersonMeta; created_at: string };
 
 const CACHE_MS = 5_000;
@@ -62,8 +63,8 @@ const nameFrom = (email: string) =>
 
 export async function listPeople(): Promise<PersonView[]> {
   // DEMO_USERS are KoreFi's own logins, all in the demo org.
-  const fixed = (isDemoOrg() ? [...gateUsers().keys()] : []).map((email): PersonView => ({ id: email, email, name: nameFrom(email), role: "admin", fixed: true }));
-  const added = (await orgPeople()).filter((r) => !gateUsers().has(r.name)).map((r): PersonView => ({ id: r.id, email: r.name, name: r.meta.name, role: r.meta.role, fixed: false, addedAt: r.created_at, addedBy: r.meta.addedBy }));
+  const fixed = (isDemoOrg() ? [...gateUsers().keys()] : []).map((email): PersonView => ({ id: email, email, name: nameFrom(email), ...accessFor("owner"), fixed: true }));
+  const added = (await orgPeople()).filter((r) => !gateUsers().has(r.name)).map((r): PersonView => ({ id: r.id, email: r.name, name: r.meta.name, ...(savedAccess(r.meta) ?? accessFor("viewer")), fixed: false, addedAt: r.created_at, addedBy: r.meta.addedBy }));
   return [...fixed, ...added];
 }
 
@@ -76,13 +77,14 @@ export async function personOf(token: string | undefined): Promise<Me | null> {
 /** The person with this email, if they still have access and whatever proves it's them was issued (ms) since their
  *  password was last reset and since they were added. */
 export async function personBy(email: string, issued: number): Promise<Me | null> {
-  if (gateUsers().has(email)) return { email, name: nameFrom(email), role: "admin", gate: true, org: DEMO_ORG, team: true };
+  if (gateUsers().has(email)) return { email, name: nameFrom(email), ...accessFor("owner"), gate: true, org: DEMO_ORG, team: true };
   // Not in what's kept: they may have been added in the last few seconds.
   const r = (await personRow(email)) ?? (await personRow(email, true));
   // A minute's slack: the database and this server don't share a clock.
-  if (!r || !isAccessRole(r.meta.role) || issued < (r.meta.sessionsFrom ?? 0) || issued + 60_000 < Date.parse(r.created_at)) return null;
+  const access = r && savedAccess(r.meta);
+  if (!r || !access || issued < (r.meta.sessionsFrom ?? 0) || issued + 60_000 < Date.parse(r.created_at)) return null;
   const org = await orgById(r.org);
-  return org && { email: r.name, name: r.meta.name, role: r.meta.role, gate: true, org, team: false };
+  return org && { email: r.name, name: r.meta.name, ...access, gate: true, org, team: false };
 }
 
 function cookieOf(req: Request): string | undefined {
@@ -96,7 +98,7 @@ function cookieOf(req: Request): string | undefined {
 
 /** Who is asking. With sign-in off (no DEMO_USERS: a developer's computer) it's an unnamed admin. */
 export async function whoIs(req: Request): Promise<Me | null> {
-  if (!gateEnabled()) return { email: "", name: "Someone on this computer", role: "admin", gate: false, org: DEMO_ORG, team: true };
+  if (!gateEnabled()) return { email: "", name: "Someone on this computer", ...accessFor("owner"), gate: false, org: DEMO_ORG, team: true };
   return personOf(cookieOf(req));
 }
 

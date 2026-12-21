@@ -4,7 +4,7 @@ import { freeEmail, invite, LinkError, openInvites } from "@/lib/moncafe/server/
 import { DEMO_ORG, withOrg } from "@/lib/moncafe/server/org";
 import { addOrg } from "@/lib/moncafe/server/orgs";
 import { orgPeople, record } from "@/lib/moncafe/server/people";
-import type { OrgView } from "@/lib/moncafe/people";
+import { accessFor, type OrgView } from "@/lib/moncafe/people";
 
 export const dynamic = "force-dynamic";
 
@@ -22,7 +22,7 @@ export const GET = teamHandler(async () => {
   return Response.json(list);
 });
 
-/** Adds a customer: { restaurant, name, email } → a new, empty org and an invite for its first admin. */
+/** Adds a customer: { restaurant, name, email } → a new, empty org and an invite for its first owner. */
 export const POST = teamHandler(async (req, me) => {
   const body = (await req.json().catch(() => ({}))) as { restaurant?: unknown; name?: unknown; email?: unknown };
   const restaurant = String(body.restaurant ?? "").replace(/\s+/g, " ").trim().slice(0, 80);
@@ -32,8 +32,8 @@ export const POST = teamHandler(async (req, me) => {
   await freeEmail(body.email);
   const org = await addOrg(restaurant);
   return withOrg(org, async () => {
-    const sent = await invite(req, { name: body.name, email: body.email, role: "admin" });
-    await record(req, { action: "people", text: `Set up ${restaurant} and invited its admin`, detail: sent.email }, me);
+    const sent = await invite(req, { name: body.name, email: body.email, access: accessFor("owner") });
+    await record(req, { action: "people", text: `Set up ${restaurant} and invited its owner`, detail: sent.email }, me);
     return Response.json(sent);
   });
 });

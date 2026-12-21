@@ -6,18 +6,20 @@ import { createHash, randomBytes } from "node:crypto";
 import { gateUsers } from "@/lib/gate";
 import { db, everyOrg } from "./db";
 import { mailConfigured, sendLinkEmail, siteUrl } from "./mail";
-import { currentOrg, withOrg, type Org } from "./org";
+import { currentOrg, isDemoOrg, withOrg, type Org } from "./org";
 import { orgById } from "./orgs";
 import { hashPassword, newPassword } from "./passwords";
 import { forgetPeople, INVITE_PIECE, orgPeople, PERSON_PIECE, personRow, record, type PersonRow } from "./people";
-import type { AccessRole, InviteView, LinkSent } from "../people";
+import { getKnowledge } from "./knowledge";
+import { accessFor, isRole, mayChange, savedAccess, type Access, type InviteView, type LinkSent, type Me } from "../people";
 
 const DAY = 24 * 60 * 60_000;
 const LASTS = { join: 7 * DAY, reset: 60 * 60_000 };
 export type LinkKind = keyof typeof LASTS;
 export const PASSWORD_MIN = 10;
 
-type Meta = { kind: LinkKind; name: string; role: AccessRole; by?: string; until: number; sentAt: number };
+/** An invite carries the access they get; a password link none. */
+type Meta = Partial<Access> & { kind: LinkKind; name: string; by?: string; until: number; sentAt: number };
 type Row = { id: string; org: string; name: string; secret: string; meta: Meta; created_at: string };
 
 /** A problem the person can fix: shown to them as it is. */
@@ -37,20 +39,34 @@ export async function freeEmail(v: unknown): Promise<string> {
 
 const rowsOf = (kind: LinkKind, more: Record<string, string> = {}) => db.select<Row>("mc_connections", { piece: `eq.${INVITE_PIECE}`, "meta->>kind": `eq.${kind}`, order: "created_at.asc", ...more });
 
+const accessIn = (r: Row): Access => savedAccess(r.meta) ?? accessFor("viewer");
+
+/** The access asked for, if whoever is asking may give it. */
+export async function wantedAccess(me: Me, b: { role?: unknown; admin?: unknown; outlets?: unknown }): Promise<Access> {
+  if (!isRole(b.role)) throw new LinkError("Pick a role.");
+  if (!me.team && !mayChange(me, b.role)) throw new LinkError("Only an owner can make someone an owner.");
+  if (b.role === "staff" && !isDemoOrg()) throw new LinkError("The phone app for staff isn't ready for this restaurant yet.");
+  const access = accessFor(b.role, b.admin, b.outlets);
+  const known = (await getKnowledge()).outlets.map((o) => o.name);
+  if (access.outlets.some((o) => !known.includes(o))) throw new LinkError("One of those outlets isn't in My restaurant any more. Choose again.");
+  if (access.role === "staff" && !access.outlets.length) throw new LinkError("Choose where they work.");
+  return access;
+}
+
 /** The org's invites that haven't been accepted. */
-export const openInvites = async (): Promise<InviteView[]> => (await rowsOf("join")).map((r) => ({ id: r.id, email: r.name, name: r.meta.name, role: r.meta.role, by: r.meta.by, sentAt: new Date(r.meta.sentAt).toISOString(), expired: r.meta.until < Date.now() }));
+export const openInvites = async (): Promise<InviteView[]> => (await rowsOf("join")).map((r) => ({ id: r.id, email: r.name, name: r.meta.name, ...accessIn(r), by: r.meta.by, sentAt: new Date(r.meta.sentAt).toISOString(), expired: r.meta.until < Date.now() }));
 
 /**
  * Makes the link and emails it. The same person's earlier link of that kind stops working. When it can't be emailed the
  * link still works, and `why` says so: whoever asked sends it on themselves.
  */
-async function send(req: Request, kind: LinkKind, p: { email: string; name: string; role: AccessRole; by?: string }): Promise<LinkSent> {
+async function send(req: Request, kind: LinkKind, p: { email: string; name: string; access?: Access; by?: string }): Promise<LinkSent> {
   const site = siteUrl(req);
   if (!site) throw new LinkError("Set APP_URL to this site's address first, so the link goes to the right place.");
   for (const old of await rowsOf(kind, { name: `eq.${p.email}` })) await db.remove("mc_connections", old.id);
   const token = randomBytes(32).toString("base64url");
   const now = Date.now();
-  const meta: Meta = { kind, name: p.name, role: p.role, by: p.by, until: now + LASTS[kind], sentAt: now };
+  const meta: Meta = { kind, name: p.name, ...p.access, by: p.by, until: now + LASTS[kind], sentAt: now };
   await db.insert("mc_connections", { piece: INVITE_PIECE, name: p.email, secret: hash(token), meta });
   const url = `${site}/invite#${token}`;
   const org = currentOrg().name;
@@ -68,18 +84,19 @@ async function send(req: Request, kind: LinkKind, p: { email: string; name: stri
 }
 
 /** Invites someone to the current org. */
-export async function invite(req: Request, p: { email: unknown; name: unknown; role: AccessRole; by?: string }): Promise<LinkSent> {
+export async function invite(req: Request, p: { email: unknown; name: unknown; access: Access; by?: string }): Promise<LinkSent> {
   const name = String(p.name ?? "").trim().slice(0, 80);
   if (!name) throw new LinkError("Add their name.");
-  return send(req, "join", { email: await freeEmail(p.email), name, role: p.role, by: p.by });
+  return send(req, "join", { email: await freeEmail(p.email), name, access: p.access, by: p.by });
 }
 
-const openInvite = async (id: string) => (await rowsOf("join", { id: `eq.${id}` }))[0] ?? null;
+/** An open invite. */
+export const openInvite = async (id: string) => (await rowsOf("join", { id: `eq.${id}` }))[0] ?? null;
 
 /** The same invite with a new link; the old one stops working. Null: accepted or cancelled since. */
 export async function resend(req: Request, id: string, by?: string): Promise<LinkSent | null> {
   const r = await openInvite(id);
-  return r && send(req, "join", { email: await freeEmail(r.name), name: r.meta.name, role: r.meta.role, by: by ?? r.meta.by });
+  return r && send(req, "join", { email: await freeEmail(r.name), name: r.meta.name, access: accessIn(r), by: by ?? r.meta.by });
 }
 
 export async function cancelInvite(id: string): Promise<string | null> {
@@ -89,7 +106,7 @@ export async function cancelInvite(id: string): Promise<string | null> {
 }
 
 /** A password link for someone in the current org. */
-const resetFor = (req: Request, person: { name: string; meta: { name: string; role: AccessRole } }) => send(req, "reset", { email: person.name, name: person.meta.name, role: person.meta.role });
+const resetFor = (req: Request, person: { name: string; meta: { name: string } }) => send(req, "reset", { email: person.name, name: person.meta.name });
 
 /** An admin resets someone: they're signed out everywhere, the old password stops working, and a link lets them choose another. */
 export async function resetPerson(req: Request, person: PersonRow): Promise<LinkSent> {
@@ -153,7 +170,7 @@ export async function redeem(req: Request, token: unknown, p: { password: unknow
       } else {
         await freeEmail(email);
         const name = String(p.name ?? "").trim().slice(0, 80) || row.meta.name;
-        await db.insert("mc_connections", { piece: PERSON_PIECE, name: email, secret, meta: { name, role: row.meta.role, addedBy: row.meta.by } });
+        await db.insert("mc_connections", { piece: PERSON_PIECE, name: email, secret, meta: { name, ...accessIn(row), addedBy: row.meta.by } });
         await record(req, { action: "people", text: "Accepted their invite" }, { email, name });
       }
       forgetPeople();

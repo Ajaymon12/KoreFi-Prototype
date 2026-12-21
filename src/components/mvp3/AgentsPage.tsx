@@ -164,7 +164,7 @@ export function AgentCard({ c, real, plain = false }: { c: Card; real: boolean; 
         <Link href={`/agent?id=${c.id}`} className="min-w-0 flex-1 truncate text-body-lg font-medium text-(--color-text-primary) outline-none after:absolute after:inset-0 after:rounded-xlarge focus-visible:after:outline-2 focus-visible:after:outline-offset-2 focus-visible:after:outline-(--color-focus-primary)">
             {c.title}
           </Link>
-        {flowCard && <CardMenu c={c} onDuplicate={me && allows(me.role, "editor") ? () => void duplicateFlow() : undefined} />}
+        {flowCard && <CardMenu c={c} onDuplicate={me && allows(me, "editor") ? () => void duplicateFlow() : undefined} />}
         {w && (
           <CardMenu
             c={c}
@@ -290,7 +290,7 @@ export function AgentsPage() {
       <PageHeader
         title="Agents"
         actions={
-          !account.limited && (account.id !== "moncafe" || (me && allows(me.role, "editor"))) && (
+          !account.limited && (account.id !== "moncafe" || (me && allows(me, "editor"))) && (
             <Button type="primary" size="small" className="[&_svg]:size-4" iconLeft={<Plus aria-hidden />} onClick={() => router.push(account.id === "moncafe" ? "/agent?id=new-flow" : `/agent?id=${newAgent()}`)}>
               New agent
             </Button>

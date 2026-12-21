@@ -12,7 +12,7 @@ import { fillSheetConnections, type ConnectionRow, type FlowRow } from "../engin
 import { createIssue, linearConfigured } from "../linear";
 import { readLog, record, recordEdit } from "../people";
 import { stepChanges } from "../../flowEdit";
-import { allows, type AccessRole, type Me } from "../../people";
+import { allows, type Level, type Me } from "../../people";
 import { fromSteps, missing, sameFlow, toSteps, triggerLabel, type Step } from "../../pieces";
 import { originOf } from "./auth";
 import { addInfo, INFO_SCHEMA, InfoError, readRestaurant } from "./restaurant";
@@ -44,7 +44,7 @@ const forWorkflows = (restaurant: string) => `KoreFi runs agents for a restauran
 
 export class ToolError extends Error {}
 type Args = Record<string, unknown>;
-type McpTool = { name: string; title: string; description: string; need: AccessRole; inputSchema: Record<string, unknown>; annotations: Record<string, boolean>; run: (a: Args, req: Request, me: Me) => Promise<unknown> };
+type McpTool = { name: string; title: string; description: string; need: Level; inputSchema: Record<string, unknown>; annotations: Record<string, boolean>; run: (a: Args, req: Request, me: Me) => Promise<unknown> };
 
 const READ = { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false };
 const ID = { type: "string", description: "The workflow's id, from list_workflows." };
@@ -328,12 +328,12 @@ const TOOLS: McpTool[] = [
   },
 ];
 
-export const toolsFor = (me: Me) => TOOLS.filter((t) => allows(me.role, t.need)).map(({ name, title, description, inputSchema, annotations }) => ({ name, title, description, inputSchema, annotations: { title, ...annotations } }));
+export const toolsFor = (me: Me) => TOOLS.filter((t) => allows(me, t.need)).map(({ name, title, description, inputSchema, annotations }) => ({ name, title, description, inputSchema, annotations: { title, ...annotations } }));
 
 export async function callTool(name: string, args: Args, req: Request, me: Me): Promise<string> {
   const t = TOOLS.find((x) => x.name === name);
   if (!t) throw new ToolError(`There's no tool called ${name}.`);
-  if (!allows(me.role, t.need)) throw new ToolError("This KoreFi login can look but not change anything. An admin can make it an Editor in Settings → Users and access.");
+  if (!allows(me, t.need)) throw new ToolError("This KoreFi login can look but not change anything. An admin can make it a Manager in Settings → Users and access.");
   const out = await t.run(args, req, me);
   return typeof out === "string" ? out : JSON.stringify(out);
 }

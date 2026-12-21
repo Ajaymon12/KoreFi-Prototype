@@ -5,7 +5,7 @@ import { useEffect, useEffectEvent, useRef, useState } from "react";
 import { Download, FileSpreadsheet, Upload } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { mc, useMc } from "@/lib/moncafe/client";
-import type { AccessRole } from "@/lib/moncafe/people";
+import { allows, type Me } from "@/lib/moncafe/people";
 import type { SalesPreview, SalesSummary } from "@/lib/moncafe/sales";
 import { plainInline, plainPrimary, plainSecondary, plainText } from "./PlainPage";
 
@@ -17,7 +17,7 @@ const box = "rounded-medium bg-[#f7f5f3] dark:bg-white/5";
 
 /** `onChange`: the saved sales changed. `children`: what comes after, left out while a file waits to be saved so it can't be
  *  passed over by mistake. */
-export function SalesUpload({ role, queue = [], onChange, children }: { /** Files already given, checked one after another. */ queue?: File[]; role: AccessRole; onChange?: () => void; children?: React.ReactNode }) {
+export function SalesUpload({ me, queue = [], onChange, children }: { /** Files already given, checked one after another. */ queue?: File[]; me: Me; onChange?: () => void; children?: React.ReactNode }) {
   const saved = useMc(() => mc.sales());
   const input = useRef<HTMLInputElement>(null);
   const [picked, setPicked] = useState<{ file: File; preview: SalesPreview } | null>(null);
@@ -73,7 +73,7 @@ export function SalesUpload({ role, queue = [], onChange, children }: { /** File
       )}
       <p role="status" className={done ? "text-body-md text-(--color-text-primary)" : "sr-only"}>{done}</p>
 
-      {role === "viewer" ? (
+      {!allows(me, "editor") ? (
         !saved.data && <p className="text-body-md text-(--color-text-secondary)">No sales uploaded yet. Someone with editor or admin access can add them.</p>
       ) : p ? (
         <div className={cn(box, "p-4")}>
@@ -144,7 +144,7 @@ export function SalesUpload({ role, queue = [], onChange, children }: { /** File
             Download the Excel template
           </a>
           {saved.data &&
-            role === "admin" &&
+            allows(me, "admin") &&
             (removing ? (
               <div className="flex flex-wrap items-center gap-2 text-body-md text-(--color-text-primary)">
                 <span className="mr-auto">Remove all uploaded sales? This can&apos;t be undone.</span>

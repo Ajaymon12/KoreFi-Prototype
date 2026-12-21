@@ -38,7 +38,7 @@ export function FlowBuilder({ flowId, agentId, title, runId }: Props) {
         <Loader className="size-6 animate-spin text-(--color-text-tertiary)" />
       </div>
     );
-  return <Builder key={flow.data.id} canEdit={allows(me.role, "editor")} initial={flow.data} agentId={agentId} title={title} runId={runId ?? null} />;
+  return <Builder key={flow.data.id} canEdit={allows(me, "editor")} initial={flow.data} agentId={agentId} title={title} runId={runId ?? null} />;
 }
 
 type Picker = { anchor: DOMRect; after: number; replace?: boolean } | null;
@@ -313,7 +313,7 @@ function Builder({ initial, canEdit, agentId, title, runId }: { initial: FlowVie
               ) : !canEdit ? (
                 <Notice>
                   <Info className="size-4 shrink-0 text-(--color-text-secondary)" aria-hidden />
-                  <span className="pr-2.5">You can look around but not change this agent. Ask an admin for Editor access.</span>
+                  <span className="pr-2.5">You can look around but not change this agent. Ask an admin to make you a manager.</span>
                 </Notice>
               ) : unpublished && !flow.state?.published ? (
                 <Notice>
