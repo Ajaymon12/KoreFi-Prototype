@@ -4,7 +4,7 @@
 import { db } from "./db";
 import { fillSheetConnections, type FlowRow } from "./engine";
 import { approvalsFor, fingerprint, sendingSteps } from "../access";
-import { TEMPLATES, fromSteps, toSteps, type FlowDefinition, type Step } from "../pieces";
+import { PAYOUT_DASHBOARD_STEP, TEMPLATES, fromSteps, toSteps, type FlowDefinition, type Step } from "../pieces";
 
 /**
  * The labor agents read clock-ins from a Timesheets sheet (standing in for the POS) since 2026-12-07. Their flows
@@ -74,6 +74,21 @@ async function withSheets(f: FlowRow): Promise<FlowRow> {
     const filled = ready ? upgraded : await fillSheetConnections(upgrade(f.state?.skillId, steps, false));
     return JSON.stringify(filled) !== JSON.stringify(steps) ? fromSteps(filled) : def;
   };
+  // Payout reconciliation was a three-step AI summary until 2026-12-17: one never published or changed becomes the matching flow.
+  const old = toSteps(f.definition);
+  if (f.state?.skillId === "payouts" && !f.state.published && old.length === 3 && old[1].op === "agent" && String(old[1].input.instructions ?? "").startsWith("Reconcile last week's delivery-app money"))
+    return db.update<FlowRow>("mc_flows", f.id, { definition: fromSteps(TEMPLATES.find((t) => t.skillId === "payouts")!.steps) });
+  // It gained the Payout check dashboard on 2026-12-18: a matching flow without it gets the step, published or not.
+  if (f.state?.skillId === "payouts") {
+    const withDash = (def?: FlowDefinition) => {
+      const s = def && toSteps(def);
+      if (!s || !s.some((x) => x.op === "match_orders") || s.some((x) => x.op === "update_dashboard")) return def;
+      const name = s.some((x) => x.name === PAYOUT_DASHBOARD_STEP.name) ? `step_${s.length + 1}` : PAYOUT_DASHBOARD_STEP.name;
+      return fromSteps([...s, { ...PAYOUT_DASHBOARD_STEP, name }]);
+    };
+    const [d, p] = [withDash(f.definition), withDash(f.state.published)];
+    if (d !== f.definition || p !== f.state.published) return db.update<FlowRow>("mc_flows", f.id, { definition: d, state: { ...f.state, published: p } });
+  }
   const definition = await fill(f.definition);
   const published = await fill(f.state?.published);
   // Auto ordering became the Inventory agent (2026-12-11, the owner's call): its new name, and its sending steps

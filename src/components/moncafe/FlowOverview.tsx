@@ -325,27 +325,60 @@ function StatusDot({ status, size = 24 }: { status: keyof typeof ICON; size?: nu
   );
 }
 
+/** The dashboard a run updated (its Update Dashboard step worked), else nothing. */
+function dashboardOf(run: RunView, steps: Step[]): string | undefined {
+  const done = run.steps.find((r) => r.status === "succeeded" && steps.find((s) => s.name === r.name)?.op === "update_dashboard");
+  if (!done) return undefined;
+  const id = String(done.input?.dashboard ?? steps.find((s) => s.name === done.name)?.input.dashboard ?? "");
+  return id ? `/dashboard?id=dash-${id}` : undefined;
+}
+
 /** A run, closed: how it went, how it started, when. Open: each step in order, and what it came back with. */
 function RunRow({ run, steps, canvasHref, open, onToggle }: { run: RunView; steps: Step[]; canvasHref: string; open: boolean; onToggle: () => void }) {
   const [step, setStep] = useState<string | null>(null);
   const failed = run.steps.find((s) => s.status === "failed");
   const headline = run.status === "running" ? "Running…" : run.status === "paused" ? `Waiting at “${run.steps.find((s) => s.status === "waiting")?.title ?? "a step"}”` : run.status === "succeeded" ? "Worked" : `Stopped at “${failed?.title ?? "a step"}”`;
+  // A run that updated a dashboard opens it; the chevron still shows its steps.
+  const dashHref = dashboardOf(run, steps);
+  const summary = (
+    <>
+      <StatusDot status={run.status} />
+      <span className="min-w-0 flex-1">
+        <span className="block truncate text-body-md font-medium text-(--color-text-primary)">{headline}</span>
+        <span className="block truncate text-body-sm text-(--color-text-secondary)">
+          {STARTED[run.trigger] ?? run.trigger} · {when(run.started_at)}
+          {dashHref && " · Open the dashboard"}
+        </span>
+      </span>
+      <span className="shrink-0 text-body-sm tabular-nums text-(--color-text-secondary)">{took(run)}</span>
+    </>
+  );
+  const chevron = <ChevronDown className={cn("size-4 shrink-0 text-(--color-text-tertiary) transition-transform", open && "rotate-180")} aria-hidden />;
   return (
     <li>
-      <button type="button" onClick={onToggle} aria-expanded={open} className="flex w-full items-center gap-3 px-4 py-3 text-left hover:bg-(--color-neutral-lightest)">
-        <StatusDot status={run.status} />
-        <span className="min-w-0 flex-1">
-          <span className="block truncate text-body-md font-medium text-(--color-text-primary)">{headline}</span>
-          <span className="block truncate text-body-sm text-(--color-text-secondary)">
-            {STARTED[run.trigger] ?? run.trigger} · {when(run.started_at)}
-          </span>
-        </span>
-        <span className="shrink-0 text-body-sm tabular-nums text-(--color-text-secondary)">{took(run)}</span>
-        <ChevronDown className={cn("size-4 shrink-0 text-(--color-text-tertiary) transition-transform", open && "rotate-180")} aria-hidden />
-      </button>
+      {dashHref ? (
+        <div className="flex items-center hover:bg-(--color-neutral-lightest)">
+          <Link href={dashHref} className="flex min-w-0 flex-1 items-center gap-3 py-3 pl-4 text-left">
+            {summary}
+          </Link>
+          <button type="button" onClick={onToggle} aria-expanded={open} aria-label={open ? "Hide the steps" : "Show the steps"} className="grid size-11 shrink-0 place-items-center">
+            {chevron}
+          </button>
+        </div>
+      ) : (
+        <button type="button" onClick={onToggle} aria-expanded={open} className="flex w-full items-center gap-3 px-4 py-3 text-left hover:bg-(--color-neutral-lightest)">
+          {summary}
+          {chevron}
+        </button>
+      )}
       {open && (
         <div className="border-t border-(--color-border-default) bg-(--color-background-primary) px-4 py-3">
-          <div className="mb-2 flex justify-end">
+          <div className="mb-2 flex justify-end gap-4">
+            {dashHref && (
+              <Link href={dashHref} className="inline-flex items-center gap-1 text-body-sm text-(--color-text-clickable) underline-offset-2 hover:underline">
+                Open the dashboard <ArrowRight className="size-3.5" aria-hidden />
+              </Link>
+            )}
             <Link href={canvasHref} className="inline-flex items-center gap-1 text-body-sm text-(--color-text-clickable) underline-offset-2 hover:underline">
               Show on canvas <ArrowRight className="size-3.5" aria-hidden />
             </Link>

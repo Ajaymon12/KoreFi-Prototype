@@ -8,6 +8,7 @@ import { PREFERENCE_MAX, type Preference } from "../knowledge";
 import { chatWithTools, type ChatMessage, type ToolSpec } from "./ai";
 import { chargebackReport, PERIOD_LABEL, salesReport, type Period } from "./data";
 import { getCosts } from "./costs";
+import { payoutCheck } from "./payouts";
 import { changePreference, getKnowledge, withKnowledge } from "./knowledge";
 import { forecastFrom, getTimesheets, leakageFrom, watchOvertime } from "./labor";
 import { db } from "./db";
@@ -35,6 +36,14 @@ const TOOLS: Tool[] = [
     description: "Chargebacks the delivery apps charged and what KoreFi won back, by outlet, app, dish, reason and week. The `fmt` field has ready-to-quote values.",
     parameters: { type: "object", properties: { period: { type: "string", enum: PERIODS, description: "Which period. Default last_week." } } },
     run: async (a) => chargebackReport(periodArg(a, "last_week")),
+  },
+  {
+    group: "sales",
+    name: "get_payout_check",
+    description:
+      "Last week's delivery payouts: where the money went (sales before promotions, commission, promotions, ads, error charges, what the apps paid), per app too, and every order matched between the apps and the POS (Toast): problems found, and `differences`: where an app and the POS show different sales at an outlet, with why. Use it for any question about payouts, what the apps kept, or why Toast and an app don't match. Only last week. It doesn't see the bank. Its sales are before promotions, so they're higher than get_sales.",
+    parameters: { type: "object", properties: {} },
+    run: async () => payoutCheck(),
   },
   {
     group: "sales",

@@ -37,7 +37,7 @@ export function agentGroups(v: unknown): string[] {
   return picked.length ? picked : PRESETS.all;
 }
 const agentReads = (v: unknown) => AGENT_GROUPS.filter((g) => agentGroups(v).includes(g.id)).flatMap((g) => g.reads);
-export const DASHBOARDS: Record<string, string> = { chargebacks: "Chargebacks", pnl: "Daily P&L", schedule: "Staff schedule", leakage: "Labor leakage", forecast: "Labor forecast", payroll: "Payroll check", inventory: "Stock & orders" };
+export const DASHBOARDS: Record<string, string> = { chargebacks: "Chargebacks", pnl: "Daily P&L", schedule: "Staff schedule", leakage: "Labor leakage", forecast: "Labor forecast", payroll: "Payroll check", inventory: "Stock & orders", payouts: "Payout check" };
 const FROM_EARLIER = "Data from earlier steps";
 
 /** The step's access. `trigger`: the first step. */
@@ -61,6 +61,12 @@ export function accessOf(s: Pick<Step, "piece" | "op" | "input">): Access {
       return { reads: [sheet("Past shifts")] };
     case "korefi/get_chargebacks":
       return { reads: ["Chargebacks"] };
+    case "korefi/get_app_payouts":
+      return { reads: ["Delivery apps' payout reports (sample data for now)"] };
+    case "korefi/get_pos_orders":
+      return { reads: ["Delivery orders in the POS (sample data for now)"] };
+    case "korefi/match_orders":
+      return { reads: [FROM_EARLIER, "Chargebacks"] };
     case "korefi/get_sales":
       return { reads: ["Sales"] };
     case "korefi/build_pnl":

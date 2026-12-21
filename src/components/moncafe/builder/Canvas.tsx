@@ -786,7 +786,7 @@ function summary(s: Step, isTrigger: boolean): string {
 
 const isObj = (v: unknown): v is Record<string, unknown> => !!v && typeof v === "object" && !Array.isArray(v);
 /** The AI Agent's tools, as the owner would say them (server/agent.ts). */
-const TOOL_NAME: Record<string, string> = { get_sales: "sales", get_chargebacks: "chargebacks", get_costs: "cost settings", check_labor: "labor", get_restaurant_info: "your settings" };
+const TOOL_NAME: Record<string, string> = { get_sales: "sales", get_chargebacks: "chargebacks", get_payout_check: "payouts", get_costs: "cost settings", check_labor: "labor", get_restaurant_info: "your settings" };
 const stripHtml = (t: string) => t.replace(/<[^>]+>/g, "").replace(/&amp;/g, "&").replace(/&lt;/g, "<").replace(/&gt;/g, ">");
 
 function Empty({ text }: { text: string }) {
@@ -911,6 +911,45 @@ function Preview({ step, output }: { step: Step; output: unknown }) {
             {l}
           </p>
         ))}
+      </div>
+    );
+  }
+
+  if ((kind === "korefi/get_app_payouts" || kind === "korefi/get_pos_orders") && isObj(output) && Array.isArray(output.byApp))
+    return (
+      <div className="text-body-sm text-(--color-text-secondary)">
+        <p className="text-body-md font-medium text-(--color-text-primary)">
+          {Number(output.orders ?? 0).toLocaleString("en-US")} orders · {String(output.label ?? "")}
+        </p>
+        {(output.byApp as { app: string; sales: number; paid?: number }[]).map((a) => (
+          <p key={a.app} className="mt-1 flex justify-between gap-2 tabular-nums">
+            <span>{a.app}</span>
+            <span>
+              ${Math.round(a.sales).toLocaleString("en-US")}
+              {a.paid !== undefined && ` → $${Math.round(a.paid).toLocaleString("en-US")}`}
+            </span>
+          </p>
+        ))}
+      </div>
+    );
+
+  if (kind === "korefi/match_orders" && isObj(output) && isObj(output.fmt)) {
+    const f = output.fmt as Record<string, string>;
+    const lines = [["Sales", f.sales], ["Commission", `−${f.commission}`], ["Promotions", `−${f.promotions}`], ["Ads", `−${f.ads}`], ["Error charges", `−${f.errorCharges}`], ["Paid to you", f.paid]];
+    return (
+      <div className="text-body-sm text-(--color-text-secondary)">
+        <p className="text-body-md font-medium text-(--color-text-primary)">
+          {f.good} of {f.checked} check out
+        </p>
+        <p className="mt-1">{f.things}</p>
+        <dl className="mt-2 space-y-1 border-t border-(--color-border-default) pt-2 tabular-nums">
+          {lines.map(([l, v]) => (
+            <div key={l} className="flex justify-between gap-2 last:font-medium last:text-(--color-text-primary)">
+              <dt>{l}</dt>
+              <dd>{v}</dd>
+            </div>
+          ))}
+        </dl>
       </div>
     );
   }
