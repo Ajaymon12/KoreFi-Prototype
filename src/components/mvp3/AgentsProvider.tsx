@@ -23,6 +23,7 @@ import { triggerLabel } from "@/lib/moncafe/pieces";
 const TOOL_WORK: Record<string, string> = {
   get_sales: "Looked up sales",
   get_chargebacks: "Looked up chargebacks",
+  get_payout_check: "Matched last week's delivery orders with your POS",
   get_costs: "Read your cost settings",
   check_labor: "Checked labor",
   get_restaurant_info: "Read My restaurant",
@@ -196,6 +197,8 @@ function seedDashboards(account: Account): Dashboard[] {
       : []),
     // Its Inventory agent keeps this one (components/moncafe/InventoryDashboard): each outlet's count and order.
     ...(account.id === "moncafe" ? [{ id: "dash-inventory", title: "Stock & orders", workflow: "auto-ordering", agent: "operations" as const, config: DEFAULT_CONFIG, pinned: false, updated: "Daily 7:00 AM", automation: { schedule: "Daily, 7:00 AM", email: false, dashboard: true, telegram: true } }] : []),
+    // Its Payout reconciliation agent keeps this one (components/moncafe/PayoutDashboard): the week's money and what to check.
+    ...(account.id === "moncafe" ? [{ id: "dash-payouts", title: "Payout check", workflow: "payout-check", agent: "finance" as const, config: DEFAULT_CONFIG, pinned: false, updated: "Thu 8:00 AM", automation: { schedule: thu, email: false, dashboard: true, telegram: true } }] : []),
     ...(account.id === "moncafe" ? [{ id: "dash-schedule", title: "Staff schedule", workflow: "schedule", agent: "operations" as const, config: DEFAULT_CONFIG, pinned: false, updated: "Thu 8:00 AM", automation: { schedule: thu, email: false, dashboard: true, telegram: true } }] : []),
   ];
 }
@@ -699,7 +702,9 @@ export function AgentsProvider({ children }: { children: React.ReactNode }) {
             ...(r.choices?.length && { followUps: r.choices }),
             ...(r.flow
               ? { link: { label: `Review ${r.flow.name} (${r.flow.on ? "on" : "off"}, ${r.flow.runs})`, href: r.flow.link } }
-              : r.remembered?.length && { link: { label: "See your preferences", href: "/settings?section=preferences" } }),
+              : r.remembered?.length
+                ? { link: { label: "See your preferences", href: "/settings?section=preferences" } }
+                : r.tools.some((t) => t.tool === "get_payout_check" && t.ok) && { link: { label: "Orders to check (Excel)", href: "/api/moncafe/payouts" } }),
             ...(r.numbers.unverified.length && { look: { tone: "warning" as const, text: `Not found in KoreFi's numbers: ${r.numbers.unverified.join(", ")}. Treat these as estimates.` } }),
           };
         },

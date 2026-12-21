@@ -13,6 +13,7 @@ import { publicRequest } from "./website";
 import { downloadFile, escapeHtml, sendChatAction, sendMessage, type TgMessage } from "./telegram";
 import { fetchSheetRows, yesterdayVsLastWeek } from "./sheets";
 import { buildPnl } from "./pnl";
+import { appPayouts, payoutCheck, posOrders } from "./payouts";
 import { getKnowledge, withKnowledge } from "./knowledge";
 import { getCosts } from "./costs";
 import { buildSchedule, parseHistory, type Schedule, type StaffRecord } from "./schedule";
@@ -188,6 +189,16 @@ async function runAction(piece: string, op: string, input: Record<string, unknow
     }
     case "korefi/get_chargebacks":
       return chargebackReport(periodOf(input, "last_week"));
+    case "korefi/get_app_payouts":
+      return appPayouts();
+    case "korefi/get_pos_orders":
+      return posOrders();
+    case "korefi/match_orders": {
+      const [a, p] = [input.apps, input.pos].map((v) => (v && typeof v === "object" && "week" in v ? String(v.week) : ""));
+      if (!a || !p) throw new Error("This step needs Get App Payouts' and Get POS Orders' output.");
+      if (a !== p) throw new Error("The app payouts and the POS orders are from different weeks.");
+      return payoutCheck(new Date(), a);
+    }
     case "korefi/get_timesheets":
       return getTimesheets(Math.min(8, Math.max(1, Number(input.weeks) || 4)));
     case "korefi/find_leakage":

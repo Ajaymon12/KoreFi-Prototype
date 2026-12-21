@@ -1,7 +1,10 @@
-// A tiny .xlsx writer for prototype downloads: one sheet, a bold header row, text and number cells. No library: the
+// A tiny .xlsx writer for prototype downloads: one sheet, a bold header row, text, number, money and date cells. No library: the
 // workbook's XML parts go into an uncompressed ("stored") zip, which Excel, Numbers and Google Sheets all open.
 
-export type Cell = string | number;
+/** null: an empty cell. */
+export type Cell = string | number | null;
+/** How a column is stored: `money` as a number shown "$1,234.50", `date` as a real date (its cells are ISO days). */
+export type ColumnType = "money" | "date" | undefined;
 
 const enc = new TextEncoder();
 const esc = (s: string) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
@@ -66,19 +69,23 @@ const col = (i: number) => {
   return s;
 };
 
-/** A one-sheet workbook: `head` in bold, then `rows`. */
-export function xlsx(sheet: string, head: string[], rows: Cell[][], widths: number[] = []): Blob {
-  const cell = (v: Cell, ref: string, bold = false) =>
+/** An ISO day as Excel counts days. */
+const serial = (iso: string) => Date.parse(`${iso}T00:00:00Z`) / 86_400_000 + 25569;
+
+/** A one-sheet workbook: `head` in bold, then `rows`. `types` per column; `filter`: Excel's filter buttons on the header. */
+export function xlsx(sheet: string, head: string[], rows: Cell[][], widths: number[] = [], { types = [], filter = false }: { types?: ColumnType[]; filter?: boolean } = {}): Blob {
+  const cell = (v: Cell, ref: string, bold = false, type?: ColumnType) =>
+    v === null ? "" : type === "money" && typeof v === "number" ? `<c r="${ref}" s="2"><v>${v}</v></c>` : type === "date" && typeof v === "string" ? `<c r="${ref}" s="3"><v>${serial(v)}</v></c>` :
     typeof v === "number" ? `<c r="${ref}"${bold ? ' s="1"' : ""}><v>${v}</v></c>` : `<c r="${ref}" t="inlineStr"${bold ? ' s="1"' : ""}><is><t xml:space="preserve">${esc(v)}</t></is></c>`;
-  const row = (r: Cell[], i: number, bold = false) => `<row r="${i + 1}">${r.map((v, j) => cell(v, `${col(j)}${i + 1}`, bold)).join("")}</row>`;
+  const row = (r: Cell[], i: number, bold = false) => `<row r="${i + 1}">${r.map((v, j) => cell(v, `${col(j)}${i + 1}`, bold, bold ? undefined : types[j])).join("")}</row>`;
   const cols = widths.length ? `<cols>${widths.map((w, i) => `<col min="${i + 1}" max="${i + 1}" width="${w}" customWidth="1"/>`).join("")}</cols>` : "";
-  const ws = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><sheetViews><sheetView workbookViewId="0"><pane ySplit="1" topLeftCell="A2" activePane="bottomLeft" state="frozen"/></sheetView></sheetViews>${cols}<sheetData>${row(head, 0, true)}${rows.map((r, i) => row(r, i + 1)).join("")}</sheetData></worksheet>`;
+  const ws = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><sheetViews><sheetView workbookViewId="0"><pane ySplit="1" topLeftCell="A2" activePane="bottomLeft" state="frozen"/></sheetView></sheetViews>${cols}<sheetData>${row(head, 0, true)}${rows.map((r, i) => row(r, i + 1)).join("")}</sheetData>${filter ? `<autoFilter ref="A1:${col(head.length - 1)}${rows.length + 1}"/>` : ""}</worksheet>`;
   return zip([
     ["[Content_Types].xml", `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/><Override PartName="/xl/worksheets/sheet1.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/><Override PartName="/xl/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.styles+xml"/></Types>`],
     ["_rels/.rels", `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="xl/workbook.xml"/></Relationships>`],
     ["xl/workbook.xml", `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><sheets><sheet name="${esc(sheet.slice(0, 31))}" sheetId="1" r:id="rId1"/></sheets></workbook>`],
     ["xl/_rels/workbook.xml.rels", `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet1.xml"/><Relationship Id="rId2" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles" Target="styles.xml"/></Relationships>`],
-    ["xl/styles.xml", `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><styleSheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><fonts count="2"><font><sz val="11"/><name val="Calibri"/></font><font><b/><sz val="11"/><name val="Calibri"/></font></fonts><fills count="2"><fill><patternFill patternType="none"/></fill><fill><patternFill patternType="gray125"/></fill></fills><borders count="1"><border><left/><right/><top/><bottom/><diagonal/></border></borders><cellStyleXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/></cellStyleXfs><cellXfs count="2"><xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0"/><xf numFmtId="0" fontId="1" fillId="0" borderId="0" xfId="0" applyFont="1"/></cellXfs></styleSheet>`],
+    ["xl/styles.xml", `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><styleSheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><numFmts count="2"><numFmt numFmtId="164" formatCode="&quot;$&quot;#,##0.00;\\-&quot;$&quot;#,##0.00"/><numFmt numFmtId="165" formatCode="mmm d, yyyy"/></numFmts><fonts count="2"><font><sz val="11"/><name val="Calibri"/></font><font><b/><sz val="11"/><name val="Calibri"/></font></fonts><fills count="2"><fill><patternFill patternType="none"/></fill><fill><patternFill patternType="gray125"/></fill></fills><borders count="1"><border><left/><right/><top/><bottom/><diagonal/></border></borders><cellStyleXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/></cellStyleXfs><cellXfs count="4"><xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0"/><xf numFmtId="0" fontId="1" fillId="0" borderId="0" xfId="0" applyFont="1"/><xf numFmtId="164" fontId="0" fillId="0" borderId="0" xfId="0" applyNumberFormat="1"/><xf numFmtId="165" fontId="0" fillId="0" borderId="0" xfId="0" applyNumberFormat="1"/></cellXfs></styleSheet>`],
     ["xl/worksheets/sheet1.xml", ws],
   ]);
 }

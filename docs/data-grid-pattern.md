@@ -5,7 +5,7 @@ A spreadsheet-like table for **lists of records**: orders, chargebacks, stock it
 - Design: Figma **Korefi – Agents** › New Designs › Components › the "Data grid" blocks
   <https://www.figma.com/design/lLKhXbiNfFTu8fncJYaycH/Korefi---Agents?node-id=786-3207>
 - Reference: the Mercury Books transactions table, measured on 2026-12-21
-- State: designed, **not yet in code**
+- Code: `src/components/ui/DataGrid.tsx`. First used on **Payout check** (`src/components/moncafe/PayoutDashboard.tsx`, "Orders to check")
 
 ---
 
@@ -64,7 +64,7 @@ Choose the type by what the value **is**.
 | Type | Looks like | Aligned | In Excel |
 |---|---|---|---|
 | Text | Body/Medium | Left | Text |
-| Order ID | Underlined, opens the order in the delivery app | Left | Text, so leading zeros stay |
+| Order ID | Underlined, opens the delivery app (its portal home, until the reports carry a link to the order) | Left | Text, so leading zeros stay |
 | App | The app's 16px logo (`public/dashboard/`) and its name | Left | Text |
 | Date | "Dec 12". Add the year if it isn't this year | Left | A real date |
 | Figure | "$38.40", always with cents | Right | A real number with money format |
@@ -75,7 +75,7 @@ Choose the type by what the value **is**.
 Date uses the Text cell in Figma. Count uses the Figure cell.
 
 **Values**
-- No value: an en dash (–) on screen and an **empty cell** in Excel. Never show $0.00 for a missing figure, because zero is a real answer.
+- No value: an en dash (–) on screen and an **empty cell** in Excel. Never show $0.00 for a missing figure, because zero is a real answer: an app that reported the order and paid nothing shows $0.00.
 - Money out: a minus sign, "−$12.40". No brackets.
 - No red or green figures. If a row needs attention, the tag says why.
 - One line per cell, cut off with "…". The full text shows on hover and in the detail panel.
@@ -102,7 +102,7 @@ There is **no editing state**. Owner screens are report-only.
 
 **Sort.** The first click sorts down, the second up, the third goes back to the starting order. One column at a time. Rows with no value always go last.
 
-**Pinned.** The header stays on top. The row number and ID column stay on the left. A soft shadow shows when something is scrolled underneath.
+**Pinned.** The header stays on top. The row number and ID column stay on the left, the open arrow on the right. A soft shadow shows when something is scrolled underneath.
 
 **Select.** Click a cell. Drag or Shift-click for a range. Tick row numbers for whole rows. Cells and whole rows are never selected together: starting one clears the other.
 
@@ -118,6 +118,7 @@ There is **no editing state**. Owner screens are report-only.
 | Shift + arrows | Grow the selection |
 | ⌘/Ctrl + arrows | Jump to the edge |
 | ⌘/Ctrl + C | Copy |
+| Shift + Space | Tick the row |
 | Enter | Open the row |
 | Esc | Close the panel, then clear the selection |
 
@@ -141,16 +142,16 @@ Tab moves **out** of the grid, so keyboard users don't get stuck in it.
 - The totals are not included, so sorting and filtering in Excel stays clean.
 - File name: restaurant, list, dates. For example `mon-cafe-payout-check-orders-2026-12-07-to-2026-12-13.xlsx`.
 - Text that starts with `=`, `+`, `-` or `@` is always saved as text, so it can't run as a formula. In copied text, put an apostrophe in front.
+- Text cells are copied marked as text, so Excel doesn't turn an order ID like `12E45` into a number.
 
 **Not included yet:** opening an uploaded Excel file in the grid, pasting in, and CSV.
 
-## 8. What to build
+## 8. Where it goes next
 
-1. `DataGrid` in `src/components/ui/`, taking the same `columns` setup as `ReportTable`, plus a `type` and a raw `value` per column. Sorting, totals, copy and Excel all read `value`, never the text on screen.
-2. `src/lib/xlsx.ts`: it writes only text and plain numbers today. Add dates, money format, empty cells and filters.
-3. **Payout check** first: a "See the orders" view of the orders behind "What to look at". Today they are only in the Excel download, and the dashboard receives just their IDs, so the API must send the full order rows.
-4. **Chargeback transactions:** replace its `ReportTable` and its own download code. This list stays in the app and is never emailed.
-5. **Inventory:** the count and order list.
+1. ~~`DataGrid` and real dates, money and filters in `src/lib/xlsx.ts`~~ Built 2026-12-21.
+2. ~~**Payout check**~~ Built 2026-12-21. The rows come from `/api/moncafe/payouts/orders?week=`, for the week the dashboard shows.
+3. **Chargeback transactions:** replace its `ReportTable` and its own download code. This list stays in the app and is never emailed.
+4. **Inventory:** the count and order list.
 
 Fast scrolling for very long lists can wait until a list passes about 500 rows.
 

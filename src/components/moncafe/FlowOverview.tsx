@@ -7,6 +7,7 @@
 //             it on the Workflow tab.
 import { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import { ArrowRight, BellRing, CalendarClock, Check, ChevronDown, CircleAlert, Clock, LayoutDashboard, Loader, MessageCircle, Minus, Plug, Send } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { Toast } from "@/components/ui/Toast";
@@ -354,6 +355,14 @@ function StatusDot({ status, size = 24 }: { status: keyof typeof ICON; size?: nu
 
 const RUN_DOT = { succeeded: "bg-(--color-text-success)", failed: "bg-(--color-text-danger)", running: "bg-(--color-text-tertiary)", paused: "bg-(--color-warning-default)" } as const;
 
+/** The dashboard a run updated (its Update Dashboard step worked), else nothing. */
+function dashboardOf(run: RunView, steps: Step[]): string | undefined {
+  const done = run.steps.find((r) => r.status === "succeeded" && steps.find((s) => s.name === r.name)?.op === "update_dashboard");
+  if (!done) return undefined;
+  const id = String(done.input?.dashboard ?? steps.find((s) => s.name === done.name)?.input.dashboard ?? "");
+  return id ? `/dashboard?id=dash-${id}` : undefined;
+}
+
 /** A run, closed: how it went and when. Open: each step in order, and what it came back with. */
 function RunRow({ run, steps, canvasHref, open, onToggle, full }: { run: RunView; steps: Step[]; canvasHref: string; open: boolean; onToggle: () => void; full: boolean }) {
   const [step, setStep] = useState<string | null>(null);
@@ -361,15 +370,31 @@ function RunRow({ run, steps, canvasHref, open, onToggle, full }: { run: RunView
   const headline = run.status === "running" ? "Running…" : run.status === "paused" ? `Waiting at “${run.steps.find((s) => s.status === "waiting")?.title ?? "a step"}”` : run.status === "succeeded" ? "Worked" : `Stopped at “${failed?.title ?? "a step"}”`;
   const started = STARTED[run.trigger] ?? run.trigger;
   const time = took(run);
+  // A run that updated a dashboard opens it; the chevron still shows its steps.
+  const dashHref = dashboardOf(run, steps);
+  const router = useRouter();
+  const look = cn("flex w-full min-w-0 items-center gap-2 text-left", inset, run.status === "failed" ? "text-(--color-text-danger)" : "text-(--color-text-primary)");
+  const summary = (
+    <>
+      <span aria-hidden className={cn("size-2 shrink-0 rounded-circle", RUN_DOT[run.status])} />
+      <span className="truncate">{headline}</span>
+    </>
+  );
+  const chevron = <ChevronDown className={cn("mx-auto size-4 text-(--color-text-tertiary) transition-transform", open && "rotate-180")} aria-hidden />;
   return (
     <>
-      {/* The whole row opens it; the button (its click reaches the row) is for the keyboard and screen readers. */}
-      <tr onClick={onToggle} className={cn(bodyRow, "cursor-pointer text-(--color-text-secondary) transition-colors hover:bg-(--color-neutral-lightest)", open && "bg-(--color-neutral-lightest)")}>
+      {/* The whole row opens it; the link or button inside is for the keyboard and screen readers. */}
+      <tr onClick={dashHref ? () => router.push(dashHref) : onToggle} className={cn(bodyRow, "cursor-pointer text-(--color-text-secondary) transition-colors hover:bg-(--color-neutral-lightest)", open && "bg-(--color-neutral-lightest)")}>
         <td className={cn(cellPad, "pl-6")}>
-          <button type="button" aria-expanded={open} title={headline} className={cn("flex w-full min-w-0 items-center gap-2 text-left", inset, run.status === "failed" ? "text-(--color-text-danger)" : "text-(--color-text-primary)")}>
-            <span aria-hidden className={cn("size-2 shrink-0 rounded-circle", RUN_DOT[run.status])} />
-            <span className="truncate">{headline}</span>
-          </button>
+          {dashHref ? (
+            <Link href={dashHref} onClick={(e) => e.stopPropagation()} title={`${headline}. Open the dashboard`} className={look}>
+              {summary}
+            </Link>
+          ) : (
+            <button type="button" aria-expanded={open} title={headline} className={look}>
+              {summary}
+            </button>
+          )}
         </td>
         {full && <td className={cn(cellPad, "hidden truncate md:table-cell")}>{started}</td>}
         <td title={when(run.started_at)} className={cn(cellPad, "truncate tabular-nums")}>
@@ -377,7 +402,22 @@ function RunRow({ run, steps, canvasHref, open, onToggle, full }: { run: RunView
         </td>
         {full && <td className={cn(cellPad, "hidden text-right tabular-nums sm:table-cell")}>{time || "–"}</td>}
         <td>
-          <ChevronDown className={cn("mx-auto size-4 text-(--color-text-tertiary) transition-transform", open && "rotate-180")} aria-hidden />
+          {dashHref ? (
+            <button
+              type="button"
+              onClick={(e) => {
+                e.stopPropagation();
+                onToggle();
+              }}
+              aria-expanded={open}
+              aria-label={open ? "Hide the steps" : "Show the steps"}
+              className={cn("grid h-11 w-full place-items-center", inset)}
+            >
+              {chevron}
+            </button>
+          ) : (
+            chevron
+          )}
         </td>
       </tr>
       {open && (

@@ -15,7 +15,7 @@ export function CustomerDashboard() {
   const me = useMe();
   const sales = useMc(() => mc.sales());
   const [adding, setAdding] = useState(false);
-  const canEdit = !!me && allows(me.role, "editor");
+  const canEdit = !!me && allows(me, "editor");
   const s = sales.data;
 
   return (
@@ -46,7 +46,7 @@ export function CustomerDashboard() {
               <Button className="mt-6" onClick={() => setAdding(true)}>Add sales</Button>
             </>
           ) : (
-            <p className="mt-2 text-balance text-(--color-text-secondary)">It fills in once someone with Editor or Admin access adds your sales.</p>
+            <p className="mt-2 text-balance text-(--color-text-secondary)">It fills in once an owner or manager adds your sales.</p>
           )}
         </section>
       )}
@@ -59,7 +59,7 @@ export function CustomerDashboard() {
               <DialogDescription>You&apos;ll see what KoreFi read before anything is saved.</DialogDescription>
             </DialogHeader>
             <SalesUpload
-              role={me.role}
+              me={me}
               onChange={() => {
                 setAdding(false);
                 sales.reload();

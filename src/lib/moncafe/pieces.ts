@@ -347,6 +347,28 @@ export const PIECES: Piece[] = [
           },
         ],
       },
+      // Payout reconciliation (server/payouts).
+      {
+        name: "get_app_payouts",
+        title: "Get App Payouts",
+        blurb: "Last week's payout reports from DoorDash, Uber Eats and Grubhub: orders, sales, commission, promotions, ads, error charges and what each app paid.",
+        props: [],
+      },
+      {
+        name: "get_pos_orders",
+        title: "Get POS Orders",
+        blurb: "Last week's delivery orders as the POS recorded them, per app.",
+        props: [],
+      },
+      {
+        name: "match_orders",
+        title: "Match Orders",
+        blurb: "Pairs every delivery order with the POS by order ID. Finds orders the app cancelled but the kitchen made, orders cancelled as “store closed”, unpaid orders, different amounts, and a tablet that went offline (told once, not per order). Orders that were cancelled but still paid aren't raised.",
+        props: [
+          { key: "apps", label: "App payouts", type: "text", required: true, hint: "Get App Payouts' output, e.g. {{step_1}}." },
+          { key: "pos", label: "POS orders", type: "text", required: true, hint: "Get POS Orders' output, e.g. {{step_2}}." },
+        ],
+      },
       // A new dashboard: docs/agent-dashboard-guidelines.md
       {
         name: "update_dashboard",
@@ -976,7 +998,6 @@ const draftAgent = (skillId: string, name: string, blurb: string, when: { op: "e
   ],
 });
 const AGENT_DRAFTS: Template[] = [
-  draftAgent("payouts", "Payout reconciliation", "Every Friday: each delivery app's net sales, fees and error charges per outlet for last week → Telegram. Order-by-order matching waits for the apps' payout reports.", { op: "every_week", n: 5, label: "Every Friday at 8 AM" }, "Reconcile last week's delivery-app money: for DoorDash, Uber Eats and Grubhub, give each outlet's net sales, fees and error charges, and point out the outlet and app where fees or error charges take the biggest share.", "sales", "the apps' payout reports or the POS's order-by-order records, so it can't match each order to its payout"),
   draftAgent("journal-entries", "Auto journal entries", "Every Monday: last week's sales, fees and error charges per outlet and channel, laid out as journal lines for your bookkeeper → Telegram.", { op: "every_week", n: 1, label: "Every Monday at 8 AM" }, "Prepare last week's journal lines for the bookkeeper: per outlet, gross sales, fees and error charges by channel (in store, website, each delivery app), as short lines like “Hyde Park · DoorDash · gross $X · fees $Y”.", "sales", "the account codes from QuickBooks or your chart of accounts"),
   draftAgent("three-way-recon", "3-way reconciliation", "Every Friday: what the delivery apps should have paid last week, per outlet → Telegram. Checking it against the bank waits for a bank connection.", { op: "every_week", n: 5, hour: 10, label: "Every Friday at 10 AM" }, "Say what each delivery app should have paid Mon' Cafe for last week: per app and outlet, net sales after fees and error charges.", "sales", "a bank connection"),
   draftAgent("benchmark", "Store benchmark", "Every Monday: outlets ranked on last week's net sales, fees kept, chargebacks and labor → Telegram.", { op: "every_week", n: 1, label: "Every Monday at 8 AM" }, "Benchmark the outlets on last week: rank them by net sales, show the share of sales lost to fees and error charges, chargebacks per outlet, and the labor checks. Name the best and the weakest outlet and the one measure that separates them.", "all", "food cost per outlet"),
@@ -990,6 +1011,40 @@ const AGENT_DRAFTS: Template[] = [
 
 /** `draft`: a KoreFi agent made as a draft, switched off (it needs data KoreFi doesn't have yet); the others start published and on. */
 export type Template = { id: string; name: string; blurb: string; skillId?: string; draft?: boolean; steps: Step[] };
+
+/**
+ * Payout reconciliation (2026-12-17): every delivery order matched by ID between the apps' payout reports and the POS,
+ * and the week's money explained (server/payouts). Code finds the problems and writes the figures; no AI step. A
+ * draft until the owner publishes it: both sides are sample data until the apps and the POS are connected.
+ */
+/** Puts the week's check on the Payout check dashboard (components/moncafe/PayoutDashboard). Added 2026-12-18. */
+export const PAYOUT_DASHBOARD_STEP: Step = { name: "step_5", displayName: "Update the Payout check dashboard", description: "The week's money, by app, and the orders that need a look.", piece: "korefi", op: "update_dashboard", input: { dashboard: "payouts", pin: "yes", note: "{{step_3['fmt']['match']}}", data: "{{step_3}}" } };
+
+const PAYOUTS: Template = {
+  id: "payouts",
+  skillId: "payouts",
+  name: "Payout reconciliation",
+  blurb: "Every Thursday: matches last week's delivery orders with your POS, explains where every dollar went → WhatsApp.",
+  draft: true,
+  steps: [
+    { name: "trigger", displayName: "Every Thursday at 8 AM", piece: "schedule", op: "every_week", input: at8("every_week", 4) },
+    { name: "step_1", displayName: "Get the apps' payouts", description: "DoorDash, Uber Eats and Grubhub: last week's orders, what each app took and what it paid.", piece: "korefi", op: "get_app_payouts", input: { stands_in_for: "payout reports" } },
+    { name: "step_2", displayName: "Get the POS orders", description: "The same week's delivery orders, as your POS recorded them.", piece: "korefi", op: "get_pos_orders", input: { stands_in_for: "POS orders" } },
+    { name: "step_3", displayName: "Match every order", description: "Pairs them by order ID, explains the money, and keeps only what needs a look.", piece: "korefi", op: "match_orders", input: { apps: "{{step_1}}", pos: "{{step_2}}" } },
+    {
+      name: "step_4",
+      displayName: "Send to WhatsApp",
+      description: "One message with the week's result.",
+      piece: "whatsapp",
+      op: "send_message",
+      input: {
+        to: "manager",
+        text: "🧾 <b>Payout check</b> · Week of {{step_3['fmt']['week']}}\n{{step_3['fmt']['match']}}\n💵 Sales {{step_3['fmt']['sales']}} → the apps paid {{step_3['fmt']['paid']}}\nYou kept {{step_3['fmt']['kept']}}{{step_3['fmt']['problems']}}\n\nAsk about the week in KoreFi",
+      },
+    },
+    PAYOUT_DASHBOARD_STEP,
+  ],
+};
 
 /** The schedule summary sent to the managers, on Telegram and WhatsApp. */
 const SCHEDULE_TEXT_BASE = "🗓 <b>Staff schedule</b>\n<i>{{step_3['fmt']['week']}}</i>\n\n✅ {{step_3['fmt']['filled']}}\n👥 {{step_3['fmt']['staff']}}\n💰 Labor: {{step_3['fmt']['labor']}}\n{{step_3['fmt']['gaps']}}{{step_3['fmt']['busy']}}\n💡 <b>AI insights</b>\n{{step_4['text']}}";
@@ -1010,6 +1065,8 @@ export const STAND_IN: Record<string, { tag: string; note: string }> = {
   POS: { tag: "POS stand-in", note: "In the real product this comes from your POS (Square, Toast). Until that's connected, KoreFi reads the same columns from this Google Sheet." },
   payroll: { tag: "Payroll stand-in", note: "In the real product this comes from your payroll provider (Gusto, ADP). Until that's connected, KoreFi reads the same columns from this Google Sheet." },
   "delivery apps": { tag: "Delivery stand-in", note: "In the real product this comes from DoorDash, Uber Eats and Grubhub. Until they're connected, KoreFi reads the same columns from this Google Sheet." },
+  "payout reports": { tag: "Payout reports stand-in", note: "In the real product this comes from the payout reports of DoorDash, Uber Eats and Grubhub. Until they're connected, KoreFi uses sample orders that add up to Mon' Cafe's sales." },
+  "POS orders": { tag: "POS stand-in", note: "In the real product this comes from your POS (Square, Toast). Until that's connected, KoreFi uses sample orders, with a few everyday problems in them to find." },
   // The Ordering agent's Check Stock step: no sheet, two notes in My restaurant.
   inventory: {
     tag: "Inventory stand-in",
@@ -1381,6 +1438,7 @@ export const TEMPLATES: Template[] = [
       { name: "step_3", displayName: "Send to Telegram", piece: "telegram-bot", op: "send_text_message", input: { auth: "", chat_id: "", text: "{{step_2['text']}}" } },
     ],
   },
+  PAYOUTS,
   ...AGENT_DRAFTS,
   {
     id: "approve-first",

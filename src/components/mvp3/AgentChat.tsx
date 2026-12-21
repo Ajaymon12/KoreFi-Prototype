@@ -523,11 +523,17 @@ function Reply({ reply, at, last = true }: { reply: AgentReply; at?: string; las
           {/* When it was sent, shown on hover (of the reply) or focus, beside Copy. */}
           {at && <span className="text-body-sm text-(--color-text-tertiary) opacity-0 transition-opacity group-hover/reply:opacity-100 group-focus-within/acts:opacity-100">{at}</span>}
         </div>
-        {reply.link && (
-          <Link href={reply.link.href} className={cn(chip, "self-start")}>
-            {reply.link.label}
-          </Link>
-        )}
+        {reply.link &&
+          (reply.link.href.startsWith("/api/") ? (
+            // A file to download, not a page.
+            <a href={reply.link.href} download className={cn(chip, "self-start")}>
+              {reply.link.label}
+            </a>
+          ) : (
+            <Link href={reply.link.href} className={cn(chip, "self-start")}>
+              {reply.link.label}
+            </Link>
+          ))}
         {last && reply.followUps && reply.followUps.length > 0 && (
           <div className="flex flex-wrap gap-1.5">
             {reply.followUps.map((f) => (
