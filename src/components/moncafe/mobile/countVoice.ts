@@ -1,0 +1,383 @@
+// The stock count's live voice, kept out of React. The microphone stays open for the whole call and streams to Google,
+// which sends back words as they're said; KoreFi's lines are streamed back as sound. Backups: if live hearing fails, what's
+// said is recorded and heard on the server; if Google's voice fails, the phone's own voice reads the line.
+// (voiceLoop is the voice assistant's, which asks one question at a time.)
+
+export type VoicePhase = "thinking" | "listening" | "speaking";
+export type Line = { answer: string; sig: string; end: boolean };
+export type Said = { text: string } | { audio: Blob };
+type Events = {
+  phase: (p: VoicePhase) => void;
+  /** Words so far, while they're being said. */
+  hearing: (text: string) => void;
+  /** `mic`: no microphone. `lost`: the connection, or the phone took the microphone away. */
+  stopped: (why: "mic" | "lost" | "end", message?: string) => void;
+  /** Which voice reads the lines: it only ever changes to the phone's, and stays there for the call. */
+  voice: (whose: "google" | "phone") => void;
+  /** Seconds from the end of what was said to KoreFi's voice. */
+  waited: (seconds: number) => void;
+};
+
+const RATE = 16_000;
+const VOICE_RATE = 24_000;
+const LOUD = 0.02;
+const VOICE_URL = "/api/moncafe/count-call/voice";
+const wait = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
+
+// 40 ms at a time, as 16-bit sound at 16,000 samples a second, whatever the phone records at.
+const WORKLET = `
+class Mic extends AudioWorkletProcessor {
+  constructor() { super(); this.out = new Int16Array(640); this.n = 0; this.pos = 0; this.sum = 0; this.count = 0; this.power = 0; }
+  process(inputs) {
+    const ch = inputs[0][0];
+    if (!ch) return true;
+    const step = sampleRate / ${RATE};
+    for (let i = 0; i < ch.length; i++) {
+      this.sum += ch[i]; this.count++; this.pos++;
+      if (this.pos < step) continue;
+      this.pos -= step;
+      const v = Math.max(-1, Math.min(1, this.sum / this.count));
+      this.sum = 0; this.count = 0; this.power += v * v;
+      this.out[this.n++] = v * 32767;
+      if (this.n === 640) {
+        this.port.postMessage({ pcm: this.out.slice(), rms: Math.sqrt(this.power / 640) });
+        this.n = 0; this.power = 0;
+      }
+    }
+    return true;
+  }
+}
+registerProcessor("mic", Mic);`;
+
+const base64 = (pcm: Int16Array) => btoa(String.fromCharCode(...new Uint8Array(pcm.buffer, pcm.byteOffset, pcm.byteLength)));
+
+function wav(frames: Int16Array[]): Blob {
+  const bytes = frames.reduce((n, f) => n + f.byteLength, 0);
+  const h = new DataView(new ArrayBuffer(44));
+  const word = (at: number, s: string) => [...s].forEach((c, i) => h.setUint8(at + i, c.charCodeAt(0)));
+  word(0, "RIFF");
+  h.setUint32(4, 36 + bytes, true);
+  word(8, "WAVEfmt ");
+  h.setUint32(16, 16, true);
+  h.setUint16(20, 1, true);
+  h.setUint16(22, 1, true);
+  h.setUint32(24, RATE, true);
+  h.setUint32(28, RATE * 2, true);
+  h.setUint16(32, 2, true);
+  h.setUint16(34, 16, true);
+  word(36, "data");
+  h.setUint32(40, bytes, true);
+  return new Blob([h, ...(frames as Int16Array<ArrayBuffer>[])], { type: "audio/wav" });
+}
+
+export class CountVoice {
+  private on = false;
+  private phase: VoicePhase = "thinking";
+  private muted = false;
+  /** Only the newest turn may speak or listen: a tap can start one while another is still going. */
+  private turns = 0;
+  private ctx: AudioContext | null = null;
+  private mic: MediaStream | null = null;
+  private lock: { release: () => Promise<void> } | null = null;
+  private ws: WebSocket | null = null;
+  /** Google is listening. While it isn't (connecting), what's said waits in `queue`. */
+  private live = false;
+  private tries = 0;
+  /** Live hearing didn't work: record and send instead. */
+  private recording = false;
+  private queue: Int16Array[] = [];
+  private spoke = false;
+  private quiet = 0;
+  private lastLoud = 0;
+  /** Words heard so far without Google saying they're finished. */
+  private words = "";
+  private unfinished: ReturnType<typeof setTimeout> | undefined;
+  /** Google's voice failed once (its free plan reads ten lines a day), so the phone reads the rest. */
+  private phoneReads = false;
+  private hush: (() => void) | null = null;
+
+  constructor(
+    private events: Events,
+    private post: (said: Said) => Promise<Line>,
+  ) {}
+
+  /** From a tap (phones only let a page speak or listen after one). `first`: KoreFi's opening line. */
+  async start(first: () => Promise<Line>) {
+    this.on = true;
+    // Both have to start inside the tap.
+    const ctx = (this.ctx = new AudioContext());
+    void ctx.resume();
+    if ("speechSynthesis" in window) speechSynthesis.speak(new SpeechSynthesisUtterance(""));
+    try {
+      this.mic = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true } });
+    } catch {
+      return this.finish("mic");
+    }
+    if (!this.on) return this.close();
+    document.addEventListener("visibilitychange", this.hidden);
+    // A phone call or another app took the microphone.
+    this.mic.getAudioTracks()[0].onended = () => this.finish("lost");
+    void navigator.wakeLock?.request("screen").then(
+      (l) => {
+        if (this.on) this.lock = l;
+        else void l.release();
+      },
+      () => {},
+    );
+    void this.connect();
+    try {
+      const url = URL.createObjectURL(new Blob([WORKLET], { type: "text/javascript" }));
+      await ctx.audioWorklet.addModule(url);
+      URL.revokeObjectURL(url);
+      if (!this.on) return;
+      const node = new AudioWorkletNode(ctx, "mic", { numberOfOutputs: 0 });
+      node.port.onmessage = (e: MessageEvent<{ pcm: Int16Array; rms: number }>) => this.frame(e.data.pcm, e.data.rms);
+      ctx.createMediaStreamSource(this.mic).connect(node);
+    } catch {
+      return this.finish("mic");
+    }
+    await this.turn(first);
+  }
+
+  /** Something typed or tapped during the call, or a number set on the screen. */
+  say(text: string) {
+    return this.turn(() => this.post({ text }));
+  }
+  async turn(ask: () => Promise<Line>) {
+    const mine = ++this.turns;
+    this.hush?.();
+    this.enter("thinking");
+    this.reset();
+    const voiced = this.lastLoud;
+    try {
+      const line = await ask();
+      if (!this.on || mine !== this.turns) return;
+      if (line.answer) {
+        this.enter("speaking");
+        await this.speak(line, () => voiced && this.events.waited((performance.now() - voiced) / 1000));
+        // Let the end of KoreFi's own voice fade before listening.
+        await wait(150);
+      }
+      if (!this.on || mine !== this.turns) return;
+      if (line.end) return this.finish("end");
+      this.listen();
+    } catch (e) {
+      if (this.on && mine === this.turns) this.finish("lost", e instanceof Error ? e.message : undefined);
+    }
+  }
+
+  /** Stop KoreFi mid-sentence and answer. */
+  interrupt() {
+    this.hush?.();
+  }
+  setMuted(m: boolean) {
+    this.muted = m;
+    this.reset();
+  }
+  stop() {
+    this.on = false;
+    this.close();
+  }
+
+  // ── Internals ──
+
+  private hidden = () => {
+    // Phones cut the microphone when the screen locks or another app opens.
+    if (document.hidden) this.finish("lost");
+  };
+  private finish(why: "mic" | "lost" | "end", message?: string) {
+    if (!this.on) return;
+    this.stop();
+    this.events.stopped(why, message);
+  }
+  private close() {
+    this.hush?.();
+    clearTimeout(this.unfinished);
+    document.removeEventListener("visibilitychange", this.hidden);
+    this.ws?.close();
+    this.ws = null;
+    this.mic?.getTracks().forEach((t) => t.stop());
+    void this.lock?.release().catch(() => {});
+    if (this.ctx?.state !== "closed") void this.ctx?.close();
+  }
+  private enter(p: VoicePhase) {
+    this.phase = p;
+    this.events.phase(p);
+  }
+  private reset() {
+    clearTimeout(this.unfinished);
+    this.words = "";
+    this.queue = [];
+    this.spoke = false;
+    this.quiet = 0;
+  }
+  private listen() {
+    this.reset();
+    this.lastLoud = 0;
+    this.enter("listening");
+  }
+
+  private async connect() {
+    this.live = false;
+    try {
+      const res = await fetch(VOICE_URL, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ hear: true }), signal: AbortSignal.timeout(6000) });
+      if (!res.ok) throw new Error();
+      const { url, setup } = (await res.json()) as { url: string; setup: object };
+      if (!this.on) return;
+      const ws = (this.ws = new WebSocket(url));
+      const slow = setTimeout(() => ws.close(), 6000);
+      ws.onopen = () => ws.send(JSON.stringify({ setup }));
+      ws.onmessage = async (e: MessageEvent<string | Blob>) => {
+        const m = JSON.parse(typeof e.data === "string" ? e.data : await e.data.text()) as { setupComplete?: object; serverContent?: { interimInputTranscription?: { text?: string }; inputTranscription?: { text?: string } } };
+        if (this.ws !== ws) return;
+        if (m.setupComplete) {
+          clearTimeout(slow);
+          this.live = true;
+          this.queue.forEach((f) => this.send(f));
+          this.queue = [];
+        }
+        const done = m.serverContent?.inputTranscription?.text?.trim();
+        const soFar = m.serverContent?.interimInputTranscription?.text?.trim();
+        if (this.phase !== "listening" || this.muted) return;
+        if (done) return this.heard(done);
+        if (!soFar) return;
+        this.words = soFar;
+        this.events.hearing(soFar);
+        // Google sometimes never says it's finished. Two and a half seconds without a new word is.
+        clearTimeout(this.unfinished);
+        this.unfinished = setTimeout(() => this.phase === "listening" && this.words && this.heard(this.words), 2500);
+      };
+      ws.onclose = () => {
+        clearTimeout(slow);
+        if (this.ws === ws && this.on) this.dropped();
+      };
+    } catch {
+      if (this.on) this.dropped();
+    }
+  }
+  /** The hearing connection closed (it lasts 15 minutes at most): open another, twice. After that, record. */
+  private dropped() {
+    this.live = false;
+    this.ws = null;
+    if (this.tries++ < 2) void wait(300).then(() => (this.on ? this.connect() : undefined));
+    else this.recording = true;
+  }
+  private heard(text: string) {
+    this.events.hearing(text);
+    void this.turn(() => this.post({ text }));
+  }
+
+  private send(pcm: Int16Array) {
+    if (this.ws?.readyState === WebSocket.OPEN) this.ws.send(JSON.stringify({ realtimeInput: { audio: { data: base64(pcm), mimeType: `audio/pcm;rate=${RATE}` } } }));
+  }
+  private frame(pcm: Int16Array, rms: number) {
+    const open = this.phase === "listening" && !this.muted;
+    if (open && rms > LOUD) this.lastLoud = performance.now();
+    // Silence while KoreFi speaks, so it doesn't hear itself and the connection stays open.
+    if (this.live) return this.send(open ? pcm : new Int16Array(pcm.length));
+    if (!open) return;
+    this.queue.push(pcm);
+    if (!this.recording) {
+      if (this.queue.length > 250) this.queue.shift(); // 10 seconds
+      return;
+    }
+    if (rms > LOUD) {
+      this.spoke = true;
+      this.quiet = 0;
+    } else if (this.spoke) this.quiet++;
+    else if (this.queue.length > 12) this.queue.shift(); // keep half a second from before they speak
+    if (this.spoke && (this.quiet > 25 || this.queue.length > 500)) {
+      const audio = wav(this.queue);
+      void this.turn(() => this.post({ audio }));
+    }
+  }
+
+  private async speak({ answer, sig }: Line, started: () => void) {
+    const ctx = this.ctx!;
+    const playing = new Set<AudioBufferSourceNode>();
+    const abort = new AbortController();
+    let stopped = false;
+    let at = 0;
+    let mine: (() => void) | null = null;
+    const cut = new Promise<void>((resolve) => {
+      mine = this.hush = () => {
+        stopped = true;
+        abort.abort();
+        playing.forEach((s) => s.stop());
+        if ("speechSynthesis" in window) speechSynthesis.cancel();
+        resolve();
+      };
+    });
+    const play = (bytes: Uint8Array) => {
+      const pcm = new Int16Array(bytes.slice(0, bytes.length & ~1).buffer);
+      const buf = ctx.createBuffer(1, pcm.length, VOICE_RATE);
+      buf.getChannelData(0).set(Float32Array.from(pcm, (v) => v / 32768));
+      const s = ctx.createBufferSource();
+      s.buffer = buf;
+      s.connect(ctx.destination);
+      // A little slack before the first piece, and again if the sound ran out.
+      if (at < ctx.currentTime) {
+        if (!at) started();
+        at = ctx.currentTime + 0.08;
+      }
+      s.start(at);
+      at += buf.duration;
+      playing.add(s);
+      s.onended = () => playing.delete(s);
+    };
+    const google = async () => {
+      const slow = setTimeout(() => at || abort.abort(), 4000);
+      try {
+        const res = await fetch(VOICE_URL, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ say: answer, sig }), signal: abort.signal });
+        if (!res.ok || !res.body) return;
+        const reader = res.body.getReader();
+        let kept = new Uint8Array(0);
+        for (;;) {
+          const { done, value } = await reader.read();
+          if (stopped) return;
+          if (value) {
+            const all = new Uint8Array(kept.length + value.length);
+            all.set(kept);
+            all.set(value, kept.length);
+            kept = all;
+          }
+          // A tenth of a second at least, and whole samples.
+          if (kept.length >= 4800 || (done && kept.length > 1)) {
+            const whole = kept.length & ~1;
+            play(kept.slice(0, whole));
+            kept = kept.slice(whole);
+          }
+          if (done) break;
+        }
+        await wait(Math.max(0, at - ctx.currentTime) * 1000);
+      } catch {
+        // Cut off part-way: what was said is still on the screen.
+        if (at && !stopped) await wait(Math.max(0, at - ctx.currentTime) * 1000);
+      } finally {
+        clearTimeout(slow);
+      }
+    };
+    if (!this.phoneReads) await Promise.race([google(), cut]);
+    if (at) this.events.voice("google");
+    else if (!stopped) {
+      this.phoneReads = true;
+      this.events.voice("phone");
+      started();
+      await Promise.race([this.phoneVoice(answer), cut]);
+    }
+    if (this.hush === mine) this.hush = null;
+  }
+  private phoneVoice(text: string) {
+    if (!("speechSynthesis" in window)) return Promise.resolve();
+    const said = new Promise<void>((resolve) => {
+      const u = new SpeechSynthesisUtterance(text);
+      u.lang = "en-US";
+      const voices = speechSynthesis.getVoices().filter((v) => v.lang.startsWith("en"));
+      u.voice = [/premium|enhanced|natural/i, /google us|samantha/i].map((re) => voices.find((v) => re.test(v.name))).find(Boolean) ?? null;
+      u.onend = u.onerror = () => resolve();
+      speechSynthesis.speak(u);
+    });
+    // Some phones never say they've finished.
+    return Promise.race([said, wait(2000 + text.length * 90)]);
+  }
+}

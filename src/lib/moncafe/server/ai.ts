@@ -109,3 +109,59 @@ export async function transcribe(audio: Buffer, mimeType: string): Promise<strin
   const data = JSON.parse(body) as { candidates?: { content?: { parts?: { text?: string }[] } }[] };
   return (data.candidates?.[0]?.content?.parts?.map((p) => p.text ?? "").join("") ?? "").trim();
 }
+
+// ───────── Live voice (Gemini) ─────────
+
+const GOOGLE = "generativelanguage.googleapis.com/v1beta";
+const HEARING = "models/gemini-transcribe-live-1";
+const VOICE = "gemini-3.8-flash-lite-tts";
+const needGemini = () => {
+  if (!aiConfigured() || provider() !== "Gemini") throw new AiError("Live voice needs Gemini: set AI_BASE_URL to Gemini's and use a Gemini key.");
+};
+
+/**
+ * Lets one phone stream its microphone straight to Google for a while, without ever seeing our key: a token that opens one
+ * connection, for hearing only. `words`: names to listen out for. The phone sends `setup` first.
+ */
+export async function liveHearing(words: string[]): Promise<{ url: string; setup: object }> {
+  needGemini();
+  const setup = { model: HEARING, generationConfig: { responseModalities: ["TEXT"] }, inputAudioTranscription: { customVocabulary: words } };
+  const inMs = (ms: number) => new Date(Date.now() + ms).toISOString();
+  const res = await fetch(`https://${GOOGLE}/auth_tokens`, {
+    method: "POST",
+    cache: "no-store",
+    headers: { "Content-Type": "application/json", "x-goog-api-key": env("API_KEY") },
+    body: JSON.stringify({ uses: 1, newSessionExpireTime: inMs(60_000), expireTime: inMs(15 * 60_000), bidiGenerateContentSetup: setup }),
+  });
+  const body = await res.text();
+  if (!res.ok) throw new AiError(`Gemini ${res.status} while starting live hearing. ${body.slice(0, 200)}`);
+  const { name } = JSON.parse(body) as { name: string };
+  return { url: `wss://generativelanguage.googleapis.com/ws/google.ai.generativelanguage.v1beta.GenerativeService.BidiGenerateContentConstrained?access_token=${encodeURIComponent(name)}`, setup };
+}
+
+/** `text` read aloud, as it's made: 16-bit mono sound at 24,000 samples a second. */
+export async function readAloud(text: string, signal?: AbortSignal): Promise<ReadableStream<Uint8Array>> {
+  needGemini();
+  const res = await fetch(`https://${GOOGLE}/models/${VOICE}:streamGenerateContent?alt=sse`, {
+    method: "POST",
+    cache: "no-store",
+    signal,
+    headers: { "Content-Type": "application/json", "x-goog-api-key": env("API_KEY") },
+    body: JSON.stringify({ contents: [{ parts: [{ text }] }], generationConfig: { responseModalities: ["AUDIO"], speechConfig: { voiceConfig: { prebuiltVoiceConfig: { voiceName: "Kore" } } } } }),
+  });
+  if (!res.ok || !res.body) throw new AiError(`Gemini ${res.status} while reading aloud. ${(await res.text()).slice(0, 200)}`);
+  let rest = "";
+  return res.body.pipeThrough(new TextDecoderStream() as unknown as TransformStream<Uint8Array, string>).pipeThrough(
+    new TransformStream<string, Uint8Array>({
+      transform(chunk, out) {
+        const lines = (rest + chunk).split("\n");
+        rest = lines.pop()!;
+        for (const l of lines) {
+          if (!l.startsWith("data:")) continue;
+          const d = JSON.parse(l.slice(5)) as { candidates?: { content?: { parts?: { inlineData?: { data: string } }[] } }[] };
+          for (const p of d.candidates?.[0]?.content?.parts ?? []) if (p.inlineData) out.enqueue(new Uint8Array(Buffer.from(p.inlineData.data, "base64")));
+        }
+      },
+    }),
+  );
+}

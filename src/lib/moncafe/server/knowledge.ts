@@ -12,7 +12,7 @@ export const KNOWLEDGE_PIECE = "knowledge-base";
 
 /** Demo content, like the rest of Mon' Cafe's data, until it's edited in My restaurant. The menu is the one in its sales. */
 const NORTH = ["Carol Stream", "Damen & Chicago", "Montrose & N Elston", "Gurnee", "Oak Park"];
-const STARTER: Knowledge = {
+export const STARTER: Knowledge = {
   schedulingApp: "",
   timezone: DEFAULT_TZ,
   followUps: {},
