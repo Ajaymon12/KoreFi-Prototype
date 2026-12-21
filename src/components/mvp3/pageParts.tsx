@@ -160,7 +160,7 @@ export function PayoutTable({ figs, unit, highlight }: { figs: Record<HomeApp, A
             </th>
             {cols.map((c) => (
               <th key={c.key} scope="col" className={cn("w-[17%] border-l border-(--color-border-default) px-3 text-right font-normal", c.key === highlight ? "text-(--color-text-primary)" : "text-(--color-text-tertiary)")}>
-                <span className="inline-flex justify-end">{c.head}</span>
+                <span className="flex justify-end [&_img]:size-4 [&>span]:gap-2">{c.head}</span>
               </th>
             ))}
           </tr>

@@ -131,7 +131,7 @@ function Overview({ initial, agentId, w, tab }: { initial: FlowView; agentId: st
         </div>
       )}
       {tab === "runs" ? (
-        <div className="mx-auto w-full max-w-[880px] space-y-3 px-4 py-6 sm:px-6">
+        <div className="mx-auto w-full max-w-[1100px] space-y-3 px-4 py-6 sm:px-6">
           {runList(list.length, true)}
         </div>
       ) : (
