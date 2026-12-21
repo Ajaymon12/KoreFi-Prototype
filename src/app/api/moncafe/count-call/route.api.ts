@@ -17,11 +17,11 @@ const A_DAY = 24 * 60 * 60_000;
 
 // Practice counts only, so far: the demo's stock list, and the count itself lives on the phone (sealed), because the
 // hosted site keeps nothing between requests. Nobody is messaged and nothing is saved. Real counts come with the logins.
-const newCount = (): StockCount => ({ id: randomUUID(), outlet: "Hyde Park", date: localDay(new Date()), person: "Nora Kim", chat: "", state: "asked", items: stockItemsOf(STARTER), counts: {}, pending: {}, heard: 0, voice: 0, odd: 0, fixed: 0 });
+const newCount = (person: string, outlet: string): StockCount => ({ id: randomUUID(), outlet: outlet || "Hyde Park", date: localDay(new Date()), person: person || "Nora Kim", chat: "", state: "asked", items: stockItemsOf(STARTER), counts: {}, pending: {}, heard: 0, voice: 0, odd: 0, fixed: 0 });
 
 /**
  * One turn of a stock count by talking (server/countCall). A form: `do` = start | say | fix | end, `state` (from the last
- * reply), for say either `text` or `audio` (heard here, when live hearing isn't available), and for fix `key`, `qty`, `to`.
+ * reply), for start `person` and `outlet`, for say either `text` or `audio` (heard here, when live hearing isn't available), and for fix `key`, `qty`, `to`.
  */
 export async function POST(req: Request) {
   const blocked = await practiceGuard(req);
@@ -29,11 +29,13 @@ export async function POST(req: Request) {
   try {
     const form = await req.formData();
     const field = (k: string) => String(form.get(k) ?? "");
+    /** Who is counting and where, for the greeting. */
+    const name = (k: string) => field(k).replace(/[^\p{L}\p{N}\p{M} .'’&-]/gu, "").trim().slice(0, 60);
     const what = field("do");
     let c = unseal<StockCount>("count", field("state"));
     if (!c) {
       if (what !== "start") return Response.json({ error: "That count has ended. Start a new one.", over: true }, { status: 404 });
-      c = newCount();
+      c = newCount(name("person"), name("outlet"));
     }
     let heard = "";
     let answer = "";

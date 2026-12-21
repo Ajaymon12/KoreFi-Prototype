@@ -60,7 +60,7 @@ async function main() {
 
   // Staff: refused by every route that knows who is asking, but the ones meant for them.
   const files = (d: string): string[] => readdirSync(d, { withFileTypes: true }).flatMap((f) => (f.isDirectory() ? files(`${d}/${f.name}`) : f.name === "route.api.ts" ? [`${d}/${f.name}`] : []));
-  const open = new Set(["me"]);
+  const open = new Set(["me", "staff-ask"]);
   let tried = 0;
   for (const f of files("src/app/api")) {
     if (!/\b(team)?[hH]andler\(/.test(readFileSync(f, "utf8"))) continue;

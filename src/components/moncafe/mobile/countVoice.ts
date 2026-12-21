@@ -333,8 +333,9 @@ export class CountVoice {
     };
     const recorded = async () => {
       const bank = await Promise.race([this.bank, wait(4000).then(() => null)]);
-      const lines = spokenLines(answer);
-      if (stopped || !bank || !lines.every((l) => bank.where[l])) return false;
+      // A name or an outlet nobody recorded is on the screen; the rest is still in the same voice.
+      const lines = spokenLines(answer).filter((l) => bank?.where[l] || !/^(?:Hi |Thanks, |Welcome back, |Let's count )/.test(l));
+      if (stopped || !bank || !lines.length || !lines.every((l) => bank.where[l])) return false;
       started();
       this.events.voice("recorded");
       const { sounds, seconds } = playLines(ctx, bank, lines);
@@ -343,6 +344,7 @@ export class CountVoice {
       return true;
     };
     const deepgram = async () => {
+      if (!sig) return; // Not the server's line: the phone reads it.
       const slow = setTimeout(() => at || abort.abort(), 4000);
       try {
         const res = await fetch(VOICE_URL, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ say: answer, sig }), signal: abort.signal });

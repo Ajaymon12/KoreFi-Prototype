@@ -53,13 +53,18 @@ function GlassFrame({ right, children }: { /** Top right, after the theme switch
   );
 }
 
+/** The shape alone. */
+export const KoreFiMark = ({ className }: { className?: string }) => (
+  <svg viewBox="0 0 19 20" className={cn("w-auto", className)} fill="#1c1a19">
+    <path d="M18.53 0h-4.47a.15.15 0 0 0-.13.07L7.06 11.8a.15.15 0 0 0 0 .14l4.27 7.98a.15.15 0 0 0 .13.08h4.68a.15.15 0 0 0 .13-.22l-4.39-7.84a.15.15 0 0 1 0-.15L18.66.22A.15.15 0 0 0 18.53 0ZM7.7 7.52H3.46a.15.15 0 0 0-.13.08L.13 12.95a.15.15 0 0 0 .13.22h4.17a.15.15 0 0 0 .12-.07l3.28-5.35a.15.15 0 0 0-.12-.23Z" />
+  </svg>
+);
+
 /** KoreFi's mark on its warm tile. */
 export function GlassMark({ small }: { small?: boolean }) {
   return (
     <span aria-hidden className={cn("grid shrink-0 place-items-center bg-[linear-gradient(160deg,#fff4ea,#d9d2cc)]", small ? "size-8 rounded-medium shadow-[inset_0_0_6px_rgb(255_160_90/0.45)]" : "size-15 rounded-large shadow-[inset_0_0_10px_rgb(255_160_90/0.45),0_0_24px_rgb(255_150_80/0.18)]")}>
-      <svg viewBox="0 0 19 20" className={cn("w-auto", small ? "h-4" : "h-8")} fill="#1c1a19">
-        <path d="M18.53 0h-4.47a.15.15 0 0 0-.13.07L7.06 11.8a.15.15 0 0 0 0 .14l4.27 7.98a.15.15 0 0 0 .13.08h4.68a.15.15 0 0 0 .13-.22l-4.39-7.84a.15.15 0 0 1 0-.15L18.66.22A.15.15 0 0 0 18.53 0ZM7.7 7.52H3.46a.15.15 0 0 0-.13.08L.13 12.95a.15.15 0 0 0 .13.22h4.17a.15.15 0 0 0 .12-.07l3.28-5.35a.15.15 0 0 0-.12-.23Z" />
-      </svg>
+      <KoreFiMark className={small ? "h-4" : "h-8"} />
     </span>
   );
 }

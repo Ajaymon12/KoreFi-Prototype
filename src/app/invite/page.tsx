@@ -1,8 +1,11 @@
 "use client";
-import { useEffect, useState } from "react";
+import { Suspense, useEffect, useState } from "react";
 import Link from "next/link";
+import { useSearchParams } from "next/navigation";
 import { TextField } from "@/components/ui/TextField";
 import { GlassPage, glassField, glassPrimary, glassSecondary } from "@/components/onboarding/GlassPage";
+import { PhoneAuth, PhoneField, PhoneForm, phoneLink } from "@/components/moncafe/mobile/PhoneAuth";
+import { Button } from "@/components/moncafe/mobile/phoneParts";
 import { PasswordField } from "@/components/onboarding/PasswordField";
 import { startAtMonCafe } from "@/lib/mvp3/startAccount";
 
@@ -19,6 +22,16 @@ async function send<T>(body: Record<string, unknown>): Promise<{ data?: T; error
 }
 
 export default function Invite() {
+  return (
+    <Suspense>
+      <OpenLink />
+    </Suspense>
+  );
+}
+
+function OpenLink() {
+  // Staff only have the phone app, so their links open in its look.
+  const phone = useSearchParams().get("for") === "phone";
   const [link, setLink] = useState<Found | null>(null);
   const [bad, setBad] = useState("");
   const [error, setError] = useState("");
@@ -43,13 +56,32 @@ export default function Invite() {
     const r = await send({ password: f.get("password"), name: f.get("name") ?? undefined });
     if (r.data) {
       if (link?.kind === "join") startAtMonCafe();
-      return window.location.assign("/");
+      return window.location.assign(phone ? "/mobile" : "/");
     }
     setBusy(false);
     if (r.status === 410) setBad(r.error!);
     else setError(r.error!);
   };
 
+  const joins = link?.kind === "join";
+  if (phone)
+    return bad ? (
+      <PhoneAuth title="This link doesn’t work" detail={<span role="alert">{bad}</span>}>
+        <Link href="/access?next=/mobile" className={phoneLink}>Sign in</Link>
+        <Link href="/forgot" className={phoneLink}>Get a new password link</Link>
+      </PhoneAuth>
+    ) : !link ? (
+      <PhoneAuth title="Checking your link…" />
+    ) : (
+      <PhoneAuth title={joins ? `Join ${link.org} on KoreFi` : "Choose a new password"} detail={joins ? "Choose a password to finish setting up your login." : "You’ll be signed out everywhere else."}>
+        <PhoneForm onSubmit={submit}>
+          <PhoneField label="Email" name="email" type="email" autoComplete="username" value={link.email} readOnly />
+          {joins && <PhoneField label="Your name" name="name" autoComplete="name" defaultValue={link.name} />}
+          <PhoneField label="Password" name="password" type="password" autoComplete="new-password" hint="At least 10 characters." error={error} />
+          <Button kind="dark" type="submit" disabled={busy}>{busy ? "Saving…" : joins ? "Accept and sign in" : "Save and sign in"}</Button>
+        </PhoneForm>
+      </PhoneAuth>
+    );
   return bad ? (
     <GlassPage title="This link doesn't work" description={<span role="alert">{bad}</span>}>
       <div className="flex flex-col gap-4">
