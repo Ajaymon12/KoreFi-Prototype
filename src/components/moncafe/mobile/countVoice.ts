@@ -1,7 +1,10 @@
 // The stock count's live voice, kept out of React. The microphone stays open for the whole call and streams to Google,
-// which sends back words as they're said; KoreFi's lines are streamed back as sound. Backups: if live hearing fails, what's
-// said is recorded and heard on the server; if Google's voice fails, the phone's own voice reads the line.
+// which sends back words as they're said; KoreFi's lines are recordings (voiceBank). Backups: if live hearing fails, what's said is
+// recorded and heard on the server; a line with no recording is read live by Deepgram, or else by the phone's own voice.
 // (voiceLoop is the voice assistant's, which asks one question at a time.)
+
+import { spokenLines, type VoiceId } from "@/lib/moncafe/countVoices";
+import { loadBank, playLines, type Bank } from "./voiceBank";
 
 export type VoicePhase = "thinking" | "listening" | "speaking";
 export type Line = { answer: string; sig: string; end: boolean };
@@ -12,8 +15,8 @@ type Events = {
   hearing: (text: string) => void;
   /** `mic`: no microphone. `lost`: the connection, or the phone took the microphone away. */
   stopped: (why: "mic" | "lost" | "end", message?: string) => void;
-  /** Which voice reads the lines: it only ever changes to the phone's, and stays there for the call. */
-  voice: (whose: "google" | "phone") => void;
+  /** Which voice read a line: the recordings, or a backup. */
+  voice: (whose: "recorded" | "deepgram" | "phone") => void;
   /** Seconds from the end of what was said to KoreFi's voice. */
   waited: (seconds: number) => void;
 };
@@ -92,13 +95,15 @@ export class CountVoice {
   /** Words heard so far without Google saying they're finished. */
   private words = "";
   private unfinished: ReturnType<typeof setTimeout> | undefined;
-  /** Google's voice failed once (its free plan reads ten lines a day), so the phone reads the rest. */
+  /** Deepgram's voice failed once, so the phone reads the rest. */
   private phoneReads = false;
   private hush: (() => void) | null = null;
+  private bank: Promise<Bank | null> = Promise.resolve(null);
 
   constructor(
     private events: Events,
     private post: (said: Said) => Promise<Line>,
+    private who: VoiceId,
   ) {}
 
   /** From a tap (phones only let a page speak or listen after one). `first`: KoreFi's opening line. */
@@ -107,6 +112,7 @@ export class CountVoice {
     // Both have to start inside the tap.
     const ctx = (this.ctx = new AudioContext());
     void ctx.resume();
+    this.bank = loadBank(ctx, this.who).catch(() => null);
     if ("speechSynthesis" in window) speechSynthesis.speak(new SpeechSynthesisUtterance(""));
     try {
       this.mic = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true } });
@@ -325,7 +331,18 @@ export class CountVoice {
       playing.add(s);
       s.onended = () => playing.delete(s);
     };
-    const google = async () => {
+    const recorded = async () => {
+      const bank = await Promise.race([this.bank, wait(4000).then(() => null)]);
+      const lines = spokenLines(answer);
+      if (stopped || !bank || !lines.every((l) => bank.where[l])) return false;
+      started();
+      this.events.voice("recorded");
+      const { sounds, seconds } = playLines(ctx, bank, lines);
+      sounds.forEach((s) => playing.add(s));
+      await wait(seconds * 1000);
+      return true;
+    };
+    const deepgram = async () => {
       const slow = setTimeout(() => at || abort.abort(), 4000);
       try {
         const res = await fetch(VOICE_URL, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ say: answer, sig }), signal: abort.signal });
@@ -357,8 +374,12 @@ export class CountVoice {
         clearTimeout(slow);
       }
     };
-    if (!this.phoneReads) await Promise.race([google(), cut]);
-    if (at) this.events.voice("google");
+    if ((await Promise.race([recorded(), cut])) || stopped) {
+      if (this.hush === mine) this.hush = null;
+      return;
+    }
+    if (!this.phoneReads) await Promise.race([deepgram(), cut]);
+    if (at) this.events.voice("deepgram");
     else if (!stopped) {
       this.phoneReads = true;
       this.events.voice("phone");

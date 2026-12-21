@@ -1,5 +1,5 @@
 // Counting stock by talking to KoreFi: one spoken line in, one short spoken line back, until everything on the list has a
-// number. Every line is written here, by code, so a number that's read back is always the one that was saved. The saving
+// number. Counts aren't said back: the screen lists them as they're said, and only an odd number is asked about. The saving
 // and checking (cases, units, odd numbers) is the same as for messages: server/inventory applyCounts. Server only.
 //
 // Messages are read by inventory's readCount, which expects "whole milk 6". People talk the other way round ("six whole
@@ -109,7 +109,7 @@ export function readSpoken(text: string, items: StockItem[], current?: StockItem
   return out;
 }
 
-const YES = /^(?:oh |um |uh )?(?:yes|yeah|yep|yup|yea|correct|right|that's right|that is right|that's correct|sure|ok|okay|perfect|all good|looks good|sounds good|exactly|it is)\b/;
+const YES = /^(?:oh |um |uh )?(?:yes|yeah|yep|yup|yea|correct|right|that's right|that is right|that's correct|sure|ok|okay|perfect|all good|looks good|sounds good|exactly|it is|it does|looks right|all right|all correct)\b/;
 const NO = /^(?:oh |um |uh )?(?:no|nope|nah|wrong|not right|that's wrong|that's not right|incorrect)\b/;
 const REPEAT = /\b(?:repeat|say (?:that|it) again|come again|pardon|didn't (?:hear|catch)|what did you say|what was that)\b|^(?:what|sorry|huh)$/;
 const SKIP = /\b(?:skip|come back to|later|don't know|not sure|no idea|can't (?:see|find|reach)|next one|pass)\b/;
@@ -118,19 +118,21 @@ const FINISH = /\b(?:finish|i'm done|we're done|that's all|that's it|hang up|goo
 // ───────── The conversation ─────────
 
 const lower = (i: StockItem) => i.name.toLowerCase();
-const spoken = (i: StockItem, n: number) => (unitName(i, n) ? `${lower(i)} ${fmtNum(n)} ${unitName(i, n)}` : `${lower(i)} ${fmtNum(n)}`);
 const cap = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
 const firstName = (c: StockCount) => c.person.split(" ")[0];
 const missing = (c: StockCount) => c.items.filter((i) => !(i.key in c.counts) && !(i.key in c.pending));
 const byKey = (c: StockCount, key?: string) => c.items.find((i) => i.key === key);
 const question = (i: StockItem) => (unitName(i) ? `How many ${unitName(i)} of ${lower(i)}?` : `How many ${lower(i)}?`);
+/** After the first question, the way a person would go down a list. The unit is said again only when it changes. */
+const followUp = (i: StockItem, before: StockItem) => (unitName(i) === unitName(before) ? `And ${lower(i)}?` : unitName(i) ? `And ${lower(i)}, how many ${unitName(i)}?` : `And how many ${lower(i)}?`);
 const names = (xs: string[]) => (xs.length < 2 ? (xs[0] ?? "") : `${xs.slice(0, -1).join(", ")} and ${xs.at(-1)}`);
 
 /** Every item has a number, and none is waiting for a yes. */
 export const allCounted = (c: StockCount) => !missing(c).length && !Object.keys(c.pending).length;
 
-/** What to ask next: an odd number first, then what's missing, then what was skipped, then the read-back. */
+/** What to ask next: an odd number first, then what's missing, then what was skipped, then one check of the whole list. */
 function next(c: StockCount, call: CountCall): string {
+  const before = byKey(c, call.asking ?? call.confirm);
   call.asking = call.confirm = undefined;
   if (!allCounted(c)) call.checking = false;
   const odd = c.items.find((i) => i.key in c.pending);
@@ -142,17 +144,16 @@ function next(c: StockCount, call: CountCall): string {
   const it = left.find((i) => !call.skipped.includes(i.key));
   if (it) {
     call.asking = it.key;
-    return question(it);
+    // Asked again (not heard, or "repeat"): the whole question.
+    return before && before !== it ? followUp(it, before) : question(it);
   }
   if (left.length) {
     call.asking = left[0].key;
     return `${left.length > 1 ? `I still need ${names(left.map(lower))}. ` : ""}${question(left[0])} Or say finish.`;
   }
-  // Read back once in full; after a correction, only the change is said again.
-  const read = call.checking;
+  const asked = call.checking;
   call.checking = true;
-  if (read) return "Is everything else right?";
-  return `That's everything. ${cap(c.items.map((i) => spoken(i, c.counts[i.key])).join(", "))}. Is that right?`;
+  return asked ? "Is everything else right?" : "That's everything. Does it all look right?";
 }
 
 /** Ends the call. Everything counted: the count is done and the run carries on. Otherwise it stays open for a message or another call. */
@@ -200,8 +201,8 @@ export function countCallTurn(c: StockCount, text: string, now: Date): { say: st
     }
     if (FINISH.test(t)) return finish(c, now);
     if (odd && YES.test(t)) {
-      const [r] = applyCounts(c, [{ item: odd, qty: c.pending[odd.key], unit: "", keep: true }]);
-      return more(r.is === "saved" ? `OK, ${spoken(odd, r.qty)}.` : "");
+      applyCounts(c, [{ item: odd, qty: c.pending[odd.key], unit: "", keep: true }]);
+      return more("OK.");
     }
     if (odd && (NO.test(t) || SKIP.test(t))) {
       delete c.pending[odd.key];
@@ -221,14 +222,19 @@ export function countCallTurn(c: StockCount, text: string, now: Date): { say: st
   else if (bare.length && !all.length) return call.checking ? { say: "Which item is that for?", end: false } : more("I heard more than one number.");
 
   const lines: string[] = unclear.map((u) => `Is ${fmtNum(u.qty)} for ${u.items.map(lower).join(" or ")}? Say the name with the number.`);
-  const ok: string[] = [];
+  let [answered, changed, saved] = [false, false, false];
   const before = { ...c.pending, ...c.counts };
   for (const r of applyCounts(c, all)) {
-    if (r.is === "saved") noted(call, r.item.key, before[r.item.key], r.qty, text.trim());
-    if (r.is === "saved") ok.push(r.changed ? `${spoken(r.item, r.qty)} now` : spoken(r.item, r.qty));
-    else if (r.is === "unit") lines.push(`I can't turn ${fmtNum(r.said)} ${r.unit} into ${unitName(r.item) || lower(r.item)}.`);
+    if (r.is === "saved") {
+      noted(call, r.item.key, before[r.item.key], r.qty, text.trim());
+      saved = true;
+      changed ||= !!r.changed;
+      answered ||= r.item === asked;
+    } else if (r.is === "unit") lines.push(`I can't turn ${fmtNum(r.said)} ${r.unit} into ${unitName(r.item) || lower(r.item)}.`);
   }
-  if (ok.length) lines.unshift(`${cap(ok.join(", "))}.`);
+  // Moving on to the next item says it was heard. A word is needed only for a change, or when the same question comes again.
+  if (changed) lines.unshift("Changed it.");
+  else if (saved && !answered) lines.unshift("Got it.");
   // One question at a time: the unclear number comes before the next item.
   if (unclear.length) return { say: lines.join(" "), end: false };
   if (unknown.length) lines.push(`${cap(unknown[0])} isn't on the list.`);
@@ -265,7 +271,7 @@ export function fixCount(c: StockCount, key: string, qty: number, to = key): { s
     c.state = allCounted(c) ? "counted" : "asked";
     return { say: "" };
   }
-  return { say: `${cap(spoken(item, n))}. ${next(c, c.call)}` };
+  return { say: `Changed it. ${next(c, c.call)}` };
 }
 
 function finish(c: StockCount, now: Date) {
