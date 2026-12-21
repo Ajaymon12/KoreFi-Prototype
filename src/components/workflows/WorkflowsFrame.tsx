@@ -12,6 +12,7 @@ import { useMe } from "@/lib/moncafe/client";
 import { cn } from "@/lib/utils";
 
 const LINKS = [
+  { href: "/overview", label: "Dashboard" },
   { href: "/workflows", label: "Workflows" },
   { href: "/welcome", label: "Setup" },
 ];
@@ -27,13 +28,16 @@ export function WorkflowsFrame({ children }: { children: React.ReactNode }) {
     <ThemeShell workspace className="flex h-dvh flex-col overflow-clip bg-(--color-background-secondary) text-(--color-text-primary)">
       <TooltipProvider>
         <PlaceProvider value={CUSTOMER}>
-          <header className="flex h-14 shrink-0 items-center gap-3 px-4 sm:gap-6">
-            <Image src={asset("/get-started/logo.svg")} alt="KoreFi" width={84} height={20} preload unoptimized className="shrink-0 dark:invert" />
+          <header className="flex h-14 shrink-0 items-center gap-2 px-4 sm:gap-6">
+            {/* Only the mark on a phone, so the links and Sign out fit */}
+            <span className="w-5 shrink-0 overflow-hidden sm:w-auto">
+              <Image src={asset("/get-started/logo.svg")} alt="KoreFi" width={84} height={20} preload unoptimized className="max-w-none dark:invert" />
+            </span>
             <nav aria-label="Main" className="flex items-center gap-1">
               {LINKS.map((l) => {
                 const on = path.startsWith(l.href);
                 return (
-                  <Link key={l.href} href={l.href} aria-current={on ? "page" : undefined} className={cn("rounded-medium px-2.5 py-1.5 text-body-md outline-none focus-visible:outline-2 focus-visible:outline-(--color-focus-primary)", on ? "bg-(--color-neutral-lightest) font-medium text-(--color-text-primary)" : "text-(--color-text-secondary) hover:text-(--color-text-primary)")}>
+                  <Link key={l.href} href={l.href} aria-current={on ? "page" : undefined} className={cn("rounded-medium px-2 py-1.5 sm:px-2.5 text-body-md outline-none focus-visible:outline-2 focus-visible:outline-(--color-focus-primary)", on ? "bg-(--color-neutral-lightest) font-medium text-(--color-text-primary)" : "text-(--color-text-secondary) hover:text-(--color-text-primary)")}>
                     {l.label}
                   </Link>
                 );

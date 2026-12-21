@@ -23,11 +23,12 @@ export default async function proxy(req: NextRequest) {
   if (me) {
     // The demo's own are under Agents.
     if (me.org.id === DEMO_ORG.id && pathname.startsWith("/workflows")) return NextResponse.redirect(new URL("/agents", req.url));
+    if (me.org.id === DEMO_ORG.id && pathname === "/overview") return NextResponse.redirect(new URL("/dashboards", req.url));
     if (me.team || pathname.startsWith("/api/")) return NextResponse.next();
     // KoreFi's own pages. The routes behind them check it too.
     if (pathname === "/admin" || pathname.startsWith("/admin/")) return NextResponse.redirect(new URL("/", req.url));
-    // The workspace shows the demo's restaurants, so a customer has pages of their own: setup and their workflows.
-    const own = pathname === "/welcome" || pathname === "/connect" || pathname === "/workflows" || pathname.startsWith("/workflows/");
+    // The workspace shows the demo's restaurants, so a customer has pages of their own: setup, a dashboard and their workflows.
+    const own = pathname === "/welcome" || pathname === "/connect" || pathname === "/overview" || pathname === "/workflows" || pathname.startsWith("/workflows/");
     if (me.org.id !== DEMO_ORG.id && !own) return NextResponse.redirect(new URL("/welcome", req.url));
     return NextResponse.next();
   }

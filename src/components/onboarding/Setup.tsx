@@ -13,7 +13,8 @@ import { canMessage, DELIVERY_APPS, missingInfo, nextStep, SETUP_NOTES, type Mes
 import { TIMEZONES } from "@/lib/moncafe/time";
 import { GlassMark, glassLink } from "./GlassPage";
 import { PlainFrame, plainCard as card, plainInline, plainPrimary, plainSecondary, plainSheet, plainText } from "./PlainPage";
-import { count, day, money, SalesUpload } from "./SalesUpload";
+import { count, day, SalesUpload } from "./SalesUpload";
+import { SalesLook } from "./SalesLook";
 import { AddCard } from "./AddCard";
 import { ClaudeCard } from "./ClaudeCard";
 import { NOTE_FIELDS } from "./NoteArea";
@@ -43,6 +44,7 @@ export function Setup() {
     <PlainFrame
       right={
         <>
+          {me && <Link href="/overview" className={cn(glassLink, "hidden shrink-0 sm:flex")}>Dashboard</Link>}
           {me && <Link href="/workflows" className={cn(glassLink, "shrink-0")}>Workflows</Link>}
           <button type="button" onClick={() => void signOut()} className={cn(glassLink, "shrink-0")}>Sign out</button>
           {me && (
@@ -258,20 +260,16 @@ function Finished({ view, onEdit }: { view: SetupView; onEdit?: (s: Editable) =>
     <Says>
       <p>{s ? "Here's a first look at your sales." : unseen ? (missingInfo(view.notes, view.outlets).length ? "Your agents need to know your restaurant before they can help. Add it whenever you're ready." : "That's what your agents need to know about your restaurant.") : "You're all set. When you have a minute, add your sales and I'll show you how each outlet is doing."}</p>
       {s && (
-        <div className={cn(card, "flex w-full flex-col gap-6 p-4 sm:p-5")}>
-          <dl className="grid grid-cols-2 gap-x-4 gap-y-4 sm:grid-cols-4">
-            <Stat label="Gross sales" value={money(s.totals.gross)} sub={`over ${count(s.days, "day")}`} />
-            <Stat label="Net sales" value={money(s.totals.gross - s.totals.discounts - s.totals.refunds)} sub="after discounts and refunds" />
-            <Stat label="Average day" value={money(s.totals.gross / s.days)} sub="gross sales" />
-            <Stat label="Best day" value={money(s.best.gross)} sub={day(s.best.date)} />
-          </dl>
-          <Bars title="By outlet" list={s.outlets} />
-          <Bars title="By channel" list={s.channels} />
+        <div className={cn(card, "w-full p-4 sm:p-5")}>
+          <SalesLook s={s} />
         </div>
       )}
       {left.length > 0 && <p><span className="font-medium">Still to add:</span> {left.join(", ")}</p>}
       <p>You can make workflows now: KoreFi does a job on a schedule or when you message it, using what you&apos;ve told me here.</p>
-      <Link href="/workflows" className={cn(plainPrimary, plainInline)}>{onEdit ? "Create a workflow" : "See the workflows"}</Link>
+      <div className="flex flex-wrap gap-3">
+        <Link href="/workflows" className={cn(plainPrimary, plainInline)}>{onEdit ? "Create a workflow" : "See the workflows"}</Link>
+        <Link href="/overview" className={cn(plainSecondary, plainInline)}>Go to dashboard</Link>
+      </div>
       {onEdit && (
         <div className="flex flex-wrap gap-3">
           <button type="button" onClick={() => onEdit("add")} className={cn(plainSecondary, plainInline)}>Add files or website</button>
@@ -284,43 +282,6 @@ function Finished({ view, onEdit }: { view: SetupView; onEdit?: (s: Editable) =>
         </div>
       )}
     </Says>
-  );
-}
-
-const Stat = ({ label, value, sub }: { label: string; value: string; sub: string }) => (
-  <div className="min-w-0">
-    <dt className="text-body-sm text-(--color-text-secondary)">{label}</dt>
-    <dd className="text-subtitle-md font-medium break-words tabular-nums">{value}</dd>
-    <dd className="text-body-sm text-(--color-text-secondary)">{sub}</dd>
-  </div>
-);
-
-const BARS = 8;
-/** Gross sales side by side, biggest first. */
-function Bars({ title, list }: { title: string; list: { name: string; gross: number }[] }) {
-  const most = Math.max(...list.map((x) => x.gross), 1);
-  const total = list.reduce((n, x) => n + x.gross, 0);
-  return (
-    <section aria-label={title}>
-      <h3 className="mb-2 font-medium">{title}</h3>
-      <ul className="space-y-2.5">
-        {list.slice(0, BARS).map((x) => (
-          <li key={x.name}>
-            <div className="flex justify-between gap-4">
-              <span className="min-w-0 truncate">{x.name}</span>
-              <span className="shrink-0 tabular-nums">
-                {money(x.gross)}
-                {total > 0 && list.length > 1 && <span className="ml-2 text-(--color-text-secondary)">{Math.round((x.gross / total) * 100)}%</span>}
-              </span>
-            </div>
-            <div aria-hidden className="mt-1 h-1.5 overflow-hidden rounded-small bg-black/8 dark:bg-white/10">
-              <div className="h-full rounded-small bg-(--color-primary)" style={{ width: `${Math.max(0, (x.gross / most) * 100)}%` }} />
-            </div>
-          </li>
-        ))}
-      </ul>
-      {list.length > BARS && <p className="mt-2 text-body-sm text-(--color-text-secondary)">and {list.length - BARS} more</p>}
-    </section>
   );
 }
 
