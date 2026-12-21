@@ -224,7 +224,7 @@ function DashCard({ d }: { d: Dashboard }) {
 
 // ── The list: a data grid without row numbers, selection or totals (docs/data-grid-pattern.md). Phones keep Name and Pin. ──
 
-const COLS = "grid grid-cols-[minmax(0,1fr)_auto] md:grid-cols-[minmax(0,184px)_minmax(0,1fr)_56px] lg:grid-cols-[184px_minmax(0,1fr)_minmax(0,184px)_136px_140px_56px]";
+const COLS = "grid grid-cols-[minmax(0,1fr)_var(--pin)] md:grid-cols-[184px_minmax(0,1fr)_var(--pin)] lg:grid-cols-[184px_minmax(0,1fr)_minmax(0,184px)_136px_140px_var(--pin)]";
 type SortKey = "name" | "agent" | "schedule" | "updated";
 const CELL = cn(cellPad, "flex h-full min-w-0 items-center");
 const WIDE = "hidden lg:flex";
@@ -306,7 +306,8 @@ function DashTable({ list }: { list: Dashboard[] }) {
     </div>
   );
   return (
-    <div role="table" aria-label="Dashboards" className={cn(card, "overflow-hidden")}>
+    // The last column holds the pin, or the wider "Sample data" tag.
+    <div role="table" aria-label="Dashboards" style={{ "--pin": list.some((d) => d.sample) ? "132px" : "56px" } as React.CSSProperties} className={cn(card, "overflow-hidden")}>
       <div role="row" className={cn(COLS, headRow, "items-center")}>
         {head("name", "Name")}
         <div role="columnheader" className={cn(CELL, "hidden md:flex")}>Latest</div>
