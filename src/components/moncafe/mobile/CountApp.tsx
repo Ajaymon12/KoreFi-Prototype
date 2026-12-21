@@ -3,21 +3,32 @@
 // Practice for now, as Nora at Hyde Park. The conversation is worked out on the server (api/moncafe/count-call); the
 // count so far is kept on this phone, so a dropped call carries on where it was. Design: Figma 809:7768.
 
-import { useEffect, useRef, useState } from "react";
-import { ArrowUp, ChevronLeft, Keyboard, Mic, MicOff, Minus, Plus, X } from "lucide-react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
+import { ArrowUp, Check, ChevronLeft, Keyboard, Mic, MicOff, Minus, Plus, X } from "lucide-react";
 import { asset } from "@/lib/asset";
 import { accessText, type Me } from "@/lib/moncafe/people";
 import type { CountCallItem, CountCallReply } from "@/lib/moncafe/countCall";
+import { DEFAULT_VOICE, VOICES, type VoiceId } from "@/lib/moncafe/countVoices";
 import { CountVoice, type Said, type VoicePhase } from "./countVoice";
 import { InstallGuide } from "./InstallGuide";
 import { Button, Card, css, itemIcon, Notice, RoundButton, Row, Sheet, Wave } from "./phoneParts";
+import { loadBank, playLines } from "./voiceBank";
 
 type View = "home" | "call" | "type" | "mic";
 type Turn = { who: "you" | "korefi"; text: string };
-type Timing = { seconds: number; waits: number[]; voice?: "google" | "phone" };
+type Timing = { seconds: number; waits: number[]; voice?: string };
 type Kept = { reply: CountCallReply; timing: Timing; day: string };
 
 const KEY = "kf-practice-count";
+const VOICE_KEY = "kf-count-voice";
+const keptVoice = (): VoiceId => {
+  try {
+    return VOICES.find((v) => v.id === localStorage.getItem(VOICE_KEY))?.id ?? DEFAULT_VOICE;
+  } catch {
+    return DEFAULT_VOICE;
+  }
+};
+const voiceName = (id: VoiceId) => VOICES.find((v) => v.id === id)!.name;
 const today = () => new Date().toDateString();
 function kept(): Kept | null {
   try {
@@ -47,6 +58,8 @@ export function CountApp() {
   const [fixing, setFixing] = useState<string | null>(null);
   const [turns, setTurns] = useState<Turn[]>([]);
   const [busy, setBusy] = useState(false);
+  const [who, setWho] = useState(keptVoice);
+  const [choosing, setChoosing] = useState(false);
   const state = useRef(saved?.reply.state ?? "");
   const voice = useRef<CountVoice | null>(null);
 
@@ -104,7 +117,8 @@ export function CountApp() {
           if (p === "listening") setHearing("");
         },
         hearing: setHearing,
-        voice: (whose) => setTiming((t) => ({ ...t, voice: whose })),
+        // A backup that had to step in is what's worth knowing afterwards.
+        voice: (whose) => setTiming((t) => ({ ...t, voice: whose === "phone" ? "This phone’s" : whose === "deepgram" ? "Deepgram’s" : (t.voice ?? voiceName(who)) })),
         waited: (s) => setTiming((t) => ({ ...t, waits: [...t.waits, s] })),
         stopped: (why, message) => {
           if (voice.current !== v) return;
@@ -114,6 +128,7 @@ export function CountApp() {
         },
       },
       (said: Said) => post("say", { ...said }),
+      who,
     );
     voice.current = v;
     void v.start(() => post("start"));
@@ -170,12 +185,24 @@ export function CountApp() {
     await fix().catch((e: Error) => setProblem({ title: "That wasn’t saved", detail: e.message }));
   };
 
+  const pickVoice = (id: VoiceId) => {
+    setWho(id);
+    try {
+      localStorage.setItem(VOICE_KEY, id);
+    } catch {} // Private browsing: it lasts until the page closes.
+  };
+  const voiceRow = (
+    <Card>
+      <Row title="KoreFi’s voice" value={voiceName(who)} onClick={() => setChoosing(true)} label={`Change KoreFi’s voice, now ${voiceName(who)}`} />
+    </Card>
+  );
+
   const items = reply?.items ?? [];
   const item = items.find((i) => i.key === fixing);
   return (
     <main className={`${css.app} fixed inset-0 flex justify-center`}>
       <div className="flex w-full max-w-[430px] flex-col" style={{ paddingTop: "env(safe-area-inset-top)" }}>
-        {view === "home" && (reply ? <Progress reply={reply} timing={timing} problem={problem} onOpen={open} onTalk={talk} onType={type} onAgain={forget} /> : <Start problem={problem} onTalk={talk} onType={type} />)}
+        {view === "home" && (reply ? <Progress voiceRow={voiceRow} reply={reply} timing={timing} problem={problem} onOpen={open} onTalk={talk} onType={type} onAgain={forget} /> : <Start voiceRow={voiceRow} problem={problem} onTalk={talk} onType={type} />)}
         {view === "call" && <Call reply={reply} phase={phase} muted={muted} hearing={hearing} onOpen={open} onSay={(t) => (setHearing(t), voice.current?.say(t))} onMute={mute} onType={type} onHangUp={hangUp} onInterrupt={() => voice.current?.interrupt()} />}
         {view === "type" && <Typing reply={reply} turns={turns} busy={busy} problem={problem} onSay={(t) => typed(() => post("say", { text: t }), t)} onBack={hangUp} onTalk={talk} />}
         {view === "mic" && (
@@ -194,6 +221,7 @@ export function CountApp() {
         )}
       </div>
       {item && <Fix key={item.key} item={item} items={items} onClose={closeFix} onSave={save} />}
+      {choosing && <VoicePicker who={who} onPick={pickVoice} onClose={() => setChoosing(false)} />}
     </main>
   );
 }
@@ -253,7 +281,7 @@ const PageHeader = ({ onBack }: { onBack: () => void }) => (
   </header>
 );
 
-function Start({ problem, onTalk, onType }: { problem: { title: string; detail?: string } | null; onTalk: () => void; onType: () => void }) {
+function Start({ voiceRow, problem, onTalk, onType }: { voiceRow: ReactNode; problem: { title: string; detail?: string } | null; onTalk: () => void; onType: () => void }) {
   return (
     <>
       <HomeHeader title="Hi Nora" detail="Practice count at Hyde Park" person="Nora Kim" />
@@ -269,6 +297,7 @@ function Start({ problem, onTalk, onType }: { problem: { title: string; detail?:
           <Row icon={itemIcon("coffee")} title="Coffee" detail="Espresso beans, matcha" />
           <Row icon={itemIcon("bakery")} title="Bakery and produce" detail="Croissants, avocados" />
         </Card>
+        {voiceRow}
         <InstallGuide />
       </div>
       <div className={`${css.bottom} flex flex-col gap-2.5`}>
@@ -282,7 +311,7 @@ function Start({ problem, onTalk, onType }: { problem: { title: string; detail?:
 }
 
 /** The home screen once a count has started: what's left and what's saved, or the finished count. */
-function Progress({ reply, timing, problem, onOpen, onTalk, onType, onAgain }: { reply: CountCallReply; timing: Timing; problem: { title: string; detail?: string } | null; onOpen: (key: string) => void; onTalk: () => void; onType: () => void; onAgain: () => void }) {
+function Progress({ voiceRow, reply, timing, problem, onOpen, onTalk, onType, onAgain }: { voiceRow: ReactNode; reply: CountCallReply; timing: Timing; problem: { title: string; detail?: string } | null; onOpen: (key: string) => void; onTalk: () => void; onType: () => void; onAgain: () => void }) {
   const counted = reply.items.filter((i) => i.count != null);
   const left = reply.items.filter((i) => i.count == null);
   const over = reply.done && reply.end;
@@ -318,12 +347,13 @@ function Progress({ reply, timing, problem, onOpen, onTalk, onType, onAgain }: {
               <Card title="How the call went">
                 <Row title="Call length" value={minutes} />
                 <Row title="Time to answer, average" value={`${average.toFixed(1)} s`} />
-                <Row title="KoreFi’s voice" value={timing.voice === "google" ? "Google’s" : "This phone’s"} />
+                <Row title="KoreFi’s voice" value={timing.voice ?? "Not heard"} />
                 <Row title="Slowest answer" value={`${Math.max(...timing.waits).toFixed(1)} s`} />
               </Card>
             )}
           </>
         )}
+        {voiceRow}
         <InstallGuide />
       </div>
       <div className={`${css.bottom} flex flex-col gap-2.5`}>
@@ -359,8 +389,7 @@ function Call({ reply, phase, muted, hearing, onOpen, onSay, onMute, onType, onH
         {checking ? (
           <div>
             <h1 className="text-[28px] leading-[1.2] font-medium tracking-[-0.02em] text-[#1f1c1a]">Is everything right?</h1>
-            {/* The read-back lists every number, which is on the screen already. */}
-            <p aria-live="polite" className="mt-1 text-[16px] text-[#6f6f6f]">{hearing ? `“${hearing}”` : reply.answer.length > 80 || !reply.answer ? "Say yes, or tell me what to change." : reply.answer}</p>
+            <p aria-live="polite" className="mt-1 text-[16px] text-[#6f6f6f]">{hearing ? `“${hearing}”` : reply.answer || "Say yes, or tell me what to change."}</p>
             <div className="mt-2 flex items-center gap-3">
               <Wave phase={now} />
               <span className="text-[13px] text-[#6f6f6f]">{status}</span>
@@ -455,6 +484,13 @@ function Typing({ reply, turns, busy, problem, onSay, onBack, onTalk }: { reply:
         )}
         {busy && <p role="status" className="pl-[46px] text-[14px] text-[#6f6f6f]">One moment</p>}
         {reply?.checking && !busy && (
+          <Card>
+            {reply.items.map((i) => (
+              <Row key={i.key} icon={itemIcon(i.name)} title={i.name} value={i.count != null ? amount(i, i.count) : "Not counted"} />
+            ))}
+          </Card>
+        )}
+        {reply?.checking && !busy && (
           <Button kind="dark" onClick={() => send("Yes")}>Yes, that’s right</Button>
         )}
         {problem && <Notice {...problem} />}
@@ -516,6 +552,56 @@ function Fix({ item, items, onClose, onSave }: { item: CountCallItem; items: Cou
     </Sheet>
   );
 }
+
+/** Tap a voice to choose it and hear it. */
+function VoicePicker({ who, onPick, onClose }: { who: VoiceId; onPick: (id: VoiceId) => void; onClose: () => void }) {
+  const ctx = useRef<AudioContext | null>(null);
+  const sounds = useRef<AudioBufferSourceNode[]>([]);
+  const latest = useRef<VoiceId | null>(null);
+  const [failed, setFailed] = useState(false);
+  useEffect(
+    () => () => {
+      latest.current = null;
+      void ctx.current?.close();
+      ctx.current = null;
+    },
+    [],
+  );
+  const pick = async (id: VoiceId) => {
+    onPick(id);
+    latest.current = id;
+    setFailed(false);
+    sounds.current.forEach((s) => s.stop());
+    sounds.current = [];
+    // Made inside the tap, or phones keep it silent.
+    const c = (ctx.current ??= new AudioContext());
+    void c.resume();
+    try {
+      const bank = await loadBank(c, id);
+      if (latest.current === id) sounds.current = playLines(c, bank, ["Hi Nora.", "Let's count Hyde Park.", "How many gallons of whole milk?"]).sounds;
+    } catch {
+      if (latest.current === id) setFailed(true);
+    }
+  };
+  return (
+    <Sheet title="KoreFi’s voice" detail="Tap one to choose it and hear it" onClose={onClose}>
+      <div role="group" aria-label="Voices" className={css.rows}>
+        {VOICES.map((v) => (
+          <button key={v.id} type="button" aria-pressed={who === v.id} onClick={() => pick(v.id)} className="flex min-h-[60px] w-full items-center gap-3 py-2.5 text-left">
+            <span className="flex flex-1 flex-col gap-0.5">
+              <span className="text-[15px] leading-[1.4] font-medium">{v.name}</span>
+              <span className="text-[13px] leading-[1.4] text-[#6f6f6f]">{v.detail}</span>
+            </span>
+            {who === v.id && <Check size={18} className="shrink-0 text-[#f76808]" aria-hidden />}
+          </button>
+        ))}
+      </div>
+      {failed && <Notice title="That voice didn’t play" detail="Check your connection, then tap it again" />}
+      <Button kind="dark" onClick={onClose}>Done</Button>
+    </Sheet>
+  );
+}
+
 const Choices = ({ label, options }: { label: string; options: [string, boolean, () => void][] }) => (
   <div role="group" aria-label={label} className="flex flex-col gap-2">
     <p className="text-[14px] text-[#6f6f6f]">{label}</p>

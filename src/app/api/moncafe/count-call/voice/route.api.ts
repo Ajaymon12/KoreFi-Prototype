@@ -8,7 +8,7 @@ import { signed } from "@/lib/moncafe/server/seal";
 export const dynamic = "force-dynamic";
 
 /**
- * Google's voice for the stock count. JSON { hear: true } → where and how the phone streams its microphone.
+ * The stock count's live voice: Google hears, Deepgram speaks. JSON { hear: true } → where and how the phone streams its microphone.
  * { say, sig } → that line read aloud (24 kHz, 16-bit mono), only if KoreFi wrote it (`sig` from count-call).
  */
 export async function POST(req: Request) {
