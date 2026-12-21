@@ -84,7 +84,7 @@ export type StockCount = {
   /** Counted by talking to KoreFi (server/countCall). */
   call?: CountCall;
 };
-/** `asking`: the item just asked about. `confirm`: the item whose odd number needs a yes. `checking`: everything was read back.
+/** `asking`: the item just asked about. `confirm`: the item whose odd number needs a yes. `checking`: everything is counted, and they were asked if it's right.
  *  `said`: the words each number came from. `was`: the number it replaced. Both by item key. */
 export type CountCall = { startedAt: number; lastAt: number; endedAt?: number; asking?: string; confirm?: string; skipped: string[]; checking?: boolean; said?: Record<string, string>; was?: Record<string, number> };
 

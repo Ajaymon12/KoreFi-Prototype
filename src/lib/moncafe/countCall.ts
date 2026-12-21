@@ -4,6 +4,6 @@
 export type CountCallItem = { key: string; name: string; unit: string; units: string; pack: number; group: string; count: number | null; at: number; odd: number | null; said: string; was: number | null };
 /**
  * `state`: the count so far, sealed; the phone sends it back with the next turn. `sig` lets `answer` be read aloud.
- * `checking`: everything was read back and needs a yes. `summary`: once the count is over.
+ * `checking`: everything is counted and needs a yes. `summary`: once the count is over.
  */
 export type CountCallReply = { state: string; heard: string; answer: string; sig: string; end: boolean; checking: boolean; done: boolean; outlet: string; person: string; items: CountCallItem[]; summary: { staff: string; manager: string } | null };
