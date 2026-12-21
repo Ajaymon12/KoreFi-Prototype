@@ -7,7 +7,7 @@ import { StatusBadge } from "@/components/dashboard/primitives";
 import { Button } from "@/components/ui/Button";
 import { TextField } from "@/components/ui/TextField";
 import { Select } from "@/components/ui/Select";
-import { ACCESS_ROLES, ROLE_LIST, type AccessRole, type LinkSent, type OrgView } from "@/lib/moncafe/people";
+import { ROLES, type LinkSent, type OrgView } from "@/lib/moncafe/people";
 
 async function api<T>(path: string, method = "GET", body?: unknown): Promise<T> {
   const res = await fetch(`/api/admin/orgs${path}`, { method, cache: "no-store", headers: body ? { "Content-Type": "application/json" } : undefined, body: body ? JSON.stringify(body) : undefined }).catch(() => null);
@@ -91,7 +91,7 @@ export function Customers({ adding, onAddClose, say }: { adding: boolean; onAddC
               </div>
               {!o.demo && (
                 <div className="flex gap-2">
-                  {o.active && <Button size="tiny" onClick={() => setInviting(o)}>Invite admin</Button>}
+                  {o.active && <Button size="tiny" onClick={() => setInviting(o)}>Invite owner</Button>}
                   <Button size="tiny" type="text" disabled={busy} onClick={() => (o.active ? setSwitching(o) : void act(() => api(`/${o.id}`, "PATCH", { active: true })))}>
                     {o.active ? "Switch off" : "Switch on"}
                   </Button>
@@ -103,7 +103,7 @@ export function Customers({ adding, onAddClose, say }: { adding: boolean; onAddC
       )}
 
       {adding && <InviteForm title="Invite someone" orgs={(list ?? []).filter((o) => o.active)} onClose={onAddClose} onSent={(s) => (onAddClose(), onSent(s))} send={({ org, ...b }) => api<LinkSent>(org ? `/${org}` : "", "POST", b)} />}
-      {inviting && <InviteForm title={`Invite an admin to ${inviting.name}`} onClose={() => setInviting(null)} onSent={(s) => (setInviting(null), onSent(s))} send={(b) => api<LinkSent>(`/${inviting.id}`, "POST", b)} />}
+      {inviting && <InviteForm title={`Invite an owner to ${inviting.name}`} onClose={() => setInviting(null)} onSent={(s) => (setInviting(null), onSent(s))} send={(b) => api<LinkSent>(`/${inviting.id}`, "POST", b)} />}
       {switching && (
         <Modal title={`Switch off ${switching.name}?`} onClose={() => setSwitching(null)}>
           <p className="text-body-md text-(--color-text-secondary)">Its people are signed out and its agents stop. Nothing is deleted, and you can switch it on again.</p>
@@ -153,7 +153,7 @@ function InviteForm({ title, orgs, send, onSent, onClose }: { title: string; /**
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
   const [org, setOrg] = useState("");
-  const [role, setRole] = useState<AccessRole>("editor");
+  const [role, setRole] = useState<"owner" | "manager">("manager");
   const submit = async (e: React.FormEvent<HTMLFormElement>) => {
     e.preventDefault();
     const f = Object.fromEntries(new FormData(e.currentTarget)) as Fields;
@@ -181,8 +181,8 @@ function InviteForm({ title, orgs, send, onSent, onClose }: { title: string; /**
         )}
         {orgs && !org && <TextField label="Restaurant" name="restaurant" />}
         <TextField label="Their name" name="name" />
-        <TextField label="Their email" name="email" type="email" hint={org ? undefined : "They become the restaurant's admin and can invite their team."} />
-        {org && <Select label="Role" name="role" value={role} onChange={(e) => setRole(e.target.value as AccessRole)} hint={ACCESS_ROLES[role].can} options={[...ROLE_LIST].reverse().map((r) => ({ value: r, label: ACCESS_ROLES[r].label }))} />}
+        <TextField label="Their email" name="email" type="email" hint={org ? undefined : "They become the restaurant's owner and can invite their team."} />
+        {org && <Select label="Role" name="role" value={role} onChange={(e) => setRole(e.target.value as typeof role)} hint={ROLES[role].can} options={(["owner", "manager"] as const).map((r) => ({ value: r, label: ROLES[r].label }))} />}
         {error && <p role="alert" className="text-body-md text-(--color-text-danger)">{error}</p>}
         <div className="flex justify-end gap-2">
           <Button size="small" onClick={onClose}>Cancel</Button>

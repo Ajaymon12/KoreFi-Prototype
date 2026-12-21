@@ -1,25 +1,33 @@
 "use client";
 // Settings → Users and access (who can sign in, and what each can do) and Settings → Activity log (who changed what).
-// Server: api/moncafe/people and api/moncafe/log. Only admins can change access; everyone can see both.
+// Server: api/moncafe/people and api/moncafe/log. Only people with admin access can change it, and only an owner can change an owner.
+// Design: Figma 849:13085.
 import { useMemo, useState } from "react";
 import Link from "next/link";
-import { Check, Copy, KeyRound, MailPlus, MoreHorizontal, Trash2, UserPlus } from "lucide-react";
+import { Check, ChevronDown, Copy, KeyRound, MailPlus, MoreHorizontal, SlidersHorizontal, Trash2, UserPlus } from "lucide-react";
 import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle } from "@/components/shadcn/alert-dialog";
 import { Button } from "@/components/shadcn/button";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/shadcn/dialog";
-import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/shadcn/dropdown-menu";
+import { DropdownMenu, DropdownMenuCheckboxItem, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/shadcn/dropdown-menu";
 import { Skeleton } from "@/components/shadcn/skeleton";
+import { Switch } from "@/components/shadcn/switch";
+import { ToggleGroup, ToggleGroupItem } from "@/components/shadcn/toggle-group";
 import { Initials, PickOne, TextInput } from "@/components/mvp3/controls";
 import { Note } from "@/components/mvp3/pageParts";
 import { iconButton } from "@/components/mvp3/styles";
 import { mc, useMc, useMe, useTimezone } from "@/lib/moncafe/client";
-import { ACCESS_ROLES, ROLE_LIST, type AccessRole, type LinkSent, type LogEntry, type PersonView } from "@/lib/moncafe/people";
+import { accessFor, accessText, allows, mayChange, outletsText, ROLE_LIST, ROLES, type Access, type LinkSent, type LogEntry, type Me, type PersonRole, type PersonView, type Role } from "@/lib/moncafe/people";
 import type { FlowView } from "@/lib/moncafe/pieces";
 import { cn } from "@/lib/utils";
 import { SetupNotice } from "./parts";
 import { link, rows } from "./SectionPage";
 
-const ROLE_OPTIONS = [...ROLE_LIST].reverse().map((r) => ({ value: r, label: ACCESS_ROLES[r].label }));
+const GROUPS: { role: PersonRole; title: string }[] = [
+  { role: "owner", title: "Owner" },
+  { role: "manager", title: "Managers" },
+  { role: "staff", title: "Staff" },
+  { role: "viewer", title: "Choose a role" },
+];
 
 export function UsersPanel({ say }: { say: (text: string) => void }) {
   const me = useMe();
@@ -28,8 +36,9 @@ export function UsersPanel({ say }: { say: (text: string) => void }) {
   const [adding, setAdding] = useState(false);
   const [link, setLink] = useState<{ sent: LinkSent; lasts: string } | null>(null);
   const [removing, setRemoving] = useState<PersonView | null>(null);
+  const [changing, setChanging] = useState<PersonView | null>(null);
   const [resetting, setResetting] = useState<PersonView | null>(null);
-  const admin = me?.role === "admin";
+  const admin = !!me && allows(me, "admin");
   const act = async (fn: () => Promise<unknown>, done?: string) => {
     try {
       await fn();
@@ -47,53 +56,28 @@ export function UsersPanel({ say }: { say: (text: string) => void }) {
   if (!people.data || !me) return <Skeleton className="h-40 w-full" />;
   return (
     <>
-      {!me.gate && <p className="mb-4 rounded-large bg-(--color-neutral-lightest) px-4 py-3 text-body-md text-(--color-text-secondary)">Sign-in is off on this computer, so everyone here is an admin. People you invite can sign in on the shared link.</p>}
-      {people.data.length > 0 ? (
-        <ul className={rows}>
-          {people.data.map((p) => {
-            const you = p.email === me.email;
-            const canChange = admin && !you && !p.fixed;
-            return (
-              <li key={p.id} className="flex flex-wrap items-center gap-x-3 gap-y-2 px-4 py-3.5 text-body-md">
-                <Initials name={p.name} />
-                <div className="min-w-0 flex-1 basis-48">
-                  <p className="truncate font-medium text-(--color-text-primary)">
-                    {p.name}
-                    {you && <span className="ml-1 font-normal text-(--color-text-secondary)">(you)</span>}
-                  </p>
-                  <p className="truncate text-body-sm text-(--color-text-secondary)">{p.email}</p>
-                </div>
-                {canChange ? (
-                  <>
-                    <PickOne label={`${p.name}'s role`} hideLabel width={128} value={p.role} onChange={(role) => void act(() => mc.setRole(p.id, role as AccessRole), `${p.name} is now ${role === "viewer" ? "a" : "an"} ${role}`)} options={ROLE_OPTIONS} />
-                    <DropdownMenu>
-                      <DropdownMenuTrigger aria-label={`More for ${p.name}`} className={cn(iconButton, "size-8")}>
-                        <MoreHorizontal className="size-4" />
-                      </DropdownMenuTrigger>
-                      <DropdownMenuContent align="end" className="w-46">
-                        <DropdownMenuItem onSelect={() => setResetting(p)}>
-                          <KeyRound aria-hidden />
-                          Reset password
-                        </DropdownMenuItem>
-                        <DropdownMenuItem onSelect={() => setRemoving(p)}>
-                          <Trash2 aria-hidden />
-                          Remove access
-                        </DropdownMenuItem>
-                      </DropdownMenuContent>
-                    </DropdownMenu>
-                  </>
-                ) : (
-                  <span className="text-(--color-text-secondary)" title={p.fixed ? "This login is set on the server, so it can't be changed here" : undefined}>
-                    {ACCESS_ROLES[p.role].label}
-                  </span>
-                )}
-              </li>
-            );
-          })}
-        </ul>
-      ) : (
-        !invites.data?.length && <Note title="Nobody added yet" text="Invite someone to give them their own login." />
-      )}
+      {!me.gate && <p className="mb-4 rounded-large bg-(--color-neutral-lightest) px-4 py-3 text-body-md text-(--color-text-secondary)">Sign-in is off on this computer, so everyone here is an owner. People you invite can sign in on the shared link.</p>}
+      {!people.data.length && !invites.data?.length && <Note title="Nobody added yet" text="Invite someone to give them their own login." />}
+      <div className="space-y-6">
+        {GROUPS.map(({ role, title }) => {
+          const list = people.data!.filter((p) => p.role === role);
+          return (
+            !!list.length && (
+              <section key={role} aria-labelledby={`people-${role}`}>
+                <h3 id={`people-${role}`} className="mb-2 flex justify-between text-body-sm font-medium text-(--color-text-secondary)">
+                  {title === "Owner" && list.length > 1 ? "Owners" : title} <span className="font-normal tabular-nums">{list.length}</span>
+                </h3>
+                <ul className={rows}>
+                  {list.map((p) => (
+                    <Person key={p.id} p={p} me={me} onChange={() => setChanging(p)} onReset={() => setResetting(p)} onRemove={() => setRemoving(p)} />
+                  ))}
+                </ul>
+                {role === "viewer" && <p className="mt-2 text-body-sm text-(--color-text-secondary)">They could only look before. That still works until you pick their role.</p>}
+              </section>
+            )
+          );
+        })}
+      </div>
       {!!invites.data?.length && (
         <section aria-labelledby="open-invites" className="mt-6">
           <h3 id="open-invites" className="mb-2 text-body-sm font-medium text-(--color-text-secondary)">Invited, not signed in yet</h3>
@@ -104,11 +88,11 @@ export function UsersPanel({ say }: { say: (text: string) => void }) {
                 <div className="min-w-0 flex-1 basis-48">
                   <p className="truncate font-medium text-(--color-text-primary)">{i.name}</p>
                   <p className="truncate text-body-sm text-(--color-text-secondary)">
-                    {i.email}, {ACCESS_ROLES[i.role].label.toLowerCase()}
+                    {i.email}, {accessText(i).replace(/^./, (c) => c.toLowerCase())}
                     {i.expired && ", invite expired"}
                   </p>
                 </div>
-                {admin && (
+                {mayChange(me, i.role) && (
                   <DropdownMenu>
                     <DropdownMenuTrigger aria-label={`More for ${i.name}'s invite`} className={cn(iconButton, "size-8")}>
                       <MoreHorizontal className="size-4" />
@@ -137,24 +121,28 @@ export function UsersPanel({ say }: { say: (text: string) => void }) {
         </Button>
       )}
 
-      <dl className="mt-6 space-y-1.5 text-body-sm text-(--color-text-secondary)">
-        {ROLE_OPTIONS.map((r) => (
-          <div key={r.value} className="flex gap-2">
-            <dt className="w-14 shrink-0 font-medium text-(--color-text-primary)">{r.label}</dt>
-            <dd>{ACCESS_ROLES[r.value].can}</dd>
-          </div>
-        ))}
-      </dl>
+      <p className="mt-6 text-body-sm text-(--color-text-secondary)">Admins can add people and change integrations. Only owners and managers can be admins.</p>
 
       {adding && (
         <AddDialog
-          team={me.team}
-          here={me.org.name}
+          me={me}
           onClose={() => setAdding(false)}
           onAdded={(sent) => {
             setAdding(false);
             onSent(sent, "Invite", "7 days");
             invites.reload();
+          }}
+        />
+      )}
+      {changing && (
+        <ChangeDialog
+          me={me}
+          person={changing}
+          onClose={() => setChanging(null)}
+          onSaved={(name) => {
+            setChanging(null);
+            say(`${name}'s access is saved`);
+            people.reload();
           }}
         />
       )}
@@ -208,10 +196,150 @@ export function UsersPanel({ say }: { say: (text: string) => void }) {
   );
 }
 
-function AddDialog({ team, here, onClose, onAdded }: { /** KoreFi's own team: may also start a new restaurant. */ team: boolean; here: string; onClose: () => void; onAdded: (sent: LinkSent) => void }) {
+function Person({ p, me, onChange, onReset, onRemove }: { p: PersonView; me: Me; onChange: () => void; onReset: () => void; onRemove: () => void }) {
+  const you = p.email === me.email;
+  return (
+    <li className="flex items-center gap-x-3 px-4 py-3.5 text-body-md">
+      <Initials name={p.name} />
+      <div className="min-w-0 flex-1">
+        <p className="truncate font-medium text-(--color-text-primary)">
+          {p.name}
+          {you && <span className="ml-1 font-normal text-(--color-text-secondary)">(you)</span>}
+        </p>
+        <p className="truncate text-body-sm text-(--color-text-secondary)">{p.role === "owner" ? p.email : `${p.email}, ${outletsText(p).replace("Every", "every")}`}</p>
+      </div>
+      {p.admin && (
+        <span className="shrink-0 text-(--color-text-secondary)" title={p.fixed ? "This login is set on the server, so it can't be changed here" : undefined}>
+          Admin
+        </span>
+      )}
+      {!you && !p.fixed && mayChange(me, p.role) && (
+        <DropdownMenu>
+          <DropdownMenuTrigger aria-label={`More for ${p.name}`} className={cn(iconButton, "size-8")}>
+            <MoreHorizontal className="size-4" />
+          </DropdownMenuTrigger>
+          <DropdownMenuContent align="end" className="w-46">
+            <DropdownMenuItem onSelect={onChange}>
+              <SlidersHorizontal aria-hidden />
+              Change access
+            </DropdownMenuItem>
+            <DropdownMenuItem onSelect={onReset}>
+              <KeyRound aria-hidden />
+              Reset password
+            </DropdownMenuItem>
+            <DropdownMenuItem onSelect={onRemove}>
+              <Trash2 aria-hidden />
+              Remove access
+            </DropdownMenuItem>
+          </DropdownMenuContent>
+        </DropdownMenu>
+      )}
+    </li>
+  );
+}
+
+/** Role, outlets and admin access, for a new person or someone already here. `role` undefined: nothing picked yet. */
+type Draft = Omit<Access, "role"> & { role?: Role };
+function AccessFields({ me, value, onChange }: { me: Me; value: Draft; onChange: (v: Draft) => void }) {
+  const known = useMc(() => mc.knowledge());
+  const { role, admin, outlets } = value;
+  const names = known.data?.outlets.map((o) => o.name) ?? [];
+  return (
+    <>
+      <div>
+        <p id="access-role" className="mb-1.5 text-body-sm font-medium text-(--color-text-primary)">Role</p>
+        <ToggleGroup type="single" variant="outline" aria-labelledby="access-role" value={role ?? ""} onValueChange={(r) => r && onChange({ ...value, role: r as Role })} className="w-full">
+          {ROLE_LIST.map((r) => (
+            <ToggleGroupItem key={r} value={r} disabled={!mayChange(me, r)} className="flex-1">
+              {ROLES[r].label}
+            </ToggleGroupItem>
+          ))}
+        </ToggleGroup>
+        {role && <p className="mt-1.5 text-body-sm text-(--color-text-secondary)">{ROLES[role].can}{role === "manager" && " Running or publishing an agent can send real messages."}</p>}
+      </div>
+      {(role === "manager" || role === "staff") && (
+        <div>
+          <p id="access-outlets" className="mb-1.5 text-body-sm font-medium text-(--color-text-primary)">Outlets</p>
+          <DropdownMenu>
+            <DropdownMenuTrigger asChild>
+              <Button type="button" variant="secondary" aria-labelledby="access-outlets access-outlets-value" className="w-full justify-between font-normal">
+                <span id="access-outlets-value" className="truncate">{outlets.length || role === "manager" ? outletsText(accessFor(role, admin, outlets)) : "Choose outlets"}</span>
+                <ChevronDown aria-hidden className="size-4" />
+              </Button>
+            </DropdownMenuTrigger>
+            <DropdownMenuContent align="start" className="max-h-64 w-(--radix-dropdown-menu-trigger-width) overflow-y-auto">
+              {role === "manager" && (
+                <DropdownMenuCheckboxItem checked={!outlets.length} onSelect={(e) => e.preventDefault()} onCheckedChange={() => onChange({ ...value, outlets: [] })}>
+                  Every outlet
+                </DropdownMenuCheckboxItem>
+              )}
+              {names.map((n) => (
+                <DropdownMenuCheckboxItem key={n} checked={outlets.includes(n)} onSelect={(e) => e.preventDefault()} onCheckedChange={(on) => onChange({ ...value, outlets: on ? [...outlets, n] : outlets.filter((o) => o !== n) })}>
+                  {n}
+                </DropdownMenuCheckboxItem>
+              ))}
+            </DropdownMenuContent>
+          </DropdownMenu>
+          {role === "manager" && !!outlets.length && <p className="mt-1.5 text-body-sm text-(--color-text-secondary)">For now this is only a record. They can still see every outlet.</p>}
+        </div>
+      )}
+      {role === "manager" && (
+        <div>
+          <div className="flex items-center justify-between rounded-large border border-(--color-border-default) px-4 py-3">
+            <label htmlFor="access-admin" className="text-body-md font-medium text-(--color-text-primary)">Admin access</label>
+            <Switch id="access-admin" checked={admin} onCheckedChange={(on) => onChange({ ...value, admin: on })} />
+          </div>
+          <p className="mt-1.5 text-body-sm text-(--color-text-secondary)">Admins can add people and change integrations. Staff can&apos;t be admins.</p>
+        </div>
+      )}
+    </>
+  );
+}
+
+function ChangeDialog({ me, person, onClose, onSaved }: { me: Me; person: PersonView; onClose: () => void; onSaved: (name: string) => void }) {
+  const [draft, setDraft] = useState<Draft>({ role: person.role === "viewer" ? undefined : person.role, admin: person.admin, outlets: person.outlets });
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const submit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (busy) return;
+    if (!draft.role) return setError("Pick a role.");
+    setBusy(true);
+    setError(null);
+    try {
+      await mc.setAccess(person.id, accessFor(draft.role, draft.admin, draft.outlets));
+      onSaved(person.name);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : String(err));
+      setBusy(false);
+    }
+  };
+  return (
+    <Dialog open onOpenChange={(v) => !v && onClose()}>
+      <DialogContent aria-describedby={undefined} className="sm:max-w-[440px]">
+        <DialogHeader>
+          <DialogTitle>{person.name}</DialogTitle>
+        </DialogHeader>
+        <form onSubmit={submit} className="space-y-4">
+          <p className="-mt-2 text-body-md text-(--color-text-secondary)">{person.email}</p>
+          <AccessFields me={me} value={draft} onChange={setDraft} />
+          {error && <p role="alert" className="text-body-md text-(--color-text-danger)">{error}</p>}
+          <div className="flex justify-end gap-2">
+            <Button type="button" variant="ghost" disabled={busy} onClick={onClose}>Cancel</Button>
+            <Button loading={busy} type="submit">Save</Button>
+          </div>
+        </form>
+      </DialogContent>
+    </Dialog>
+  );
+}
+
+function AddDialog({ me, onClose, onAdded }: { /** KoreFi's own team may also start a new restaurant. */ me: Me; onClose: () => void; onAdded: (sent: LinkSent) => void }) {
   const [name, setName] = useState("");
   const [email, setEmail] = useState("");
-  const [role, setRole] = useState<AccessRole>("editor");
+  const [draft, setDraft] = useState<Draft>({ role: "manager", admin: false, outlets: [] });
+  const { team } = me;
+  const here = me.org.name;
   const [where, setWhere] = useState<"here" | "new">("here");
   const [restaurant, setRestaurant] = useState("");
   const [busy, setBusy] = useState(false);
@@ -222,7 +350,7 @@ function AddDialog({ team, here, onClose, onAdded }: { /** KoreFi's own team: ma
     setBusy(true);
     setError(null);
     try {
-      onAdded(await (where === "new" ? mc.addCustomer({ restaurant, name, email }) : mc.addPerson({ name, email, role })));
+      onAdded(await (where === "new" ? mc.addCustomer({ restaurant, name, email }) : mc.addPerson({ name, email, ...accessFor(draft.role!, draft.admin, draft.outlets) })));
     } catch (err) {
       setError(err instanceof Error ? err.message : String(err));
       setBusy(false);
@@ -249,17 +377,11 @@ function AddDialog({ team, here, onClose, onAdded }: { /** KoreFi's own team: ma
                   { value: "new", label: "A new restaurant" },
                 ]}
               />
-              <p className="mt-1.5 text-body-sm text-(--color-text-secondary)">{where === "here" ? `They see ${here} as it is now, with no setup.` : `They start with setup, become the admin and never see ${here}. You'll find them in KoreFi admin, under Customers.`}</p>
+              <p className="mt-1.5 text-body-sm text-(--color-text-secondary)">{where === "here" ? `They see ${here} as it is now, with no setup.` : `They start with setup, become the owner and never see ${here}. You'll find them in KoreFi admin, under Customers.`}</p>
             </div>
           )}
           {where === "new" && <TextInput label="Restaurant" value={restaurant} onChange={setRestaurant} />}
-          {where === "here" && <div>
-            <PickOne label="Role" value={role} onChange={(r) => setRole(r as AccessRole)} options={ROLE_OPTIONS} />
-            <p className="mt-1.5 text-body-sm text-(--color-text-secondary)">
-              {ACCESS_ROLES[role].can}
-              {role !== "viewer" && " Running or publishing an agent can send real messages."}
-            </p>
-          </div>}
+          {where === "here" && <AccessFields me={me} value={draft} onChange={setDraft} />}
           {error && (
             <p role="alert" className="text-body-md text-(--color-text-danger)">
               {error}

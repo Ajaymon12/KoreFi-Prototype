@@ -6,6 +6,7 @@
 import { useEffect, useRef, useState } from "react";
 import { ArrowUp, ChevronLeft, Keyboard, Mic, MicOff, Minus, Plus, X } from "lucide-react";
 import { asset } from "@/lib/asset";
+import { accessText, type Me } from "@/lib/moncafe/people";
 import type { CountCallItem, CountCallReply } from "@/lib/moncafe/countCall";
 import { CountVoice, type Said, type VoicePhase } from "./countVoice";
 import { InstallGuide } from "./InstallGuide";
@@ -197,17 +198,52 @@ export function CountApp() {
   );
 }
 
-const HomeHeader = ({ title, detail, person }: { title: string; detail: string; person: string }) => (
-  <header className="flex items-center gap-3 px-4 py-3">
-    <div className="min-w-0 flex-1">
-      <h1 className="text-[22px] leading-tight font-medium text-[#1f1c1a]">{title}</h1>
-      <p className="text-[14px] text-[#6f6f6f]">{detail}</p>
-    </div>
-    <span className={`${css.round} text-[13px] font-medium`} aria-hidden>
-      {person.split(" ").map((w) => w[0]).join("")}
-    </span>
-  </header>
-);
+function HomeHeader({ title, detail, person }: { title: string; detail: string; person: string }) {
+  const [open, setOpen] = useState(false);
+  return (
+    <header className="flex items-center gap-3 px-4 py-3">
+      <div className="min-w-0 flex-1">
+        <h1 className="text-[22px] leading-tight font-medium text-[#1f1c1a]">{title}</h1>
+        <p className="text-[14px] text-[#6f6f6f]">{detail}</p>
+      </div>
+      <RoundButton aria-label="Your account" className="text-[13px] font-medium" onClick={() => setOpen(true)}>
+        {person.split(" ").map((w) => w[0]).join("")}
+      </RoundButton>
+      {open && <Account onClose={() => setOpen(false)} />}
+    </header>
+  );
+}
+
+/** Who is signed in on this phone (the count itself is practice, as Nora), and signing out. */
+function Account({ onClose }: { onClose: () => void }) {
+  const [me, setMe] = useState<Me | null>(null);
+  const [problem, setProblem] = useState("");
+  useEffect(() => {
+    let on = true;
+    fetch("/api/moncafe/me")
+      .then(async (r) => (r.ok ? ((await r.json()) as Me) : Promise.reject(new Error())))
+      .then((m) => on && setMe(m))
+      .catch(() => on && setProblem("Couldn’t check who is signed in. Try again."));
+    return () => {
+      on = false;
+    };
+  }, []);
+  const signOut = async () => {
+    const res = await fetch("/api/access", { method: "DELETE" }).catch(() => null);
+    if (!res?.ok) return setProblem("Couldn’t sign you out. Check your connection.");
+    try {
+      localStorage.removeItem(KEY); // The next person starts their own count.
+    } catch {}
+    signIn();
+  };
+  return (
+    <Sheet title={me?.name ?? "Your account"} detail={me ? me.email || accessText(me) : undefined} onClose={onClose}>
+      {me?.email && <p className="text-[15px]">{accessText(me)}</p>}
+      {problem && <Notice title={problem} />}
+      {me?.gate && <Button kind="glass" onClick={() => void signOut()}>Sign out</Button>}
+    </Sheet>
+  );
+}
 const PageHeader = ({ onBack }: { onBack: () => void }) => (
   <header className="grid grid-cols-[44px_1fr_44px] items-center px-4 py-3">
     <RoundButton aria-label="Back" onClick={onBack}>

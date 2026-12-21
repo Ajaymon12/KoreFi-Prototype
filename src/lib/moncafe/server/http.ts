@@ -7,7 +7,7 @@ import { SheetError } from "./sheets";
 import { FileError } from "./files";
 import type { ConnectionRow } from "./engine";
 import type { ConnectionView } from "../pieces";
-import { allows, type AccessRole, type Me } from "../people";
+import { allows, type Level, type Me } from "../people";
 import { whoIs } from "./people";
 import { LinkError } from "./links";
 import { SendblueError } from "./sendblue";
@@ -34,17 +34,17 @@ export function fail(e: unknown): Response {
 }
 
 /** What someone needs to be for this; null when they may go on. */
-function refuse(me: Me, need: AccessRole): Response | null {
-  if (allows(me.role, need)) return null;
-  return Response.json({ error: need === "admin" ? "Only an admin can change this." : "You can look but not change things here. Ask an admin for Editor access." }, { status: 403 });
+function refuse(me: Me, need: Level): Response | null {
+  if (allows(me, need)) return null;
+  return Response.json({ error: me.role === "staff" ? "Staff use KoreFi in the phone app." : need === "admin" ? "Only someone with admin access can change this." : "You can look but not change things here. Ask an admin to make you a manager." }, { status: 403 });
 }
 
 /**
  * Wraps a handler with the localhost/setup guard, the role check and error → JSON, and runs it for the org of whoever
  * is asking: everything it reads or changes is theirs (server/org). `need`: the role it takes. Left out,
- * reading takes a viewer and anything else an editor, so a new route that changes something is never open to viewers.
+ * reading takes a viewer and anything else an editor, so a new route that changes something is never open to viewers, and none is open to staff unless it asks for "staff".
  */
-export function handler<A extends unknown[]>(fn: (req: Request, ...rest: A) => Promise<Response>, need?: AccessRole) {
+export function handler<A extends unknown[]>(fn: (req: Request, ...rest: A) => Promise<Response>, need?: Level) {
   return async (req: Request, ...rest: A) => {
     const blocked = guard(req);
     if (blocked) return blocked;

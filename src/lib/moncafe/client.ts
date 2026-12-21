@@ -11,7 +11,7 @@ import type { ScheduleAction } from "./server/invites";
 import type { ScheduleAnswer, ScheduleFilter } from "./server/scheduleChat";
 import type { ScheduleView } from "./server/weeks";
 import { runTimeLabel, SCHEDULE_DASH, type RunTime } from "./scheduleAsk";
-import type { AccessRole, InviteView, LinkSent, LogEntry, Me, PersonView } from "./people";
+import type { Access, InviteView, LinkSent, LogEntry, Me, PersonView } from "./people";
 import type { SalesPreview, SalesSummary } from "./sales";
 import type { Messaging, ReadResult, SetupAnswer, SetupView } from "./setup";
 import { DEFAULT_TZ, tzOr } from "./time";
@@ -57,13 +57,13 @@ export const mc = {
   me: () => api<Me>("/me"),
   people: () => api<PersonView[]>("/people"),
   /** Emails someone an invite. The link comes back too, for when it can't be emailed. */
-  addPerson: (p: { name: string; email: string; role: AccessRole }) => api<LinkSent>("/people", { method: "POST", json: p }),
-  /** KoreFi's team only: a new, empty restaurant and an invite for its first admin. */
+  addPerson: (p: Access & { name: string; email: string }) => api<LinkSent>("/people", { method: "POST", json: p }),
+  /** KoreFi's team only: a new, empty restaurant and an invite for its first owner. */
   addCustomer: (p: { restaurant: string; name: string; email: string }) => api<LinkSent>("/api/admin/orgs", { method: "POST", json: p }),
   invites: () => api<InviteView[]>("/invites"),
   resendInvite: (id: string) => api<LinkSent>(`/invites/${id}`, { method: "POST" }),
   cancelInvite: (id: string) => api<void>(`/invites/${id}`, { method: "DELETE" }),
-  setRole: (id: string, role: AccessRole) => api<{ ok: true }>(`/people/${id}`, { method: "PATCH", json: { role } }),
+  setAccess: (id: string, access: Access) => api<{ ok: true }>(`/people/${id}`, { method: "PATCH", json: access }),
   resetPassword: (id: string) => api<LinkSent>(`/people/${id}`, { method: "PATCH", json: { reset: true } }),
   removePerson: (id: string) => api<void>(`/people/${id}`, { method: "DELETE" }),
   log: () => api<LogEntry[]>("/log"),

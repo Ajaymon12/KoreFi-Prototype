@@ -21,6 +21,8 @@ export default async function proxy(req: NextRequest) {
   // Removed people lose access here. What each role may change is checked by each route (server/http handler).
   const me = await personOf(req.cookies.get(GATE_COOKIE)?.value).catch((e) => (console.error("[gate]", e), null));
   if (me) {
+    // Staff only have the phone app. Each API route checks for itself, and none is open to them unless it says so.
+    if (me.role === "staff" && pathname !== "/mobile" && !pathname.startsWith("/api/")) return NextResponse.redirect(new URL("/mobile", req.url));
     // The demo's own are under Agents.
     if (me.org.id === DEMO_ORG.id && pathname.startsWith("/workflows")) return NextResponse.redirect(new URL("/agents", req.url));
     if (me.team || pathname.startsWith("/api/")) return NextResponse.next();

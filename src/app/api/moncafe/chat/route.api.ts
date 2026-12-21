@@ -17,9 +17,9 @@ export const POST = handler(async (req: Request) => {
     .filter((t): t is ChatTurn => !!t && (t.role === "user" || t.role === "assistant") && typeof t.text === "string")
     .slice(-8)
     .map((t) => ({ role: t.role, text: t.text.slice(0, 1200) }));
-  // Viewers can ask anything; building and changing flows takes an editor.
+  // Viewers can ask anything; building and changing flows takes a manager.
   const me = await whoIs(req);
-  const reply = await chatAgent(text, history, new Date(), !!me && allows(me.role, "editor"));
+  const reply = await chatAgent(text, history, new Date(), !!me && allows(me, "editor"));
   if (reply.flow) await record(req, { action: "edit", text: `Used chat to build or change ${reply.flow.name}`, detail: reply.flow.runs, flowId: reply.flow.id });
   return Response.json(reply);
 }, "viewer");

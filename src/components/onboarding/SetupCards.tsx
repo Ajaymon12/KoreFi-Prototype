@@ -12,6 +12,7 @@ import type { Me } from "@/lib/moncafe/people";
 import { canMessage, OUTLETS_MAX, SETUP_NOTES, type SetupAnswer, type SetupNote, type SetupOutlet, type SetupView } from "@/lib/moncafe/setup";
 import { TIMEZONES } from "@/lib/moncafe/time";
 import { cn } from "@/lib/utils";
+import { allows } from "@/lib/moncafe/people";
 import { MenuEditor } from "./MenuEditor";
 import { NoteArea, NOTE_FIELDS } from "./NoteArea";
 import { plainCard as card, plainField, plainInline, plainPrimary, plainSecondary, plainText } from "./PlainPage";
@@ -54,17 +55,17 @@ export function MessagesCard({ view, me, busy, answer, refresh }: CardProps & { 
   const skip = (
     <button type="button" disabled={busy || working} onClick={() => answer({ step: "messages", skip: true })} className={cn(plainText, "self-center")}>{view.done.includes("messages") ? "Not now" : "Skip for now"}</button>
   );
-  if (me.role !== "admin" && !canMessage(m))
+  if (!allows(me, "admin") && !canMessage(m))
     return (
       <div className={cn(card, "flex w-full flex-col gap-4 p-4 sm:p-5")}>
-        <p>Only an admin of {view.name} can connect this. You can skip it, and they can connect it later.</p>
+        <p>Only an owner or admin of {view.name} can connect this. You can skip it, and they can connect it later.</p>
         {skip}
       </div>
     );
   const ready = { telegram: !!m.telegram?.chat, sendblue: !!m.sendblue };
   return (
     <div className={cn(card, "flex w-full flex-col gap-5 p-4 sm:p-5")}>
-      {me.role === "admin" && (
+      {allows(me, "admin") && (
         <>
           <fieldset className="grid gap-3 sm:grid-cols-2">
             <legend className="sr-only">How KoreFi messages you</legend>

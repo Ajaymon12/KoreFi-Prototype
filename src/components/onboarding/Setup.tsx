@@ -202,7 +202,7 @@ function Chat({ me, view, setView }: { me: Me; view: SetupView; setView: (v: Set
                 {editing === "knowledge" && <KnowledgeCard {...props} />}
                 {editing === "sales" && (
                   <div className={cn(card, "w-full p-4 sm:p-5")}>
-                    <SalesUpload role={me.role} queue={sales} onChange={() => props.answer({ step: "sales" })}>
+                    <SalesUpload me={me} queue={sales} onChange={() => props.answer({ step: "sales" })}>
                       <button type="button" disabled={busy} onClick={close} className={view.sales ? plainPrimary : cn(plainText, "self-center")}>{view.sales ? "Done" : "Not now"}</button>
                     </SalesUpload>
                   </div>
@@ -211,7 +211,7 @@ function Chat({ me, view, setView }: { me: Me; view: SetupView; setView: (v: Set
               </Says>
             </>
           )}
-          {viewer && next && <Says><p>Someone with editor or admin access is setting this up. You&apos;ll see the sales here when they&apos;re done.</p></Says>}
+          {viewer && next && <Says><p>An owner or manager is setting this up. You&apos;ll see the sales here when they&apos;re done.</p></Says>}
           {error && <p role="alert" className="pl-11 text-body-md text-(--color-text-danger)">{error}</p>}
           <div ref={end} aria-hidden className="-mt-6 h-6 shrink-0 scroll-mb-4" />
         </div>

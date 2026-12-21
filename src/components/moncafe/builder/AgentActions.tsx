@@ -105,7 +105,7 @@ export function AgentActions({ flow, draft, setFlow, save, onRan, onRestored, to
 
   const versions = (canRestore: boolean) => <Versions versions={flow.state?.versions ?? []} live={flow.state?.published} draft={draft} canRestore={canRestore} onRestore={restore} />;
   if (!me) return null;
-  if (!allows(me.role, "editor"))
+  if (!allows(me, "editor"))
     return (
       <>
         {versions(false)}

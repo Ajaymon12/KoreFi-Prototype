@@ -27,7 +27,7 @@ export function WorkflowList() {
   const [busy, setBusy] = useState<string | null>(null);
   const [error, setError] = useState("");
   const [removing, setRemoving] = useState<FlowView | null>(null);
-  const canEdit = !!me && allows(me.role, "editor");
+  const canEdit = !!me && allows(me, "editor");
   const list = flows.data;
 
   const go = async (what: string, make: () => Promise<FlowView>) => {
@@ -104,7 +104,7 @@ export function WorkflowList() {
         )}
 
         {!list && !flows.error && <Loader className="mx-auto size-6 animate-spin text-(--color-text-tertiary)" aria-label="Loading workflows" />}
-        {list && !list.length && me && !canEdit && <p className="text-(--color-text-secondary)">There are no workflows yet. Someone with Editor access can create one.</p>}
+        {list && !list.length && me && !canEdit && <p className="text-(--color-text-secondary)">There are no workflows yet. An owner or manager can create one.</p>}
         {!!list?.length && (
           <ul className="divide-y divide-(--color-border-default) rounded-large border border-(--color-border-default)">
             {list.map((f) => (
