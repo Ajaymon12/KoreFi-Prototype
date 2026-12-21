@@ -81,7 +81,12 @@ export type StockCount = {
   step?: number;
   /** The Delivery check's records (ordering StockCheck ids), once ordered. */
   orders?: string[];
+  /** Counted by talking to KoreFi (server/countCall). */
+  call?: CountCall;
 };
+/** `asking`: the item just asked about. `confirm`: the item whose odd number needs a yes. `checking`: everything was read back.
+ *  `said`: the words each number came from. `was`: the number it replaced. Both by item key. */
+export type CountCall = { startedAt: number; lastAt: number; endedAt?: number; asking?: string; confirm?: string; skipped: string[]; checking?: boolean; said?: Record<string, string>; was?: Record<string, number> };
 
 export type CountJob = "count-reply";
 export const isCountJob = (j: Job) => j.do === "count-reply";
@@ -811,10 +816,10 @@ export function inventoryWaitOver(key: string, input: Record<string, unknown>, s
 // ───────── What staff say ─────────
 
 const NUMBER_WORDS: Record<string, number> = { zero: 0, none: 0, one: 1, two: 2, three: 3, four: 4, five: 5, six: 6, seven: 7, eight: 8, nine: 9, ten: 10, eleven: 11, twelve: 12, thirteen: 13, fourteen: 14, fifteen: 15, sixteen: 16, seventeen: 17, eighteen: 18, nineteen: 19, twenty: 20, thirty: 30, forty: 40, fifty: 50, sixty: 60, half: 0.5 };
-const UNIT_RE = "cases?|boxe?s?|packs?|gallons?|gal|cartons?|bags?|tins?|liters?|litres?|lbs?|pounds?|kgs?|kilos?|oz|ounces?|quarts?|each|pieces?|pcs?";
-const ALIASES: Record<string, string> = { coffee: "espresso", bean: "espresso", avo: "avocado" };
+export const UNIT_RE = "cases?|boxe?s?|packs?|gallons?|gal|cartons?|bags?|tins?|liters?|litres?|lbs?|pounds?|kgs?|kilos?|oz|ounces?|quarts?|each|pieces?|pcs?";
+export const ALIASES: Record<string, string> = { coffee: "espresso", bean: "espresso", avo: "avocado" };
 
-type Said = { item: StockItem; qty: number; unit: string; keep: boolean };
+export type Said = { item: StockItem; qty: number; unit: string; keep: boolean };
 
 /** Counts in a message: "whole milk 6, oat milk four", "6 gallons of whole milk", "keep almond croissants 60", or bare numbers. */
 export function readCount(text: string, items: StockItem[]): { said: Said[]; bare: number[] } {
@@ -847,6 +852,39 @@ const QUESTION = /\?\s*$|^(?:what|which|how|why|where|when|who|do|does|is|are|ca
 /** Waiting on this person for today's count: their next message may be it. */
 export const countingNow = (store: Store, name: string, now = new Date()) => (store.inventory ?? []).some((c) => c.person === name && c.date === localDay(now) && (c.state === "asked" || c.state === "counted"));
 
+/** What happened to one number: saved (`note`: how it was said, " (2 cases)"), odd and held for a yes, or in a unit that doesn't fit. */
+export type Applied = { item: StockItem } & ({ is: "saved"; qty: number; note: string; changed: boolean } | { is: "odd"; qty: number; limit: number } | { is: "unit"; said: number; unit: string });
+
+/** Saves the numbers someone gave for their count: cases and units worked out, odd ones held in `pending`. For messages and calls alike. */
+export function applyCounts(c: StockCount, all: Said[]): Applied[] {
+  return all.map((s): Applied => {
+    const it = s.item;
+    let qty = s.qty;
+    let note = "";
+    const u = s.unit;
+    if (/^(?:case|box|pack)/.test(u) && it.pack > 1) {
+      qty = s.qty * it.pack;
+      note = ` (${plural(s.qty, "case")})`;
+    } else if (u && !/^(?:each|piece|pc)/.test(u)) {
+      const conv = toCountUnits(it, s.qty, u);
+      if (conv == null) return { item: it, is: "unit", said: s.qty, unit: u };
+      if (Math.abs(conv - s.qty) > 1e-9) note = ` (${fmtNum(s.qty)} ${u})`;
+      qty = Math.round(conv * 10) / 10;
+    }
+    const limit = Math.max(it.shelf ?? 0, it.keep * 4);
+    if (limit && qty > limit && !s.keep && c.pending[it.key] !== qty) {
+      c.pending[it.key] = qty;
+      c.odd++;
+      return { item: it, is: "odd", qty, limit };
+    }
+    delete c.pending[it.key];
+    const changed = it.key in c.counts && c.counts[it.key] !== qty;
+    if (changed) c.fixed++;
+    c.counts[it.key] = qty;
+    return { item: it, is: "saved", qty, note, changed };
+  });
+}
+
 /**
  * A staff member's message, if it's about their stock count: counts saved, odd numbers held, units checked, and a reply
  * with what's still missing. `voice`: the words were heard from a voice note. `reply`: where to answer (default: the
@@ -878,36 +916,11 @@ export async function inventorySays(store: Store, name: string, text: string, ct
   const queue = [...missing(), ...c.items.filter((i) => i.key in c.pending)];
   const all: Said[] = [...said, ...bare.slice(0, queue.length).map((qty, k) => ({ item: queue[k], qty, unit: "", keep: false }))];
   if (c.state === "counted") c.state = "asked";
-  for (const s of all) {
-    const it = s.item;
-    let qty = s.qty;
-    let note = "";
-    const u = s.unit;
-    if (/^(?:case|box|pack)/.test(u) && it.pack > 1) {
-      qty = s.qty * it.pack;
-      note = ` (${plural(s.qty, "case")})`;
-    } else if (u && !/^(?:each|piece|pc)/.test(u)) {
-      const conv = toCountUnits(it, s.qty, u);
-      if (conv == null) {
-        warnings.push(`❓ ${escapeHtml(it.name)}: you said ${fmtNum(s.qty)} ${escapeHtml(u)}. How many ${escapeHtml(unitName(it) || it.name.toLowerCase())}?`);
-        continue;
-      }
-      if (Math.abs(conv - s.qty) > 1e-9) note = ` (${fmtNum(s.qty)} ${escapeHtml(u)})`;
-      qty = Math.round(conv * 10) / 10;
-    }
-    const limit = Math.max(it.shelf ?? 0, it.keep * 4);
-    if (limit && qty > limit && !s.keep && c.pending[it.key] !== qty) {
-      c.pending[it.key] = qty;
-      c.odd++;
-      warnings.push(`⚠️ ${escapeHtml(it.name)} ${escapeHtml(amountText(it, qty))}? Usually up to ${fmtNum(limit)}. Send the right number, or say “keep ${escapeHtml(it.name.toLowerCase())} ${fmtNum(qty)}”.`);
-      continue;
-    }
-    delete c.pending[it.key];
-    if (it.key in c.counts && c.counts[it.key] !== qty) {
-      updated.push(`✏️ Updated: ${escapeHtml(it.name)} ${escapeHtml(amountText(it, qty))}${note}`);
-      c.fixed++;
-    } else if (note) updated.push(`✏️ ${escapeHtml(it.name)} ${escapeHtml(amountText(it, qty))}${note}`);
-    c.counts[it.key] = qty;
+  for (const r of applyCounts(c, all)) {
+    const name = escapeHtml(r.item.name);
+    if (r.is === "unit") warnings.push(`❓ ${name}: you said ${fmtNum(r.said)} ${escapeHtml(r.unit)}. How many ${escapeHtml(unitName(r.item) || r.item.name.toLowerCase())}?`);
+    else if (r.is === "odd") warnings.push(`⚠️ ${name} ${escapeHtml(amountText(r.item, r.qty))}? Usually up to ${fmtNum(r.limit)}. Send the right number, or say “keep ${escapeHtml(r.item.name.toLowerCase())} ${fmtNum(r.qty)}”.`);
+    else if (r.changed || r.note) updated.push(`✏️ ${r.changed ? "Updated: " : ""}${name} ${escapeHtml(amountText(r.item, r.qty))}${escapeHtml(r.note)}`);
   }
   const left = missing();
   const complete = !left.length && !Object.keys(c.pending).length;
