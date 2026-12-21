@@ -68,10 +68,14 @@ async function send(req: Request, kind: LinkKind, p: { email: string; name: stri
   const now = Date.now();
   const meta: Meta = { kind, name: p.name, ...p.access, by: p.by, until: now + LASTS[kind], sentAt: now };
   await db.insert("mc_connections", { piece: INVITE_PIECE, name: p.email, secret: hash(token), meta });
-  const url = `${site}/invite#${token}`;
+  // Staff only have the phone app, so their link opens the phone's own page.
+  const staff = p.access?.role === "staff";
+  const url = `${site}/invite${staff ? "?for=phone" : ""}#${token}`;
   const org = currentOrg().name;
   const mail =
-    kind === "join"
+    kind === "join" && staff
+      ? { subject: `Join ${org} on KoreFi`, title: `Join ${org} on KoreFi`, text: `Hi ${p.name.split(" ")[0]}, ${p.by ?? "your manager"} added you to ${[org, ...(p.access!.outlets.length === 1 ? p.access!.outlets : [])].join(" ")}. On KoreFi you'll get your shifts, count the stock and check deliveries. Open this on your phone.`, button: `Join ${org}`, foot: "This link works once, for this email only." }
+      : kind === "join"
       ? { subject: `Set up ${org} on KoreFi`, title: `You're invited to ${org} on KoreFi`, text: `${p.by ? `${p.by} has` : "We've"} given you access. Choose a password to get started.`, button: "Accept invite", foot: "This link works once, for 7 days. If you weren't expecting it, you can ignore this email." }
       : { subject: "Choose a new KoreFi password", title: "Choose a new password", text: `Use this link to set a new password for ${p.email}.`, button: "Set new password", foot: "This link works once, for an hour. If you didn't ask for it, you can ignore this email: your password hasn't changed." };
   try {
@@ -106,7 +110,7 @@ export async function cancelInvite(id: string): Promise<string | null> {
 }
 
 /** A password link for someone in the current org. */
-const resetFor = (req: Request, person: { name: string; meta: { name: string } }) => send(req, "reset", { email: person.name, name: person.meta.name });
+const resetFor = (req: Request, person: Pick<PersonRow, "name" | "meta">) => send(req, "reset", { email: person.name, name: person.meta.name, access: savedAccess(person.meta) ?? undefined });
 
 /** An admin resets someone: they're signed out everywhere, the old password stops working, and a link lets them choose another. */
 export async function resetPerson(req: Request, person: PersonRow): Promise<LinkSent> {

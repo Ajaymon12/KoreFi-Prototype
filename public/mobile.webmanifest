@@ -2,7 +2,7 @@
   "id": "/mobile",
   "name": "KoreFi",
   "short_name": "KoreFi",
-  "description": "Count the stock by talking to KoreFi.",
+  "description": "Your shifts, stock counts and deliveries, by chatting or talking to KoreFi.",
   "start_url": "/mobile",
   "scope": "/",
   "display": "standalone",

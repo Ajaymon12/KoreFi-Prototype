@@ -6,25 +6,41 @@ import { Smartphone } from "lucide-react";
 import { Button, Card, Row, Sheet } from "./phoneParts";
 
 type InstallEvent = Event & { prompt: () => Promise<unknown>; userChoice: Promise<{ outcome: string }> };
-const installed = () => matchMedia("(display-mode: standalone)").matches || (navigator as { standalone?: boolean }).standalone === true;
-const isPhone = () => /iPhone|iPad|Android/i.test(navigator.userAgent) || (navigator.maxTouchPoints > 1 && /Macintosh/.test(navigator.userAgent));
+export const installed = () => matchMedia("(display-mode: standalone)").matches || (navigator as { standalone?: boolean }).standalone === true;
+export const isPhone = () => /iPhone|iPad|Android/i.test(navigator.userAgent) || (navigator.maxTouchPoints > 1 && /Macintosh/.test(navigator.userAgent));
+
+// Chrome offers it once, often before the screen that asks is drawn.
+let offered: InstallEvent | null = null;
+
+/** Android's own "Add to home screen", from a tap. Null when the phone doesn't offer it. */
+export function useInstall(): (() => Promise<void>) | null {
+  const [ready, setReady] = useState(offered);
+  useEffect(() => {
+    const offer = (e: Event) => {
+      e.preventDefault();
+      setReady((offered = e as InstallEvent));
+    };
+    addEventListener("beforeinstallprompt", offer);
+    return () => removeEventListener("beforeinstallprompt", offer);
+  }, []);
+  return (
+    ready &&
+    (async () => {
+      await ready.prompt();
+      await ready.userChoice;
+      setReady((offered = null));
+    })
+  );
+}
 
 export function InstallGuide() {
   const [show, setShow] = useState(() => isPhone() && !installed());
   const [open, setOpen] = useState(false);
-  const [ready, setReady] = useState<InstallEvent | null>(null);
+  const install = useInstall();
   useEffect(() => {
-    const offer = (e: Event) => {
-      e.preventDefault();
-      setReady(e as InstallEvent);
-    };
     const gone = () => setShow(false);
-    addEventListener("beforeinstallprompt", offer);
     addEventListener("appinstalled", gone);
-    return () => {
-      removeEventListener("beforeinstallprompt", offer);
-      removeEventListener("appinstalled", gone);
-    };
+    return () => removeEventListener("appinstalled", gone);
   }, []);
   if (!show) return null;
   const android = /Android/i.test(navigator.userAgent);
@@ -35,14 +51,12 @@ export function InstallGuide() {
         <Row icon={Smartphone} title="Add KoreFi to your home screen" detail="Opens like an app" onClick={() => setOpen(true)} />
       </Card>
       {open && (
-        <Sheet title="Add KoreFi to your home screen" detail={ready ? "It opens like an app." : "It takes three taps."} onClose={() => setOpen(false)}>
-          {ready ? (
+        <Sheet title="Add KoreFi to your home screen" detail={install ? "It opens like an app." : "It takes three taps."} onClose={() => setOpen(false)}>
+          {install ? (
             <Button
               kind="dark"
               onClick={async () => {
-                await ready.prompt();
-                await ready.userChoice;
-                setReady(null);
+                await install();
                 setOpen(false);
               }}
             >
