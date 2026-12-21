@@ -19,7 +19,7 @@ export function PlainFrame({ right, children }: { /** Top right, after the theme
       <header className="flex h-14 shrink-0 items-center justify-between gap-4 px-5 lg:px-6">
         <Image src={asset("/get-started/logo.svg")} alt="KoreFi" width={84} height={20} preload unoptimized className="dark:invert" />
         <div className="flex min-w-0 items-center gap-2">
-          <ThemeToggle />
+          <ThemeToggle className="hidden sm:flex" />
           {right}
         </div>
       </header>
