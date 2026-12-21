@@ -13,6 +13,7 @@ import { AgentAvatar } from "./AgentAvatar";
 import { PinToggle, SampleTag, shortSchedule } from "./AgentDashboard";
 import { useOpenPinned } from "./Mvp3Sidebar";
 import { card } from "./pageParts";
+import { SortLabel, bodyRow, cellPad, headRow, type Sort } from "./tableParts";
 import { focusRing } from "@/components/mvp3/styles";
 
 // /dashboards: every dashboard the agents keep, as cards or a list. Running an agent no longer pins its dashboard;
@@ -72,14 +73,6 @@ function CardPin({ d }: { d: Dashboard }) {
     >
       <Pin2 aria-hidden className={cn(d.pinned && "fill-current")} />
     </button>
-  );
-}
-
-function DashIcon({ d }: { d: Dashboard }) {
-  return (
-    <span aria-hidden className="grid size-8 shrink-0 place-items-center rounded-medium bg-(--gray-300) text-(--color-text-secondary) [&_svg]:size-4">
-      {d.report ? <FileText /> : <LayoutDashboard />}
-    </span>
   );
 }
 
@@ -229,33 +222,103 @@ function DashCard({ d }: { d: Dashboard }) {
   );
 }
 
-const COLS = "grid grid-cols-[minmax(0,1fr)_auto] items-center gap-4 md:grid-cols-[minmax(0,2fr)_minmax(0,1fr)_minmax(0,1fr)_minmax(0,1fr)_2rem]";
+// ── The list: a data grid without row numbers, selection or totals (docs/data-grid-pattern.md). Phones keep Name and Pin. ──
+
+const COLS = "grid grid-cols-[minmax(0,1fr)_auto] md:grid-cols-[minmax(0,184px)_minmax(0,1fr)_56px] lg:grid-cols-[184px_minmax(0,1fr)_minmax(0,184px)_136px_140px_56px]";
+type SortKey = "name" | "agent" | "schedule" | "updated";
+const CELL = cn(cellPad, "flex h-full min-w-0 items-center");
+const WIDE = "hidden lg:flex";
+
+const DAYS = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
+/** When it last updated, for sorting. Sample dashboards only carry a label ("Thu 8:00 AM", "Daily 7:00 AM", "2:15 PM"): its latest past occurrence. */
+function updatedAt(d: Dashboard, now: Date) {
+  if (d.live) return Date.parse(d.live.at) || 0;
+  const m = d.updated.match(/(\d{1,2}):(\d{2}) ([AP]M)/);
+  if (!m) return 0;
+  const at = new Date(now);
+  at.setHours((Number(m[1]) % 12) + (m[3] === "PM" ? 12 : 0), Number(m[2]), 0, 0);
+  const day = DAYS.indexOf(d.updated.slice(0, 3));
+  if (day >= 0) at.setDate(at.getDate() - ((at.getDay() - day + 7) % 7));
+  if (at > now) at.setDate(at.getDate() - (day >= 0 ? 7 : 1));
+  return at.getTime();
+}
+
+function sorted(list: Dashboard[], sort: Sort<SortKey> | null) {
+  if (!sort) return list;
+  const now = new Date();
+  const text = (d: Dashboard) => (sort.key === "name" ? d.title : sort.key === "agent" ? agentOf(d.agent).name : d.automation ? shortSchedule(d.automation.schedule) : "");
+  const dir = sort.dir === "asc" ? 1 : -1;
+  return [...list].sort((a, b) => {
+    if (sort.key === "updated") return dir * (updatedAt(a, now) - updatedAt(b, now));
+    // Not scheduled stays last either way.
+    if (sort.key === "schedule" && !a.automation !== !b.automation) return a.automation ? -1 : 1;
+    return dir * text(a).localeCompare(text(b));
+  });
+}
 
 function DashRow({ d }: { d: Dashboard }) {
   const onOpen = useOpen();
+  const text = about(d);
   return (
-    <li className={cn(COLS, "relative px-4 py-3 transition-colors hover:bg-(--color-neutral-lightest)")}>
-      <div className="flex min-w-0 items-center gap-3">
-        <DashIcon d={d} />
-        <div className="min-w-0">
-          <Link href={`/dashboard?id=${d.id}`} onClick={onOpen(d.id)} className={cn("block truncate text-body-md font-medium text-(--color-text-primary) after:absolute after:inset-0 after:content-['']", focusRing)}>
-            {d.title}
-          </Link>
-          <p className="truncate text-body-sm text-(--color-text-secondary)">{about(d)}</p>
-        </div>
+    <div role="row" className={cn(COLS, bodyRow, "relative items-center text-body-md text-(--color-text-secondary) transition-colors hover:bg-(--color-neutral-lightest)")}>
+      <div role="cell" className={cn(CELL, "gap-2")}>
+        <span aria-hidden className="grid size-6 shrink-0 place-items-center rounded-[6px] bg-(--gray-300) [&_svg]:size-3.5">{d.report ? <FileText /> : <LayoutDashboard />}</span>
+        <Link href={`/dashboard?id=${d.id}`} onClick={onOpen(d.id)} title={d.title} className={cn("truncate font-medium text-(--color-text-primary) after:absolute after:inset-0 after:content-['']", focusRing)}>
+          {d.title}
+        </Link>
       </div>
-      <span className="hidden min-w-0 items-center gap-1.5 truncate text-body-sm text-(--color-text-secondary) md:inline-flex">
-        <AgentAvatar agent={d.agent} size={18} />
-        {agentOf(d.agent).name}
-      </span>
-      <span className="hidden text-body-sm text-(--color-text-secondary) md:block">
+      {/* Above the row's link, so its full text shows on hover; a click still opens the dashboard. */}
+      <div role="cell" className={cn(CELL, "hidden md:flex")}>
+        <Link href={`/dashboard?id=${d.id}`} onClick={onOpen(d.id)} tabIndex={-1} aria-hidden title={text} className="relative z-10 truncate">
+          {text}
+        </Link>
+        <span className="sr-only">{text}</span>
+      </div>
+      <div role="cell" className={cn(CELL, WIDE, "gap-2")}>
+        <AgentAvatar agent={d.agent} size={24} />
+        <span className="truncate">{agentOf(d.agent).name}</span>
+      </div>
+      <div role="cell" className={cn(CELL, WIDE)}>
         <When d={d} />
-      </span>
-      <span className="hidden text-body-sm tabular-nums text-(--color-text-secondary) md:block">{d.updated}</span>
-      <span className="relative z-10 justify-self-end">
+      </div>
+      <div role="cell" className={cn(CELL, WIDE, "tabular-nums")}>
+        <span className="truncate">{d.updated}</span>
+      </div>
+      <div role="cell" className="relative z-10 flex h-full items-center justify-center px-3">
         <Pin d={d} />
-      </span>
-    </li>
+      </div>
+    </div>
+  );
+}
+
+function DashTable({ list }: { list: Dashboard[] }) {
+  const [sort, setSort] = useState<Sort<SortKey> | null>(null);
+  // Ascending, then descending, then back to the page's own order. Updated starts at the newest.
+  const onSort = (key: SortKey) =>
+    setSort((s) => {
+      const first = key === "updated" ? "desc" : "asc";
+      if (s?.key !== key) return { key, dir: first };
+      return s.dir === first ? { key, dir: first === "asc" ? "desc" : "asc" } : null;
+    });
+  const head = (key: SortKey, label: string, className?: string) => (
+    <div role="columnheader" aria-sort={sort?.key === key ? (sort.dir === "asc" ? "ascending" : "descending") : "none"} className={cn("h-full min-w-0 border-r border-(--color-border-default)", className)}>
+      <SortLabel k={key} label={label} sort={sort} onSort={onSort} />
+    </div>
+  );
+  return (
+    <div role="table" aria-label="Dashboards" className={cn(card, "overflow-hidden")}>
+      <div role="row" className={cn(COLS, headRow, "items-center")}>
+        {head("name", "Name")}
+        <div role="columnheader" className={cn(CELL, "hidden md:flex")}>Latest</div>
+        {head("agent", "Agent", "hidden lg:block")}
+        {head("schedule", "Schedule", "hidden lg:block")}
+        {head("updated", "Updated", "hidden lg:block")}
+        <div role="columnheader" className="px-3 text-center">Pin</div>
+      </div>
+      {sorted(list, sort).map((d) => (
+        <DashRow key={d.id} d={d} />
+      ))}
+    </div>
   );
 }
 
@@ -371,20 +434,7 @@ export function DashboardsPage() {
               ))}
             </ul>
           ) : (
-            <div className={cn(card, "overflow-hidden")}>
-              <div className={cn(COLS, "hidden border-b border-(--color-border-default) px-4 py-2 text-body-sm text-(--color-text-secondary) md:grid")}>
-                <span>Name</span>
-                <span>Agent</span>
-                <span>Schedule</span>
-                <span>Updated</span>
-                <span className="sr-only">Pin</span>
-              </div>
-              <ul className="divide-y divide-(--color-border-default)">
-                {shown.map((d) => (
-                  <DashRow key={d.id} d={d} />
-                ))}
-              </ul>
-            </div>
+            <DashTable list={shown} />
           )}
         </div>
       </div>

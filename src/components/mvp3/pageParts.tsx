@@ -154,12 +154,12 @@ export function PayoutTable({ figs, unit, highlight }: { figs: Record<HomeApp, A
     <div className={cn(card, "overflow-x-auto")}>
       <table className="w-full min-w-[640px] border-collapse text-body-md tabular-nums">
         <thead>
-          <tr className="border-b border-(--color-border-default)">
-            <th scope="col" className="px-3 py-2">
+          <tr className="h-9 border-b border-(--color-border-default) bg-(--color-neutral-lightest) text-body-sm">
+            <th scope="col" className="px-3">
               <span className="sr-only">Line</span>
             </th>
             {cols.map((c) => (
-              <th key={c.key} scope="col" className={cn("w-[17%] border-l border-(--color-border-default) px-3 py-2 text-right font-medium", c.key === highlight ? "text-(--color-text-primary)" : "text-(--color-text-secondary)")}>
+              <th key={c.key} scope="col" className={cn("w-[17%] border-l border-(--color-border-default) px-3 text-right font-normal", c.key === highlight ? "text-(--color-text-primary)" : "text-(--color-text-tertiary)")}>
                 <span className="inline-flex justify-end">{c.head}</span>
               </th>
             ))}
@@ -167,17 +167,17 @@ export function PayoutTable({ figs, unit, highlight }: { figs: Record<HomeApp, A
         </thead>
         <tbody>
           {LINES.map((l) => (
-            <tr key={l.label} className={cn("border-b border-(--color-border-default) last:border-b-0", l.subtotal && "bg-(--color-neutral-lightest)")}>
-              <th scope="row" className={cn("px-3 py-2 text-left text-(--color-text-primary)", l.strong ? "font-medium" : "font-normal")}>
+            <tr key={l.label} className={cn("h-10 border-b border-(--color-border-default) last:border-b-0", l.subtotal && "bg-(--color-neutral-lightest)")}>
+              <th scope="row" className={cn("px-3 text-left text-(--color-text-primary)", l.strong ? "bg-(--brand-200) font-medium" : "font-normal")}>
                 {l.label}
               </th>
               {cols.map((c) => (
                 <td
                   key={c.key}
                   className={cn(
-                    "border-l border-(--color-border-default) px-3 py-2 text-right",
+                    "border-l border-(--color-border-default) px-3 text-right",
                     l.strong && "font-medium",
-                    l.success ? "bg-(--color-success-lightest) text-(--color-success-darkest)" : c.key === highlight ? "bg-(--brand-200) text-(--color-text-primary)" : "text-(--color-text-primary)",
+                    l.success ? "bg-(--color-success-lightest) text-(--color-success-darkest)" : c.key === highlight ? "bg-(--brand-200) text-(--color-text-primary)" : cn("text-(--color-text-primary)", l.strong ? "bg-(--brand-200)" : c.key === "total" && "bg-(--color-neutral-lightest)"),
                   )}
                 >
                   {cell(l, c.f, unit)}
@@ -195,79 +195,61 @@ export function PayoutTable({ figs, unit, highlight }: { figs: Record<HomeApp, A
 
 export const OUTLETS_SHOWN = 7;
 
-/** The chart's legend: 3PD in brand orange, the rest in grey. */
-export function OutletKey({ total }: { total: number }) {
+/** Sales per outlet, biggest first: a bar split into the apps and the rest (its length is the outlet's size next to the
+ *  biggest one), then the figures. In % each bar is the outlet's own mix, full width. */
+export function OutletTable({ rows, unit }: { rows: OutletFig[]; unit: Unit }) {
+  const pct = unit === "pct";
+  const sum = (r: OutletFig) => r.apps + r.instore;
+  const shown = [...rows].sort((a, b) => sum(b) - sum(a)).slice(0, OUTLETS_SHOWN);
+  const top = shown.length ? sum(shown[0]) || 1 : 1;
+  const share = (n: number, r: OutletFig) => (sum(r) ? `${Math.round((n / sum(r)) * 100)}%` : "–");
+  const line = "border-l border-(--color-border-default) px-3";
+  const num = cn(line, "text-right");
+  const head = "font-normal whitespace-nowrap";
   return (
-    <span className="flex items-center gap-4 text-body-sm text-(--color-text-secondary)">
-      {total > OUTLETS_SHOWN && <span>Top {OUTLETS_SHOWN} by sales</span>}
-      <Key className="bg-(--color-primary)" label="3PD" />
-      <Key className="bg-(--gray-800)" label="Non-3PD" />
-    </span>
+    <div className={cn(card, "overflow-x-auto")}>
+      <table className="w-full min-w-[760px] table-fixed border-collapse text-body-md tabular-nums">
+        <thead>
+          <tr className="h-9 border-b border-(--color-border-default) bg-(--color-neutral-lightest) text-body-sm text-(--color-text-tertiary)">
+            <th scope="col" className={cn(head, "px-3 text-left")}>Outlet</th>
+            <th scope="col" className={cn(head, line, "w-[27%] text-left")}>Sales split</th>
+            <th scope="col" className={cn(head, num, "w-[14%]")}>
+              <Key className="bg-(--color-primary)" label="Delivery apps" />
+            </th>
+            <th scope="col" className={cn(head, num, "w-[17%]")}>
+              <Key className="bg-(--gray-800)" label="In store & website" />
+            </th>
+            {/* In % the Delivery apps column already is the app share. */}
+            {!pct && <th scope="col" className={cn(head, num, "w-[11%]")}>App share</th>}
+            <th scope="col" className={cn(head, num, "w-[12%]")}>Total</th>
+          </tr>
+        </thead>
+        <tbody>
+          {shown.map((r) => (
+            <tr key={r.name} className="h-10 border-b border-(--color-border-default) last:border-b-0">
+              <th scope="row" title={r.name} className="truncate px-3 text-left font-normal text-(--color-text-primary)">
+                {r.name}
+              </th>
+              <td className={line}>
+                <div aria-hidden className="flex h-2 overflow-hidden rounded-[2px]" style={{ width: `${pct ? 100 : (sum(r) / top) * 100}%` }}>
+                  <span className="bg-(--color-primary)" style={{ width: `${(r.apps / (sum(r) || 1)) * 100}%` }} />
+                  <span className="flex-1 bg-(--gray-800)" />
+                </div>
+              </td>
+              <td className={cn(num, "text-(--color-text-primary)")}>{pct ? share(r.apps, r) : usd(r.apps)}</td>
+              <td className={cn(num, "text-(--color-text-primary)")}>{pct ? share(r.instore, r) : usd(r.instore)}</td>
+              {!pct && <td className={cn(num, "text-(--color-text-secondary)")}>{share(r.apps, r)}</td>}
+              <td className={cn(num, "bg-(--color-neutral-lightest) font-medium text-(--color-text-primary)")}>{usd(sum(r))}</td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
   );
 }
 const Key = ({ className, label }: { className: string; label: string }) => (
   <span className="inline-flex items-center gap-1.5">
-    <span aria-hidden className={cn("size-2.5 rounded-circle", className)} />
+    <span aria-hidden className={cn("size-2 rounded-[2px]", className)} />
     {label}
   </span>
 );
-
-/** The top of the scale, rounded up to a tidy step so the axis reads $0 / half / top. */
-function niceTop(max: number) {
-  const half = max / 2 || 1;
-  const p = 10 ** Math.floor(Math.log10(half));
-  const step = [1, 1.5, 2, 2.5, 3, 5, 10].map((m) => m * p).find((s) => s >= half)!;
-  return step * 2;
-}
-const compact = (n: number) => (n >= 1000 ? `$${+(n / 1000).toFixed(1)}K` : `$${n}`);
-
-/** Sales per outlet as stacked bars: the apps at the bottom, in store and website on top. In % each bar is the outlet's mix. */
-export function OutletBars({ rows, unit }: { rows: OutletFig[]; unit: Unit }) {
-  const pct = unit === "pct";
-  const top = pct ? 1 : niceTop(Math.max(...rows.map((r) => r.apps + r.instore), 0));
-  const ticks = pct ? ["100%", "50%", "0%"] : [compact(top), compact(top / 2), "$0"];
-  const H = 200;
-  const label = rows.map((r) => `${r.name}: ${usd(r.apps)} 3PD, ${usd(r.instore)} Non-3PD`).join("; ");
-  return (
-    <div className={cn(card, "overflow-x-auto px-2 pt-6 pb-1")}>
-      <div role="img" aria-label={`Sales by outlet. ${label}`} className="flex min-w-[520px]">
-        <div aria-hidden className="relative w-12 shrink-0 text-body-sm text-(--color-text-secondary)" style={{ height: H }}>
-          {ticks.map((t, i) => (
-            <span key={t} className="absolute right-2 -translate-y-1/2 tabular-nums" style={{ top: (i * H) / 2 }}>
-              {t}
-            </span>
-          ))}
-        </div>
-        <div className="min-w-0 flex-1 pr-4">
-          <div className="relative" style={{ height: H }}>
-            {[0, 1, 2].map((i) => (
-              <span key={i} aria-hidden className="absolute inset-x-0 h-px bg-(--color-border-default)" style={{ top: (i * H) / 2 }} />
-            ))}
-            <div className="absolute inset-0 flex items-end">
-              {rows.map((r) => {
-                const total = r.apps + r.instore || 1;
-                const apps = pct ? r.apps / total : r.apps / top;
-                const instore = pct ? r.instore / total : r.instore / top;
-                return (
-                  <div key={r.name} className="flex flex-1 justify-center" title={`${r.name}: ${usd(r.apps)} 3PD (${Math.round((r.apps / total) * 100)}%), ${usd(r.instore)} Non-3PD`}>
-                    <div className="flex w-8 flex-col">
-                      <span className="rounded-t-[4px] bg-(--gray-800)" style={{ height: instore * H }} />
-                      <span className="bg-(--color-primary)" style={{ height: apps * H }} />
-                    </div>
-                  </div>
-                );
-              })}
-            </div>
-          </div>
-          <div aria-hidden className="flex pt-2 pb-1">
-            {rows.map((r) => (
-              <span key={r.name} className="flex-1 truncate px-1 text-center text-body-sm text-(--color-text-secondary)">
-                {r.name}
-              </span>
-            ))}
-          </div>
-        </div>
-      </div>
-    </div>
-  );
-}

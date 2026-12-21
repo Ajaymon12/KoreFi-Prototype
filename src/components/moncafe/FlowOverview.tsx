@@ -12,6 +12,8 @@ import { cn } from "@/lib/utils";
 import { Toast } from "@/components/ui/Toast";
 import type { Workflow } from "@/lib/mvp3/workflows";
 import { AgentAvatar } from "@/components/mvp3/AgentAvatar";
+import { bodyRow, cellPad, headRow } from "@/components/mvp3/tableParts";
+import { inset } from "@/components/mvp3/pageParts";
 import { mc, stillGoing, useMc, useTimezone } from "@/lib/moncafe/client";
 import { nextDue, tzName, tzOr } from "@/lib/moncafe/time";
 import { DASHBOARDS, accessSummary, reachLine } from "@/lib/moncafe/access";
@@ -123,7 +125,7 @@ function Overview({ initial, agentId, w, tab }: { initial: FlowView; agentId: st
       )}
       {tab === "runs" ? (
         <div className="mx-auto w-full max-w-[880px] space-y-3 px-4 py-6 sm:px-6">
-          {runList(list.length)}
+          {runList(list.length, true)}
         </div>
       ) : (
       <div className="mx-auto w-full max-w-[1100px] space-y-8 px-4 py-6 sm:px-6">
@@ -208,8 +210,8 @@ function Overview({ initial, agentId, w, tab }: { initial: FlowView; agentId: st
               </Link>
             </section>
           )}
-          <section aria-labelledby="runs-h" className="space-y-3">
-            <div className="flex items-baseline gap-2">
+          <section aria-labelledby="runs-h" className={cn(card, "overflow-hidden")}>
+            <div className="flex items-baseline gap-2 border-b border-(--color-border-default) px-6 py-4">
               <h2 id="runs-h" className="flex-1 text-subtitle-sm font-medium text-(--color-text-primary)">
                 Latest runs
               </h2>
@@ -219,7 +221,7 @@ function Overview({ initial, agentId, w, tab }: { initial: FlowView; agentId: st
                 </Link>
               )}
             </div>
-            {runList(5)}
+            {runList(5, false)}
           </section>
           </div>
         </div>
@@ -230,21 +232,38 @@ function Overview({ initial, agentId, w, tab }: { initial: FlowView; agentId: st
     </div>
   );
 
-  function runList(n: number) {
+  /** The runs as a small table. `full` (the Runs tab): its own card, plus how each run started and how long it took. */
+  function runList(n: number, full: boolean) {
+    const box = full ? card : "";
     return runs.error ? (
-      <SetupNotice error={runs.error.message} />
+      <SetupNotice className={full ? undefined : "m-4"} error={runs.error.message} />
     ) : !runs.data ? (
-      <div className={cn(card, "grid h-32 place-items-center")}>
+      <div className={cn(box, "grid h-32 place-items-center")}>
         <Loader className="size-5 animate-spin text-(--color-text-tertiary)" />
       </div>
     ) : !list.length ? (
-      <p className={cn(card, "px-4 py-8 text-center text-body-md text-(--color-text-secondary)")}>No runs yet. Press Run now to try it.</p>
+      <p className={cn(box, "px-4 py-8 text-center text-body-md text-(--color-text-secondary)")}>No runs yet. Press Run now to try it.</p>
     ) : (
-      <ul className={cn(card, "divide-y divide-(--color-border-default) overflow-hidden")}>
-        {list.slice(0, n).map((r) => (
-          <RunRow key={r.id} run={r} steps={steps} canvasHref={`/agent?id=${agentId}&tab=workflow&run=${r.id}`} open={open === r.id} onToggle={() => setOpen((o) => (o === r.id ? null : r.id))} />
-        ))}
-      </ul>
+      <div className={cn(box, "overflow-hidden")}>
+        <table className="w-full table-fixed border-collapse text-body-md">
+          <thead>
+            <tr className={cn(headRow, "text-left")}>
+              <th scope="col" className={cn(cellPad, "pl-6 font-normal")}>Result</th>
+              {full && <th scope="col" className={cn(cellPad, "hidden w-[190px] font-normal md:table-cell")}>Started</th>}
+              <th scope="col" className={cn(cellPad, "w-[120px] font-normal sm:w-[190px]")}>Date</th>
+              {full && <th scope="col" className={cn(cellPad, "hidden w-[90px] text-right font-normal sm:table-cell")}>Took</th>}
+              <th scope="col" className="w-12">
+                <span className="sr-only">Details</span>
+              </th>
+            </tr>
+          </thead>
+          <tbody>
+            {list.slice(0, n).map((r) => (
+              <RunRow key={r.id} full={full} run={r} steps={steps} canvasHref={`/agent?id=${agentId}&tab=workflow&run=${r.id}`} open={open === r.id} onToggle={() => setOpen((o) => (o === r.id ? null : r.id))} />
+            ))}
+          </tbody>
+        </table>
+      </div>
     );
   }
 }
@@ -325,28 +344,43 @@ function StatusDot({ status, size = 24 }: { status: keyof typeof ICON; size?: nu
   );
 }
 
-/** A run, closed: how it went, how it started, when. Open: each step in order, and what it came back with. */
-function RunRow({ run, steps, canvasHref, open, onToggle }: { run: RunView; steps: Step[]; canvasHref: string; open: boolean; onToggle: () => void }) {
+const RUN_DOT = { succeeded: "bg-(--color-text-success)", failed: "bg-(--color-text-danger)", running: "bg-(--color-text-tertiary)", paused: "bg-(--color-warning-default)" } as const;
+
+/** A run, closed: how it went and when. Open: each step in order, and what it came back with. */
+function RunRow({ run, steps, canvasHref, open, onToggle, full }: { run: RunView; steps: Step[]; canvasHref: string; open: boolean; onToggle: () => void; full: boolean }) {
   const [step, setStep] = useState<string | null>(null);
   const failed = run.steps.find((s) => s.status === "failed");
   const headline = run.status === "running" ? "Running…" : run.status === "paused" ? `Waiting at “${run.steps.find((s) => s.status === "waiting")?.title ?? "a step"}”` : run.status === "succeeded" ? "Worked" : `Stopped at “${failed?.title ?? "a step"}”`;
+  const started = STARTED[run.trigger] ?? run.trigger;
+  const time = took(run);
   return (
-    <li>
-      <button type="button" onClick={onToggle} aria-expanded={open} className="flex w-full items-center gap-3 px-4 py-3 text-left hover:bg-(--color-neutral-lightest)">
-        <StatusDot status={run.status} />
-        <span className="min-w-0 flex-1">
-          <span className="block truncate text-body-md font-medium text-(--color-text-primary)">{headline}</span>
-          <span className="block truncate text-body-sm text-(--color-text-secondary)">
-            {STARTED[run.trigger] ?? run.trigger} · {when(run.started_at)}
-          </span>
-        </span>
-        <span className="shrink-0 text-body-sm tabular-nums text-(--color-text-secondary)">{took(run)}</span>
-        <ChevronDown className={cn("size-4 shrink-0 text-(--color-text-tertiary) transition-transform", open && "rotate-180")} aria-hidden />
-      </button>
+    <>
+      {/* The whole row opens it; the button (its click reaches the row) is for the keyboard and screen readers. */}
+      <tr onClick={onToggle} className={cn(bodyRow, "cursor-pointer text-(--color-text-secondary) transition-colors hover:bg-(--color-neutral-lightest)", open && "bg-(--color-neutral-lightest)")}>
+        <td className={cn(cellPad, "pl-6")}>
+          <button type="button" aria-expanded={open} title={headline} className={cn("flex w-full min-w-0 items-center gap-2 text-left", inset, run.status === "failed" ? "text-(--color-text-danger)" : "text-(--color-text-primary)")}>
+            <span aria-hidden className={cn("size-2 shrink-0 rounded-circle", RUN_DOT[run.status])} />
+            <span className="truncate">{headline}</span>
+          </button>
+        </td>
+        {full && <td className={cn(cellPad, "hidden truncate md:table-cell")}>{started}</td>}
+        <td title={when(run.started_at)} className={cn(cellPad, "truncate tabular-nums")}>
+          {when(run.started_at)}
+        </td>
+        {full && <td className={cn(cellPad, "hidden text-right tabular-nums sm:table-cell")}>{time || "–"}</td>}
+        <td>
+          <ChevronDown className={cn("mx-auto size-4 text-(--color-text-tertiary) transition-transform", open && "rotate-180")} aria-hidden />
+        </td>
+      </tr>
       {open && (
-        <div className="border-t border-(--color-border-default) bg-(--color-background-primary) px-4 py-3">
-          <div className="mb-2 flex justify-end">
-            <Link href={canvasHref} className="inline-flex items-center gap-1 text-body-sm text-(--color-text-clickable) underline-offset-2 hover:underline">
+        <tr className="border-b border-(--color-border-default) last:border-b-0">
+        <td colSpan={full ? 5 : 3} className="bg-(--color-background-primary) px-4 py-3">
+          <div className="mb-2 flex items-center justify-between gap-3 px-2 text-body-sm text-(--color-text-secondary)">
+            <span>
+              {started}
+              {time && ` · took ${time}`}
+            </span>
+            <Link href={canvasHref} className="inline-flex items-center gap-1 text-(--color-text-clickable) underline-offset-2 hover:underline">
               Show on canvas <ArrowRight className="size-3.5" aria-hidden />
             </Link>
           </div>
@@ -356,9 +390,10 @@ function RunRow({ run, steps, canvasHref, open, onToggle }: { run: RunView; step
               <RunStep key={s.name} result={s} index={i} steps={steps} open={step === s.name} onToggle={() => setStep((x) => (x === s.name ? null : s.name))} />
             ))}
           </ol>
-        </div>
+        </td>
+        </tr>
       )}
-    </li>
+    </>
   );
 }
 
