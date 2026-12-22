@@ -6,12 +6,12 @@ import { spokenLines, VOICES } from "../src/lib/moncafe/countVoices";
 import { inLanguage } from "../src/lib/moncafe/languages";
 import { stockItemsOf } from "../src/lib/moncafe/inventory";
 import { emptyStore, type Ctx } from "../src/lib/moncafe/server/cover";
-import { callSummary, countCallTurn, endCall, fixCount, listFromNow, startCall, toTodaysList } from "../src/lib/moncafe/server/countCall";
+import { callSummary, countCallTurn, voiceSaid, endCall, fixCount, listFromNow, startCall, toTodaysList } from "../src/lib/moncafe/server/countCall";
 import { inventorySays, type StockCount } from "../src/lib/moncafe/server/inventory";
 import { STARTER } from "../src/lib/moncafe/server/knowledge";
 import { localDay } from "../src/lib/moncafe/server/phrases";
 import { COUNT_ITEMS } from "../src/lib/moncafe/stockList";
-import { countsIn, digits, readSpoken, splitQuestions } from "../src/lib/moncafe/spoken";
+import { countsIn, digits, readSpoken, splitQuestions, stopIn } from "../src/lib/moncafe/spoken";
 import { seal, unseal } from "../src/lib/moncafe/server/seal";
 
 const show = process.argv.includes("show");
@@ -135,7 +135,7 @@ for (const [t, want, current] of [
   assert.match(says("skip").say, /come back to it\. And espresso beans, how many bags\?/);
   assert.equal(says("blah blah").say, "Sorry, I didn't catch that. How many bags of espresso beans?");
   assert.equal(says("three four").say, "I heard more than one number. How many bags of espresso beans?");
-  assert.match(says("four gallons").say, /^I can't turn 4 gallons into bags\. How many bags/);
+  assert.match(says("four gallons").say, /^How many bags of espresso beans\?/);
   assert.equal(says("five sugar").say, "Sugar isn't on the list. How many bags of espresso beans?");
   says("three, matcha one, butter croissants ten, almond croissants five, avocados ten");
   assert.equal(c.call!.asking, "oatmilk", "skipped items come back at the end");
@@ -201,7 +201,7 @@ const quick = "vegetable oil 2, fried shallot 1 case and 3, fried garlic 5, grou
   assert.equal(says("chicken four").say, "Is 4 for raw chicken breast or raw chicken thigh? Say the name with the number.");
   assert.equal(says("thigh").say, "");
   assert.deepEqual(c.counts, { wholemilk: 6, oatmilk: 4, matcha: 1, espressobeans: 3, rawchickenthigh: 4 });
-  assert.equal(says("four gallons of tofu").say, "I can't turn 4 gallons into units. How many units of tofu?");
+  assert.equal(says("four gallons of tofu").say, "How many units of tofu?");
   assert.equal(says("two cases").say, "");
   assert.equal((c.counts as Record<string, number>).tofu, 24);
   assert.equal(says("five sugar").say, "Sugar isn't on the list.");
@@ -352,7 +352,7 @@ const quick = "vegetable oil 2, fried shallot 1 case and 3, fried garlic 5, grou
   assert.equal(inLanguage("In the freezer, I still need tofu.", "es"), "En el congelador todavía falta: tofu.");
   assert.equal(inLanguage("Did you say 50 units of tofu?", "es"), "¿Dijiste 50 unidades de tofu?");
   // Every line it says on every count is in both.
-  for (const l of ["Hi Nora. Tell me what you have, in any order.", "Welcome back, Nora. Tell me the rest, in any order.", "Tofu, 5 units in all.", "Took off tofu.", "Which item is that for?", "That's everything. Does it all look right?", "50 bags of thai basil? Is that right?", "How many bags of ground pork?", "About how much thai basil? A quarter, or a half?", "Thanks, Nora. The count is done, and your manager gets the order next. Bye.", "I still need a few more."])
+  for (const l of ["2 bags of ground pork is 9.07 kilos.", "25 pounds of ground pork is 2.5 bags. Want me to put that down?", "I have tofu at 3 units. Change it to 5?", "Hi Nora. Tell me what you have, in any order.", "Welcome back, Nora. Tell me the rest, in any order.", "Tofu, 5 units in all.", "Took off tofu.", "Which item is that for?", "That's everything. Does it all look right?", "50 bags of thai basil? Is that right?", "How many bags of ground pork?", "About how much thai basil? A quarter, or a half?", "Thanks, Nora. The count is done, and your manager gets the order next. Bye.", "I still need a few more."])
     for (const lang of ["es", "th"] as const) for (const [i, s] of inLanguage(l, lang).split(/(?<=[.?!])\s+/).entries()) assert.notEqual(s, l.split(/(?<=[.?!])\s+/)[i], `${lang}: ${l}`);
 }
 // Questions are answered, and never taken for a count.
@@ -363,11 +363,11 @@ const quick = "vegetable oil 2, fried shallot 1 case and 3, fried garlic 5, grou
     ["How big is the bag of pork?", "One bag of ground pork is 10 lb."],
     ["how much is one bag of thai basil", "One bag of thai basil is 1 lb."],
     ["Is tofu one pound?", "1 pound of tofu is 1 unit."],
-    ["How many units is 300 grams of fried garlic?", "300 grams of fried garlic is 1 unit."],
-    ["what is 600g of fried garlic in units", "600 g of fried garlic is 2 units."],
+    ["How many units is 300 grams of fried garlic?", "300 grams of fried garlic is 1 unit. Want me to put that down?"],
+    ["what is 600g of fried garlic in units", "600 grams of fried garlic is 2 units. Want me to put that down?"],
     ["How many in a case of tofu?", "A case of tofu is 12 units."],
     ["How many bags in a case of chicken breast?", "A case of raw chicken breast is 4 bags."],
-    ["how many are two cases of tofu", "2 cases of tofu is 24 units."],
+    ["how many are two cases of tofu", "2 cases of tofu is 24 units. Want me to put that down?"],
     ["how much is 3 bags of ground pork", "3 bags of ground pork is 30 lb."],
     ["Where is the cilantro?", "Cilantro is in the refrigerator."],
     ["I can't find the vegetable oil", "Vegetable oil is on main shelf 1. If there's none, say zero."],
@@ -486,6 +486,79 @@ void (async () => {
   assert.equal(unseal("count", `x${kept}`), null);
   assert.equal(unseal("count", seal("count", { n: 6 }, -1)), null);
   assert.equal(unseal("count", ""), null);
+}
+
+// Every way of writing a weight, and fractions typed with a slash.
+for (const [line, key, want] of [
+  ["ground pork 10 lbs", "groundpork", 1], ["ground pork 25lbs", "groundpork", 2.5], ["fried shallot 2 kgs", "friedshallot", 2], ["fried garlic 300 gm", "friedgarlic", 1], ["fried garlic 600gms", "friedgarlic", 2],
+  ["vegetable oil 280 oz", "vegetableoil", 0.5], ["vegetable oil 280 fl oz", "vegetableoil", 0.48], ["vegetable oil 280 fluid ounces", "vegetableoil", 0.48], ["vegetable oil 35 pounds", "vegetableoil", 1], ["vegetable oil 2 gallons", "vegetableoil", 0.44], ["ground pork 10#", "groundpork", 1], ["tofu 3 bags", "tofu", 3], ["tofu 2 packs", "tofu", 2], ["fried garlic 2 jars", "friedgarlic", 2], ["tofu 1/3", "tofu", 0.33], ["tofu 2 1/3", "tofu", 2.33], ["tofu 2/3", "tofu", 0.67], ["bell pepper 2 1/2 bags", "bellpepper", 2.5],
+  ["thai basil 2 grams", "thaibasil", 0.01], ["thai basil 0 grams", "thaibasil", 0], ["raw chicken thigh 2 cases and 5 lbs", "rawchickenthigh", 8.5],
+] as const) {
+  const { c } = setup(COUNT_ITEMS, true);
+  startCall(c, start, true);
+  countCallTurn(c, line, start);
+  assert.equal(c.counts[key], want, line);
+}
+
+// Converting, whichever way round they ask. An amount of theirs is offered, and a yes writes it down.
+{
+  const convert = (asked: string, want: string, then?: [string, Record<string, number>]) => {
+    const { c } = setup(COUNT_ITEMS, true);
+    startCall(c, start, true);
+    assert.equal(countCallTurn(c, asked, start).say, want, asked);
+    assert.deepEqual(c.counts, {}, `${asked}: nothing is written down for asking`);
+    if (then) assert.deepEqual((countCallTurn(c, then[0], start), c.counts), then[1], `${asked} ${then[0]}`);
+  };
+  convert("how many kilos is a bag of pork?", "1 bag of ground pork is 4.54 kilos.");
+  convert("how many pounds is 2 bags of pork?", "2 bags of ground pork is 20 pounds.");
+  convert("convert 3 bags of pork to kilos", "3 bags of ground pork is 13.61 kilos.");
+  convert("can you convert 500 grams to kg", "500 grams is 0.5 kilos.");
+  convert("how many pounds is 5 kilos?", "5 kilos is 11.02 pounds.");
+  convert("how many grams are in a kilo?", "1 kilo is 1000 grams.");
+  convert("how many cases is 30 tofu?", "30 units of tofu is 2.5 cases.");
+  convert("how many units is 2 cases of tofu?", "2 cases of tofu is 24 units. Want me to put that down?", ["yes please", { tofu: 24 }]);
+  convert("if I have 600 grams of garlic how many units is that?", "600 grams of fried garlic is 2 units. Want me to put that down?", ["ok put that down", { friedgarlic: 2 }]);
+  convert("how many bags is 25 pounds of pork?", "25 pounds of ground pork is 2.5 bags. Want me to put that down?", ["no", {}]);
+}
+// A pause in the middle of an amount: read as one.
+for (const [parts, want] of [
+  [["fried garlic three hundred", "grams"], { friedgarlic: 1 }], [["ten", "pounds of ground pork"], { groundpork: 1 }], [["ground pork ten", "pounds"], { groundpork: 1 }], [["fried garlic", "three", "hundred grams"], { friedgarlic: 1 }],
+  [["bell pepper two", "and a half"], { bellpepper: 2.5 }], [["tofu two", "cases"], { tofu: 24 }], [["tofu 3", "bags of basil 2"], { tofu: 3, thaibasil: 2 }], [["tofu 3", "bundles of cilantro"], { tofu: 3 }],
+] as [string[], Record<string, number>][]) {
+  const { c } = setup(COUNT_ITEMS, true);
+  startCall(c, start, true);
+  for (const p of parts) countCallTurn(c, p, start);
+  assert.deepEqual([c.counts, c.pending], [want, {}], parts.join(" … "));
+}
+// Stop is stop. "That's all" still names what's missing first.
+for (const t of ["stop", "please stop", "Stop!", "stop the call", "KoreFi stop", "can you stop", "I want to stop now", "end the call", "hang up please", "okay stop stop stop", "bye", "stop it", "หยุด"]) assert.equal(stopIn(t)?.is, "end", t);
+for (const t of ["para", "basta ya", "cuelga por favor"]) assert.equal(stopIn(t, "es")?.is, "end", t);
+for (const t of ["stop talking", "be quiet", "shush", "please stop talking", "KoreFi, be quiet please"]) assert.equal(stopIn(t)?.is, "hush", t);
+for (const t of ["tofu 3", "that's all", "we should stop by the store", "don't stop", "the bus stop", "tofu para 3", "stop using the old tofu", "finish"]) assert.equal(stopIn(t), null, t);
+{
+  const { c } = setup(COUNT_ITEMS, true);
+  startCall(c, start, true);
+  assert.ok(countCallTurn(c, "tofu 3 and stop", start).end);
+  assert.deepEqual(c.counts, { tofu: 3 });
+}
+// The live voice's own words and the screen: an item with no number gets it, and a different number is asked about.
+{
+  const { c } = setup(COUNT_ITEMS, true);
+  startCall(c, start, true);
+  countCallTurn(c, "tofu 3", start, true);
+  const own = (t: string) => voiceSaid(c, t, start).say;
+  for (const t of ["One bag of ground pork is 10 pounds.", "Is that five tofu?", "Cilantro is kept in the fridge.", "Tofu, three units.", "How many bags of pork?"]) assert.equal(own(t), "", t);
+  assert.deepEqual(c.counts, { tofu: 3 });
+  assert.equal(own("Got it, two bags of ground pork."), "");
+  assert.deepEqual(c.counts, { tofu: 3, groundpork: 2 });
+  assert.equal(own("I've got tofu at five units."), "I have tofu at 3 units. Change it to 5?");
+  assert.equal(countCallTurn(c, "yes", start, true).say, "Changed tofu to 5 units.");
+  assert.equal(c.counts.tofu, 5);
+  countCallTurn(c, "how many units is 600 grams of garlic?", start, true);
+  own("That's 2 units of fried garlic.");
+  assert.ok(!("friedgarlic" in c.counts), "an answer isn't a count");
+  countCallTurn(c, "yes, put that down", start, true);
+  assert.equal((c.counts as Record<string, number>).friedgarlic, 2);
 }
 
 console.log("✓ count by call");

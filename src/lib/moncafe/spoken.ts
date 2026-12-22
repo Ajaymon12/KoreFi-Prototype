@@ -4,7 +4,7 @@
 import { langOf, toEnglish, type Lang } from "./languages";
 import { matchName, toCountUnits, type StockItem } from "./inventory";
 
-export const UNIT_RE = "cases?|boxe?s?|packs?|gallons?|gal|cartons?|bags?|tins?|liters?|litres?|lbs?|pounds?|kgs?|kilos?|kilograms?|grams?|grammes?|g|millilit(?:er|re)s?|ml|oz|ounces?|quarts?|units?|bundles?|bunch(?:es)?|each|pieces?|pcs?";
+export const UNIT_RE = "cases?|boxe?s?|packs?|gallons?|gal|cartons?|bags?|tins?|liters?|litres?|lbs?|pounds?|kgs?|kilos?|kilograms?|grams?|grammes?|g|millilit(?:er|re)s?|ml|oz|ounces?|quarts?|cups?|pints?|floz|units?|bundles?|bunch(?:es)?|each|pieces?|pcs?";
 export const ALIASES: Record<string, string> = { coffee: "espresso", bean: "espresso", avo: "avocado", coriander: "cilantro", chili: "chilli", chile: "chilli", chillie: "chilli", chilie: "chilli" };
 
 /**
@@ -15,9 +15,10 @@ export type Said = { item: StockItem; qty: number; unit: string; keep: boolean; 
 
 /** What was said as count units: cases and singles added up, "300 g" as 1 unit. Null: a unit that doesn't fit the item. */
 export function inCountUnits(s: Said): number | null {
-  if (/^(?:case|box|pack)/.test(s.unit) && s.item.pack > 1) return round(s.qty * s.item.pack + (s.loose ?? 0));
+  if (/^(?:case|box)/.test(s.unit) && s.item.pack > 1) return round(s.qty * s.item.pack + (s.loose ?? 0));
   const n = s.unit ? toCountUnits(s.item, s.qty, s.unit) : s.qty;
-  return n == null ? null : round(n);
+  // A few grams is still some: zero means there's none.
+  return n == null ? null : n > 0 ? Math.max(0.01, round(n)) : round(n);
 }
 const round = (n: number) => Math.round(n * 100) / 100;
 
@@ -59,6 +60,10 @@ export function digits(text: string): string {
   return t
     // Typed: "2 1/2", "½", "4+3".
     .replace(/(\d) ?(?:1\/2|½)/g, "$1.5").replace(/1\/2|½/g, "0.5").replace(/(\d) ?(?:1\/4|¼)/g, "$1.25").replace(/1\/4|¼/g, "0.25").replace(/(\d) ?(?:3\/4|¾)/g, "$1.75").replace(/3\/4|¾/g, "0.75")
+    .replace(/(\d) (?:1\/3|⅓)/g, "$1.33").replace(/(\d)⅓/g, "$1.33").replace(/\b1\/3\b|⅓/g, "0.33").replace(/(\d) (?:2\/3|⅔)/g, "$1.67").replace(/(\d)⅔/g, "$1.67").replace(/\b2\/3\b|⅔/g, "0.67")
+    .replace(/\bfl(?:uid)?\.? ?(?:oz|ounces?)\b/g, "floz").replace(/(\d ?)gms?\b/g, "$1g")
+    // "10# pork", as kitchens write pounds. "Kilo gram", as it's sometimes heard.
+    .replace(/(\d) ?#/g, "$1 lb").replace(/\bkilo[- ]grams?\b/g, "kilos")
     .replace(/\+/g, " plus ")
     .replace(/\beighty[- ]?sixed\b/g, "86'd")
     .replace(/\banother ones?\b/g, "1 more")
@@ -268,7 +273,7 @@ export function countsIn(text: string, items: StockItem[], asking?: string, lang
 
 const HEY = "(?:(?:hey|hi|ok|okay|so|um+|uh+|and|but|well|wait|sorry|korefi)[, ]+)*";
 /** Starts a question wherever it comes. */
-const ASKS = "how (?:big|much|many|heavy|large|do|does|should|can|is|are|would)|what(?:'s| is| are| does| do| did| size| unit| about| counts?)|where(?:'s| is| are| do| did| can)|(?:i )?(?:can't|cannot|don't|couldn't) (?:find|see)|(?:can you )?read (?:it|them|that|the list|everything|my count) back";
+const ASKS = "convert|how (?:big|much|many|heavy|large|do|does|should|can|is|are|would)|what(?:'s| is| are| does| do| did| size| unit| about| counts?)|where(?:'s| is| are| do| did| can)|(?:i )?(?:can't|cannot|don't|couldn't) (?:find|see)|(?:can you )?read (?:it|them|that|the list|everything|my count) back";
 /** Only at the start: these are ordinary words further on. */
 const OPENS = "how|what|which|why|when|who|is|are|am i|does|do (?:i|we|you|they)|did (?:i|you|we)|can (?:i|we|you)|could (?:i|we|you)|should (?:i|we)|have (?:i|we|you)|would|help|hello|are you|tell me (?:how|what|where|which)|i don't (?:know|understand) (?:how|what|where|which)";
 /** "Can you make tofu 5", "what about tofu, 5": a count, politely. */
@@ -293,4 +298,39 @@ export function splitQuestions(text: string): { counts: string; asked: string } 
     }
   }
   return { counts: counts.join(" ").trim(), asked: asked.join(" ").trim() };
+}
+
+// ───────── Stopping ─────────
+
+const POLITE = "(?:ok(?:ay)?|hey|hi|please|korefi|no|now|just|so|and|alright|all right|well|yes|yeah|can you|could you|will you|would you|you can|you|i want to|i want you to|i'd like to|i need to|i have to|i said|let's|let us|we can|thanks|thank you|go ahead and)";
+const CALL = "(?: (?:it|this|that|now|here|korefi|counting|recording|listening|calling|(?:the |this |my )?(?:call|count|agent|phone|conversation|session)))*";
+const END = `(?:stop${CALL}|hang up${CALL}|(?:end|quit|cancel|close|exit|leave)(?: (?:the|this|my))? (?:call|count|conversation|session)|disconnect|quit|good ?bye|bye(?:[- ]bye)?|that's enough|enough)`;
+const STOPS = new RegExp(`^(?:${POLITE}[\\s,.!]+)*${END}(?:[\\s,.!]+(?:${END}|${POLITE}))*[\\s,.!?]*$`);
+const STOPS_AFTER = new RegExp(`(?:[,.;!]\\s*|\\s)(?:(?:and|then|now|ok(?:ay)?|please)[\\s,]+)*(?:stop|hang up|end)(?: (?:the|this))?(?: call| now| please| here)*[\\s,.!]*$`);
+const HUSH = new RegExp(`^(?:${POLITE}[\\s,.!]+)*(?:stop (?:talking|speaking|saying (?:that|it))|(?:be |stay |keep )?(?:quiet|silent)|shut up|shush|shh+|hush|silence|don't (?:talk|speak)|no (?:more )?talking)(?:[\\s,.!]+${POLITE})*[\\s,.!?]*$`);
+
+/**
+ * "Stop", "end the call", "hang up please": `end`, and `before` is what they said first ("tofu 3 and stop").
+ * "Stop talking", "be quiet": `hush`. Null: neither. "Stop" inside a sentence to someone else isn't for KoreFi.
+ */
+export function stopIn(text: string, lang: Lang = "en"): { is: "end" | "hush"; before: string } | null {
+  const t = toEnglish(text, langOf(text, lang)).toLowerCase().replace(/[’‘]/g, "'").replace(/\s+/g, " ").trim();
+  if (HUSH.test(t)) return { is: "hush", before: "" };
+  if (STOPS.test(t)) return { is: "end", before: "" };
+  const at = t.search(STOPS_AFTER);
+  // Only after a count, or as a sentence of its own.
+  if (at > 0 && (/\d/.test(digits(t.slice(0, at))) || /[,.;!]/.test(t[at])) && !TO_OTHERS.test(t.slice(0, at))) return { is: "end", before: t.slice(0, at).trim() };
+  return null;
+}
+
+/** The start of what was cut off by a pause: "three hundred" … "grams", "two" … "and a half". */
+const CUT = new RegExp(`^(?:and (?:a |1 )?(?:half|quarter|third)|(?:hundred|thousand|point)\\b.*|${UNIT_RE})(?:\\b|$)`);
+/** Whether `next` finishes the number that `before` ended on. */
+export function carriesOn(before: string, next: string, items: StockItem[]): boolean {
+  const b = before.trim().toLowerCase().replace(/[.,;!\s]+$/, "");
+  const n = next.trim().toLowerCase().replace(/^[.,;\s]+/, "");
+  if (!CUT.test(n) || !/\d$/.test(digits(b)) || /\d/.test(digits(n.replace(/^(?:hundred|thousand|point|and)\b[^,.;]*/, "")))) return false;
+  // "Tofu 3." "Bags of basil…" is the next item. "Ten." "Pounds of pork" is one.
+  const [was, is] = [itemOf(b, items), itemOf(n, items)];
+  return !is || !was || is === was;
 }

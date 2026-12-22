@@ -30,3 +30,13 @@ Rules that hold throughout: staff say the list in any order, KoreFi never goes i
 - "More than usual" uses guessed limits until there are real ones for each item.
 - Two people counting at once make two separate counts.
 - Spanish and Thai use fixed word lists that no native speaker has checked yet.
+
+## Converting, stopping, and one set of numbers (22 December 2026)
+
+- **Units:** kilos, grams, pounds, ounces, bags, units, bundles and cases convert both ways. Vegetable oil also converts from gallons, liters, quarts and cups. Its 560 oz is read as 35 lb of oil (a weight), using 0.92 kg a liter.
+- **Bags, jars and packs** of something counted in units are one unit each. A pack is never a case.
+- **Asked, not counted:** "how many units is 600 g of garlic?" gets the answer and "Want me to put that down?". Only a yes writes it.
+- **Cut by a pause:** "three hundred" … "grams" is read again as one amount.
+- **Stop** ends the call at once and keeps the count. "Stop talking" only makes KoreFi quiet. "That's all" still names what's missing.
+- **OpenAI Live's own words** are checked against the count: an item with no number gets it, and a different number is asked about.
+- **Limit:** the free voice can't hear "stop" while it is speaking.

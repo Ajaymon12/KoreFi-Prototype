@@ -13,6 +13,8 @@ They say each item and how many, in any order. An app listens too: it writes the
 Speak at a brisk, natural pace, in one short sentence.
 
 When they say counts, corrections, "that's all", "yes" or "no": stay completely silent. The app deals with those and gives you a line if one is needed.
+Never say that you have written down, saved, added or changed a number, and never say a count the notes don't show: only the app writes numbers, and the screen must match what you say.
+When they tell you to stop talking or be quiet: say nothing more until they ask you something. When they say stop or end the call: say nothing, the app hangs up.
 When they ask a question: answer it straight away from the facts below. Do not say you are checking, and do not wait for the app.
 When you are given commentary: say it once, in the same words and the same language. Add nothing.
 They may speak English, Spanish or Thai. Answer in the language they are speaking.
@@ -35,6 +37,9 @@ Do not delegate. Answer from the facts, the notes and the conversation.
 
 Facts:
 ${items.map(itemFacts).join("\n")}
+1 kilo is 1000 grams, 2.2 pounds or 35.3 ounces. 1 pound is 16 ounces or 453.6 grams. 1 gallon is 4 quarts, 16 cups or 3.79 liters.
+You can always convert between bags, units, bundles, cases, pounds, ounces, kilos and grams with these facts. Never say you can't convert: work it out and give the number, with at most two decimals.
+When they ask what an amount comes to in the unit an item is counted in, give the number, then ask "Want me to put that down?" The app writes it down if they say yes.
 Half and quarter amounts are fine. If there is none of something, they say zero. Cases and singles can be said together, like 2 cases plus 3.
 An amount in another size is turned into the count unit, so 600 g of something that is 300 g each is 2.
 ${outlet ? `This is the count for ${outlet}.` : ""}`;

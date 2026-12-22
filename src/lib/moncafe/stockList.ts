@@ -16,7 +16,8 @@ const CAFE = [
 // guessed: these aren't reordered or questioned as too many until someone adds them.
 // Not confirmed: elsewhere fried shallot is written as 227 g and fried garlic as 8 oz.
 const SJ_DISTRIBUTOR = [
-  "Vegetable oil: unit (560 oz), single, SJ Distributor, on Main shelf 1",
+  // 560 oz is 35 lb, the usual jug of frying oil: a weight, not fluid ounces.
+  "Vegetable oil: unit (560 oz / 35 lb), single, SJ Distributor, on Main shelf 1",
   "Fried shallot: unit (1000 g), case of 12, SJ Distributor, on Main shelf 2",
   "Fried garlic: unit (300 g), case of 12, SJ Distributor, on Main shelf 2",
   "Ground pork: bag (10 lb), single, SJ Distributor, in Freezer",

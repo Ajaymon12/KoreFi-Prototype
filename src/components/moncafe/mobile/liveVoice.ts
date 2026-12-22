@@ -2,7 +2,7 @@
 // about the items by itself, straight away. Every word heard also goes to `post`, which writes the counts down; a line comes back only when a number needs it. If the call can't start, `backup` (the free voice) takes it.
 // It costs by the minute, so it hangs up when nobody has spoken for a while.
 
-import { splitQuestions } from "@/lib/moncafe/spoken";
+import { splitQuestions, stopIn } from "@/lib/moncafe/spoken";
 import { AWAY, type CountVoice, type Line, type Said, type VoicePhase } from "./countVoice";
 import { untilSent } from "./signal";
 
@@ -12,7 +12,9 @@ type FromOpenAI = { type: string; delta?: string; delegation?: { id: string } };
 
 const LIVE_URL = "/api/moncafe/count-call/live";
 /** OpenAI doesn't say when a sentence is over: this long without a new word is. Cutting one in two is fine: a name waits for its number. */
-const PAUSE = 600;
+const PAUSE = 900;
+/** KoreFi has finished a sentence of its own: this long without a new word. */
+const SAID = 1200;
 const QUIET_CALL = 2 * 60_000;
 const LONGEST_CALL = 10 * 60_000;
 const LOUD = 0.01;
@@ -47,6 +49,7 @@ export class LiveVoice {
   private ours = false;
   private caption = "";
   private lastCaption = 0;
+  private settled: ReturnType<typeof setTimeout> | undefined;
   private note = "";
   /** Where the call is, to carry on from after a break. */
   private last: Line = { answer: "", sig: "", end: false, listing: true };
@@ -118,7 +121,7 @@ export class LiveVoice {
   interrupt() {
     if (this.backup) return this.backup.interrupt();
     if (this.player) this.player.muted = true; // Until it's quiet: see `listenIn`.
-    this.send({ type: "session.instructions.append", delegation_id: null, content: "Stop speaking now and stay silent." });
+    this.send({ type: "session.instructions.append", delegation_id: null, content: "Stop speaking now. Stay completely silent until they ask you something." });
   }
   setMuted(m: boolean) {
     this.muted = m;
@@ -166,13 +169,14 @@ export class LiveVoice {
     this.words = "";
     if (text) void this.answer(() => this.post({ text, own: "1" }));
   }
-  private finish(why: "mic" | "lost" | "end", message?: string) {
+  private finish(why: "mic" | "lost" | "end" | "you", message?: string) {
     if (!this.on) return;
     this.stop();
     this.events.stopped(why, message);
   }
   private close() {
     clearTimeout(this.pause);
+    clearTimeout(this.settled);
     clearInterval(this.meter);
     document.removeEventListener("visibilitychange", this.hidden);
     window.removeEventListener?.("offline", this.lostSignal);
@@ -281,11 +285,19 @@ export class LiveVoice {
     this.words += m.delta;
     this.lastSound = performance.now();
     this.events.hearing(this.words.trim());
+    // OpenAI has no way to be told "stop now", so the phone goes quiet by itself, before they've finished the sentence.
+    if (this.talking && stopIn(this.words, this.last.lang) && this.player) this.player.muted = true;
     clearTimeout(this.pause);
     this.pause = setTimeout(() => {
       const text = this.words.trim();
       this.words = "";
       if (!text) return;
+      const stop = stopIn(text, this.last.lang);
+      if (stop) {
+        this.toSay = null;
+        if (stop.is === "end") return void this.leave(stop.before);
+        return this.interrupt();
+      }
       this.latest = text;
       void this.answer(() => this.post({ text, own: "1" }));
     }, PAUSE);
@@ -297,6 +309,26 @@ export class LiveVoice {
     this.caption = now - this.lastCaption > 1500 ? delta : this.caption + delta;
     this.lastCaption = now;
     this.events.saying?.(this.caption.trim());
+    clearTimeout(this.settled);
+    this.settled = setTimeout(this.agree, SAID);
+  }
+  /** What KoreFi said in its own words is checked against the count, so the screen never says something else. */
+  private agree = () => {
+    if (!this.on || this.backup || this.away) return;
+    // Their words first: those are what it was about.
+    if (this.words) return void (this.settled = setTimeout(this.agree, 500));
+    const text = this.caption.trim();
+    this.caption = "";
+    if (/\d|[a-z]{3}/i.test(text)) void this.answer(() => this.post({ text, voice: true }));
+  };
+  /** They said stop: quiet at once, and the call ends without a goodbye. What they said before it is still written down. */
+  private async leave(before: string) {
+    if (this.player) this.player.muted = true;
+    clearTimeout(this.settled);
+    this.enter("thinking");
+    if (before) void this.answer(() => this.post({ text: before, own: "1" }));
+    await Promise.race([this.chain, wait(2500)]);
+    this.finish("you");
   }
   /** OpenAI wants help with something. It's told quietly, so it doesn't say it's checking, and if that was a question it gets the answer to say. */
   private async handedOver(id: string) {
@@ -345,7 +377,7 @@ export class LiveVoice {
     }
     if (!line.end) return;
     // Let the goodbye finish.
-    for (let i = 0; this.on && i < 150 && (this.due || this.talking); i++) await wait(100);
+    for (let i = 0; this.on && i < 80 && (this.due || this.talking); i++) await wait(100);
     this.finish("end");
   }
 }

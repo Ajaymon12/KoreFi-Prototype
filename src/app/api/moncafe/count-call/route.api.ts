@@ -3,7 +3,7 @@ import { sizeText, unitName } from "@/lib/moncafe/inventory";
 import { langId } from "@/lib/moncafe/languages";
 import { chatModelId, hearingId } from "@/lib/moncafe/models";
 import { COUNT_ITEMS } from "@/lib/moncafe/stockList";
-import { allCounted, callSummary, countCallTurn, endCall, fixCount, listFromNow, startCall, toTodaysList } from "@/lib/moncafe/server/countCall";
+import { allCounted, callSummary, countCallTurn, endCall, fixCount, listFromNow, startCall, toTodaysList, voiceSaid } from "@/lib/moncafe/server/countCall";
 import { answerFromCount, askAboutCount } from "@/lib/moncafe/server/countQuestions";
 import { hearWith } from "@/lib/moncafe/server/hearing";
 import { fail } from "@/lib/moncafe/server/http";
@@ -36,9 +36,9 @@ function lastCounts(text: string): Record<string, number> | undefined {
 }
 
 /**
- * One turn of a stock count by talking (server/countCall). A form: `do` = start | say | ask | fix | end, `state` (from the last
+ * One turn of a stock count by talking (server/countCall). A form: `do` = start | say | ask | voice | fix | end, `state` (from the last
  * reply), `chat` when it's a message and not a call, for start `person`, `outlet`, `lang` and `prev` (the last count), for say either `text` or `audio` (heard here, when live hearing isn't used, by `model`), and for fix `key`, `qty`, `to`.
- * `own`: the live voice answers questions itself. When it can't, `ask` with the `text` gets it an answer. `chatModel`: who answers what the count can't.
+ * `own`: the live voice answers questions itself. When it can't, `ask` with the `text` gets it an answer. `voice`: what the live voice said itself, as `text`, to check against the count. `chatModel`: who answers what the count can't.
  */
 export async function POST(req: Request) {
   const blocked = await practiceGuard(req);
@@ -68,6 +68,8 @@ export async function POST(req: Request) {
       const r = fixCount(c, field("key"), Number(field("qty") || NaN), field("to") || undefined);
       if (!r) return Response.json({ error: "That isn't a number KoreFi can use." }, { status: 400 });
       answer = r.say;
+    } else if (what === "voice") {
+      answer = voiceSaid(c, field("text").slice(0, 1000).trim(), new Date()).say;
     } else if (what === "ask") {
       const asked = field("text").slice(0, 500).trim();
       answer = asked && (answerFromCount(c, asked)?.say ?? (await askAboutCount(c, asked, STARTER, "free", c.call?.lang)));

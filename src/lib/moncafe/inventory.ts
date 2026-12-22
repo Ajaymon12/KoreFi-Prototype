@@ -32,13 +32,16 @@ const split = (l: string) => {
 // ───────── Units ─────────
 
 /** fl oz in a volume unit, grams in a weight unit. */
-const VOL: Record<string, number> = { oz: 1, ounce: 1, floz: 1, ml: 1 / 29.5735, milliliter: 1 / 29.5735, millilitre: 1 / 29.5735, l: 33.814, liter: 33.814, litre: 33.814, cup: 8, pint: 16, quart: 32, qt: 32, gallon: 128, gal: 128 };
+const VOL: Record<string, number> = { oz: 1, ounce: 1, floz: 1, ml: 1 / 29.5735, milliliter: 1 / 29.5735, millilitre: 1 / 29.5735, l: 33.814, liter: 33.814, litre: 33.814, cup: 8, pint: 16, pt: 16, quart: 32, qt: 32, gallon: 128, gal: 128 };
 const WT: Record<string, number> = { g: 1, gram: 1, gramme: 1, kg: 1000, kilo: 1000, kilogram: 1000, lb: 453.6, pound: 453.6 };
-const unitWord = (w: string) => w.toLowerCase().replace(/\.$/, "").replace(/(?<=[a-z]{3})s$/, "").replace(/^fl\s*oz$/, "floz").replace(/^bunche?$/, "bundle");
+const unitWord = (w: string) => w.toLowerCase().replace(/\.$/, "").replace(/(?<=[a-z]{3}|^lb|^kg|^gm)s$/, "").replace(/^gm$/, "g").replace(/^fl\s*oz$/, "floz").replace(/^bunche?$/, "bundle");
 
 /** "gallon" · "carton (32 oz)" · "bag (5 lb)" · "each": what one count unit holds. */
 function sizeOf(unit: string): Pick<StockItem, "kind" | "per"> {
   const inside = /\(\s*(\d+(?:\.\d+)?)\s*([a-z ]+?)\s*\)/i.exec(unit);
+  // "(560 oz / 35 lb)": the second says the ounces are a weight.
+  const weight = /\(.*\/\s*(\d+(?:\.\d+)?)\s*(lb|kg|g)\s*\)/i.exec(unit);
+  if (weight) return { kind: "wt", per: Number(weight[1]) * WT[weight[2].toLowerCase()] };
   if (inside) {
     const u = unitWord(inside[2]);
     if (u in WT && u !== "oz") return { kind: "wt", per: Number(inside[1]) * WT[u] };
@@ -50,6 +53,33 @@ function sizeOf(unit: string): Pick<StockItem, "kind" | "per"> {
   return { kind: "each", per: 1 };
 }
 
+/** Grams in a fluid ounce of cooking oil, so a jug can be counted in pounds or in gallons. */
+const OIL = 29.5735 * 0.92;
+const isOil = (i: StockItem) => /\boil\b/i.test(i.name);
+const isWeight = (u: string) => u in WT || u === "oz" || u === "ounce";
+const grams = (u: string) => (u in WT ? WT[u] : 28.35);
+/** What things come in when the list only says "unit": a bag of tofu is one, and so is a jar of garlic. */
+const HOLDERS = new Set(["bag", "pack", "packet", "tin", "bottle", "jar", "jug", "tub", "block", "sack"]);
+
+/** One measure as another: pounds as kilos, cups as liters. With `oil`, a volume as a weight too. Null: they don't measure the same thing. */
+export function convert(amount: number, from: string, to: string, oil = false): number | null {
+  const [a, b] = [unitWord(from), unitWord(to)];
+  // "oz" is a weight beside a weight, and fluid ounces beside a volume.
+  if (isWeight(a) && isWeight(b)) return (amount * grams(a)) / grams(b);
+  if (a in VOL && b in VOL) return (amount * VOL[a]) / VOL[b];
+  if (oil && a in VOL && isWeight(b)) return (amount * VOL[a] * OIL) / grams(b);
+  if (oil && isWeight(a) && b in VOL) return (amount * grams(a)) / OIL / VOL[b];
+  return null;
+}
+export const isMeasure = (unit: string) => unitWord(unit) in VOL || unitWord(unit) in WT;
+/** So many count units, or cases, of an item in another unit: 2 bags of pork in kilos. */
+export function fromCountUnits(item: StockItem, units: number, to: string): number | null {
+  const u = unitWord(to);
+  if (/^(?:case|box)$/.test(u)) return item.pack > 1 ? units / item.pack : null;
+  if (item.kind === "each") return null;
+  return convert(units * item.per, item.kind === "wt" ? "g" : "floz", u, isOil(item));
+}
+
 /** An amount said in `unit` as count units of `item` ("9 oz" of whole milk → 0.07 gallons). Null: a unit that doesn't fit. */
 export function toCountUnits(item: StockItem, amount: number, unit: string): number | null {
   const u = unitWord(unit.trim());
@@ -57,6 +87,9 @@ export function toCountUnits(item: StockItem, amount: number, unit: string): num
   if (item.kind === "vol" && u in VOL) return (amount * VOL[u]) / item.per;
   // "oz" on a weight item is ounces of weight.
   if (item.kind === "wt" && (u in WT || u === "oz" || u === "ounce")) return (amount * (!(u in WT) ? 28.35 : WT[u])) / item.per;
+  if (item.kind === "wt" && u in VOL && isOil(item)) return (amount * VOL[u] * OIL) / item.per;
+  const own = unitWord(item.unit.replace(/\(.*\)/, "").trim());
+  if (HOLDERS.has(u) && (own === "unit" || (u === "pack" && item.kind === "wt"))) return amount;
   return null;
 }
 
@@ -71,7 +104,7 @@ export const amountText = (item: StockItem, n: number) => `${fmtNum(n)}${unitNam
 /** One decimal, or two when that's exactly the number: 0.25 of a bag stays 0.25. */
 export const fmtNum = (n: number) => (Math.abs(n * 100 - Math.round(n * 100)) < 1e-6 ? String(Math.round(n * 100) / 100) : n.toFixed(1).replace(/\.0$/, ""));
 /** "10 lb": what one count unit holds, when the note says. */
-export const sizeText = (item: StockItem) => /\(\s*(.+?)\s*\)/.exec(item.unit)?.[1] ?? "";
+export const sizeText = (item: StockItem) => /\(\s*(.+?)\s*(?:\/.*)?\)/.exec(item.unit)?.[1] ?? "";
 
 // ───────── The notes ─────────
 
