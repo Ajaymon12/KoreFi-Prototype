@@ -607,6 +607,9 @@ export const dayOffText = (iso: string) => `Can I have ${fullDay(iso)} off?`;
 const amount = (i: CountCallItem, n: number) => `${n}${i.unit ? ` ${n === 1 ? i.unit : i.units}` : ""}`;
 export const countRows = (items: CountCallItem[]): Row[] => items.map((i) => ({ item: i.name, value: i.count == null ? "Not counted" : amount(i, i.count) }));
 
+/** "Give me the list", "what's left?" */
+const LIST = /\blist\b|\b(?:what|which)\b.*\b(?:left|missing|items?|count|remaining)\b/i;
+
 /** What the count's reply (lib/moncafe/countCall) looks like in the chat. */
 function counted(s: StaffState, r: CountCallReply, t: number, call: boolean) {
   s.chats.stock.forEach((m) => m.choices && !m.picked && (m.picked = "-"));
@@ -641,6 +644,7 @@ function counted(s: StaffState, r: CountCallReply, t: number, call: boolean) {
   const more = rows.length ? { rows } : {};
   // A question from KoreFi. "I still need…" is only the way back to the list after an odd number.
   if (r.answer && !/^(?:OK\. )?I still need/.test(r.answer)) return reply(s, "stock", r.answer, t, more);
+  if (!rows.length && !r.answer && LIST.test(heard)) return reply(s, "stock", `Here’s the list. ${got} of ${n} counted. Send me ${got ? "the rest" : "the numbers"} in any order.`, t, { rows: countRows([...left, ...r.items.filter((i) => i.count != null)]) });
   if (!rows.length && !r.answer && heard) return reply(s, "stock", ask ?? "I didn’t find a count in that. Send the item and how many, like “tofu 7”.", t);
   reply(s, "stock", `${heard ? "Got it" : "Changed it"}. ${got} of ${n} counted. ${next}`, t, more);
 }

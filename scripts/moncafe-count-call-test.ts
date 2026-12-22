@@ -5,7 +5,7 @@ import { existsSync, readFileSync } from "node:fs";
 import { spokenLines, VOICES } from "../src/lib/moncafe/countVoices";
 import { stockItemsOf } from "../src/lib/moncafe/inventory";
 import { emptyStore, type Ctx } from "../src/lib/moncafe/server/cover";
-import { callSummary, countCallTurn, digits, endCall, fixCount, readSpoken, startCall } from "../src/lib/moncafe/server/countCall";
+import { callSummary, countCallTurn, digits, endCall, fixCount, readSpoken, listFromNow, startCall } from "../src/lib/moncafe/server/countCall";
 import { inventorySays, type StockCount } from "../src/lib/moncafe/server/inventory";
 import { STARTER } from "../src/lib/moncafe/server/knowledge";
 import { localDay } from "../src/lib/moncafe/server/phrases";
@@ -304,6 +304,17 @@ void (async () => {
   assert.equal(fixCount(c, "nothing", 3), null);
   endCall(c, at());
   assert.equal(state(c), "asked");
+}
+
+// A count started before the whole list could be said: no question for each item when it's picked up again.
+{
+  const { c, says } = setup();
+  startCall(c, new Date());
+  assert.match(c.call!.asking ?? "", /./, "the old way asks for one item");
+  listFromNow(c);
+  assert.equal(says("give me the list").say, "");
+  assert.equal(says("whole milk 6").say, "");
+  assert.equal(c.counts.wholemilk, 6);
 }
 
 // The count on the phone is sealed: an edited, borrowed or old one is refused.
