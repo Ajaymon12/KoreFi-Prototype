@@ -51,15 +51,15 @@ For a summary page, and for both where it fits:
 | Three or four figures | `StatTiles` | `mvp3/pageParts` |
 | A titled part of the page | `Section` | `mvp3/pageParts` |
 | A short list | A `ul` with the `card` class and a line between rows | `mvp3/pageParts` |
-| Rows and columns | Astryx `Table` inside `TableCard`, with the first column pinned | `mvp3/dashboardParts` |
+| Rows and columns | shadcn `Table` inside `TableCard`, with the first column pinned | `mvp3/dashboardParts` |
 | Sales by outlet | `OutletBars` | `mvp3/pageParts` |
-| Choosing a week | Astryx `Selector`, in the filter bar | `@astryxdesign/core` |
-| Making a change | Astryx `Dialog`, as in `ScheduleDialogs.tsx` | `@astryxdesign/core` |
+| Choosing a week | `PickOne`, in the filter bar | `mvp3/controls` |
+| Making a change | shadcn `Dialog`, as in `ScheduleDialogs.tsx` | `components/shadcn` |
 | Asking in chat | `AgentChatButton`, in the frame's `actions` | `mvp3/AgentChatButton` |
-| Loading | Astryx `Skeleton` | `@astryxdesign/core` |
+| Loading | shadcn `Skeleton` | `components/shadcn` |
 | No data yet, or an error | `Note`: what's missing and when it will show | `mvp3/pageParts` |
 
-If nothing fits, check Astryx first (`npx @astryxdesign/cli component --list`). Add a new shared part only when a second dashboard needs it.
+If nothing fits, check shadcn/ui first (see `.claude/skills/shadcn-mvp3`). Add a new shared part only when a second dashboard needs it.
 
 ## Rules
 

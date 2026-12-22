@@ -1,0 +1,13 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="128" height="128" viewBox="0 0 128 128" role="img" aria-labelledby="title desc">
+  <title id="title">SaaS Landing Page Forge</title>
+  <desc id="desc">A landing-page frame with an amber forging spark.</desc>
+  <rect width="128" height="128" rx="28" fill="#111827"/>
+  <rect x="22" y="27" width="74" height="76" rx="10" fill="#F9FAFB"/>
+  <circle cx="32" cy="37" r="3" fill="#B45309"/>
+  <circle cx="41" cy="37" r="3" fill="#D97706"/>
+  <circle cx="50" cy="37" r="3" fill="#F59E0B"/>
+  <path d="M33 54h40M33 65h51M33 76h30" stroke="#111827" stroke-width="7" stroke-linecap="round"/>
+  <rect x="33" y="86" width="27" height="8" rx="4" fill="#B45309"/>
+  <path d="M94 17l4.5 12.5L111 34l-12.5 4.5L94 51l-4.5-12.5L77 34l12.5-4.5L94 17z" fill="#F59E0B"/>
+  <path d="M106 50l2.5 7.5L116 60l-7.5 2.5L106 70l-2.5-7.5L96 60l7.5-2.5L106 50z" fill="#FBBF24"/>
+</svg>

@@ -5,26 +5,29 @@ import { parseTime, ROLE_IDS, ROLES, type Knowledge } from "../knowledge";
 import { DAY, isoDay, weekLabel } from "../time";
 import { workedHours } from "./clockins";
 import { getCosts, type Costs } from "./costs";
-import { askedFor, toInvite, type SavedWeek } from "./cover";
+import { askedFor, latesOn, toInvite, type LateSeen, type SavedWeek } from "./cover";
 import { dayFor } from "./data";
 import { db } from "./db";
 import type { ConnectionRow } from "./engine";
+import { currentOrg } from "./org";
 import { onTelegramNow, readStore } from "./invites";
 import { getKnowledge } from "./knowledge";
 import { hoursOf, mondayOf, type Shift } from "./schedule";
+import { localDay } from "./phrases";
 import { fetchSheetRows, toIsoDay } from "./sheets";
 
 /** `why`: a past absence. `covered`: someone else worked it. `asked`: who has been asked to take it and hasn't replied. */
 export type SeenShift = Shift & { why?: "Sick" | "No-show"; covered?: boolean; asked?: string };
-export type WeekView = Pick<SavedWeek, "weekStart" | "weekLabel" | "target" | "outlets" | "problems" | "busy"> & { shifts: SeenShift[]; past: boolean };
+/** `lates`: today's late arrivals (the late-arrival ladder), for the board of who's in. */
+export type WeekView = Pick<SavedWeek, "weekStart" | "weekLabel" | "target" | "outlets" | "problems" | "busy"> & { shifts: SeenShift[]; past: boolean; lates?: LateSeen[]; today?: string };
 export type ScheduleView = { weeks: { start: string; label: string }[]; week: WeekView | null; hours: { planned: number; worked: number } | null; toInvite: string[] };
 
 type Row = Record<string, string>;
 const FRESH = 5 * 60_000;
-const g = globalThis as unknown as { __moncafePast?: { at: number; weeks: Promise<Map<string, Row[]>> } };
+const g = globalThis as unknown as { __moncafePast?: Map<string, { at: number; weeks: Promise<Map<string, Row[]>> }> };
 
 async function readPast(): Promise<Map<string, Row[]>> {
-  const sheets = await db.select<ConnectionRow>("mc_connections", { org: "eq.moncafe", piece: "eq.google-sheets", order: "created_at.desc" });
+  const sheets = await db.select<ConnectionRow>("mc_connections", { piece: "eq.google-sheets", order: "created_at.desc" });
   const c = sheets.find((x) => /past shifts|shift history/i.test(x.name));
   const weeks = new Map<string, Row[]>();
   for (const r of c ? await fetchSheetRows(String(c.meta.sheetUrl)) : []) {
@@ -39,15 +42,16 @@ async function readPast(): Promise<Map<string, Row[]>> {
 
 /** The sheet's rows by week. The dashboard asks every few seconds, so it's kept for a few minutes. */
 export function pastRows() {
-  if (!g.__moncafePast || Date.now() - g.__moncafePast.at > FRESH)
-    g.__moncafePast = {
-      at: Date.now(),
-      weeks: readPast().catch((e) => {
-        console.warn("[moncafe] past shifts not read:", e instanceof Error ? e.message : e);
-        return new Map();
-      }),
-    };
-  return g.__moncafePast.weeks;
+  const all = (g.__moncafePast ??= new Map());
+  const org = currentOrg().id;
+  const kept = all.get(org);
+  if (kept && Date.now() - kept.at <= FRESH) return kept.weeks;
+  const weeks = readPast().catch((e) => {
+    console.warn("[moncafe] past shifts not read:", e instanceof Error ? e.message : e);
+    return new Map<string, Row[]>();
+  });
+  all.set(org, { at: Date.now(), weeks });
+  return weeks;
 }
 
 export function pastWeek(start: string, rows: Row[], k: Knowledge, costs: Costs): WeekView {
@@ -89,7 +93,7 @@ export async function scheduleView(start?: string | null, now = new Date()): Pro
   const { weekStart, weekLabel: label, target, outlets, problems, busy } = w;
   return {
     weeks,
-    week: { weekStart, weekLabel: label, target, outlets, problems, busy, past: false, shifts: w.shifts.map((s) => ({ ...s, asked: askedFor(store, weekStart, s) })) },
+    week: { weekStart, weekLabel: label, target, outlets, problems, busy, past: false, shifts: w.shifts.map((s) => ({ ...s, asked: askedFor(store, weekStart, s) })), lates: latesOn(store, weekStart, localDay(now)), today: localDay(now) },
     hours: workedHours(w.shifts, now),
     toInvite: toInvite(store, weekStart, await onTelegramNow(store), now),
   };

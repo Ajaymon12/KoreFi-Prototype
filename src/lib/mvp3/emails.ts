@@ -3,7 +3,7 @@ import { APPS, chargebacks } from "@/lib/finance/chargebacks";
 import { addPayout, moneyInOf, payout, zeroPayout } from "@/lib/finance/payouts";
 import { shortStore, type Store } from "@/lib/finance/outlets";
 import { appStatuses, dayLabel, weekDays } from "./payoutStatus";
-import { outletDive, topOutlet } from "./outletDive";
+import { outletDive, topOutlet, versusUsual } from "./outletDive";
 import * as FX from "./masaFixture";
 
 // MVP 3: the weekly email each pinned dashboard sends ("Every Thursday, 8:00 AM · email + dashboard"). The email is
@@ -51,15 +51,15 @@ export const emailKindOf = (workflow: string): EmailKind | null => (workflow ===
 
 /** Masa Kitchen's Thursday chargebacks email (leadership flow 1, 2026-11-20): short, read on a phone. No tiles, no
  *  per-outlet list; the 2-page PDF attached holds the detail. **text** is bold. */
-function fixtureChargebackEmail(restaurant: string): Email {
-  const top = FX.flagged[0];
+function fixtureChargebackEmail(restaurant: string, limit: number): Email {
+  const over = FX.FX_OUTLETS.filter((x) => FX.overLimit(x, limit)).sort((a, b) => FX.rate(b) - FX.rate(a));
   return {
     kind: "chargebacks",
     subject: `${restaurant} chargebacks, ${FX.WEEK}: ${usd(FX.charged)} charged, ${usd(FX.CBST.won)} won back`,
     sentAt: "Thu, Nov 12, 8:00 AM",
     lead: `Chargebacks cost you **${usd(FX.charged)}** for ${FX.WEEK}, ${usd(FX.charged - FX.USUAL)} more than your usual ${usd(FX.USUAL)}. We've won back **${usd(FX.CBST.won)}** so far and are filing disputes for the other ${usd(FX.CBST.todo)}.`,
-    looks: [`**${top.name}: ${usd(top.charged)}, ${FX.rateLabel(top)} of app sales** (your limit is ${FX.LIMIT}%). ${top.errors} orders with errors, up from its usual ${top.usual}.`],
-    note: `All other outlets are under ${FX.LIMIT}%.`,
+    looks: over.map((x, i) => `**${x.name}: ${usd(x.charged)}, ${FX.rateLabel(x)} of app sales**${i ? "" : ` (your limit is ${limit}%)`}. ${x.errors} orders with errors, ${versusUsual(x.errors, x.usual)}.`),
+    note: over.length ? "All other outlets are within your limit." : `No outlet is over your ${limit}% limit.`,
     footer: "",
     cta: "Open in KoreFi",
     attachment: "PDF",
@@ -69,12 +69,12 @@ function fixtureChargebackEmail(restaurant: string): Email {
 }
 
 /** The same email in a quiet week, when no outlet is over the limit (leadership flow 1). Not used by the demo week. */
-export function quietChargebackEmail(restaurant = "Agave Kitchen", charged = 290): Email {
+export function quietChargebackEmail(restaurant = "Agave Kitchen", charged = 290, limit = FX.LIMIT): Email {
   return {
     kind: "chargebacks",
     subject: `${restaurant} chargebacks, ${FX.WEEK}: ${usd(charged)} charged`,
     sentAt: "Thu, Nov 12, 8:00 AM",
-    lead: `Chargebacks for ${FX.WEEK} were **${usd(charged)}**, below your usual ${usd(FX.USUAL)}. No outlet is over your ${FX.LIMIT}% limit. Nothing is needed from you.`,
+    lead: `Chargebacks for ${FX.WEEK} were **${usd(charged)}**, below your usual ${usd(FX.USUAL)}. No outlet is over your ${limit}% limit. Nothing is needed from you.`,
     footer: "",
     cta: "Open in KoreFi",
     attachment: "PDF",
@@ -123,8 +123,8 @@ export function cleanPayoutEmail(restaurant = "Agave Kitchen"): Email {
   };
 }
 
-export function chargebackEmail(stores: readonly Store[], restaurant = "Your"): Email {
-  if (FX.masaFixture()) return fixtureChargebackEmail(restaurant);
+export function chargebackEmail(stores: readonly Store[], restaurant = "Your", limit = FX.LIMIT): Email {
+  if (FX.masaFixture()) return fixtureChargebackEmail(restaurant, limit);
   const week = WEEKS[LAST];
   const rows = chargebacks(WEEKS, LAST, LAST, stores);
   const before = chargebacks(WEEKS, LAST - 4, LAST - 1, stores);
@@ -196,4 +196,5 @@ export function payoutEmail(stores: readonly Store[], restaurant = "Your"): Emai
   };
 }
 
-export const emailOf = (kind: EmailKind, stores: readonly Store[], restaurant?: string) => (kind === "chargebacks" ? chargebackEmail(stores, restaurant) : payoutEmail(stores, restaurant));
+/** `limit`: the owner's chargeback limit (lib/mvp3/chargebackLimit). */
+export const emailOf = (kind: EmailKind, stores: readonly Store[], restaurant?: string, limit?: number) => (kind === "chargebacks" ? chargebackEmail(stores, restaurant, limit) : payoutEmail(stores, restaurant));

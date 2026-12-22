@@ -1,6 +1,6 @@
 "use client";
 // Shared bits of the Mon' Cafe flow builder. It uses KoreFi's orange accent and tokens, like the rest of the app.
-import { CalendarClock, Globe, Sparkles, Zap } from "lucide-react";
+import { CalendarClock, Globe, Hourglass, Mail, MessageCircle, Phone, Sparkles, UserCheck, Zap } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { GoogleSheetsMark, TelegramMark } from "../parts";
 
@@ -29,6 +29,18 @@ export function PieceLogo({ piece, size = 44 }: { piece: string; size?: number }
         <Sparkles style={{ width: inner, height: inner, color: "#2563EB" }} />
       ) : piece === "http" ? (
         <Globe style={{ width: inner, height: inner, color: "#0F766E" }} />
+      ) : piece === "whatsapp" ? (
+        <MessageCircle style={{ width: inner, height: inner, color: "#25D366" }} />
+      ) : piece === "phone" ? (
+        <Phone style={{ width: inner, height: inner, color: "#DB2777" }} />
+      ) : piece === "approval" ? (
+        <UserCheck style={{ width: inner, height: inner, color: "#B45309" }} />
+      ) : piece === "wait" ? (
+        <Hourglass style={{ width: inner, height: inner, color: "#64748B" }} />
+      ) : piece === "gmail" ? (
+        <Mail style={{ width: inner, height: inner, color: "#EA4335" }} />
+      ) : piece === "scheduling" || piece === "7shifts" ? (
+        <CalendarClock style={{ width: inner, height: inner, color: "#334155" }} />
       ) : (
         <Zap style={{ width: inner, height: inner }} />
       )}
@@ -76,4 +88,15 @@ export function JsonView({ value, depth = 0 }: { value: unknown; depth?: number 
       )}
     </div>
   );
+}
+
+/**
+ * A Google Sheets step standing in for an integration KoreFi will have (the POS, payroll, the delivery apps), so
+ * nobody takes the sheet for the product: a tag on the canvas card, and the note in the card and the settings panel.
+ */
+export function StandInTag({ text }: { text: string }) {
+  return <span className="inline-flex h-5 shrink-0 items-center rounded-small bg-(--color-warning-lightest) px-1.5 text-label-sm font-medium whitespace-nowrap text-(--color-text-warning)">{text}</span>;
+}
+export function StandInNote({ text, className }: { text: string; className?: string }) {
+  return <p className={cn("rounded-medium bg-(--color-warning-lightest) px-2.5 py-2 text-body-sm text-(--color-text-primary)", className)}>{text}</p>;
 }

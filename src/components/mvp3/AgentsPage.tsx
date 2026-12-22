@@ -14,9 +14,10 @@ import { useAccount } from "./AccountSwitcher";
 import { AgentAvatar } from "./AgentAvatar";
 import { focusRing, iconButton } from "@/components/mvp3/styles";
 import { Button } from "@/components/ui/Button";
-import { DropdownMenu } from "@astryxdesign/core/DropdownMenu";
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/shadcn/dropdown-menu";
 import { MONCAFE_SKILL_FLOWS } from "@/components/moncafe/AgentFlow";
-import { mc, useMc } from "@/lib/moncafe/client";
+import { mc, useMc, useMe } from "@/lib/moncafe/client";
+import { allows } from "@/lib/moncafe/people";
 import { TEMPLATES, fromSteps, toSteps, triggerLabel, type FlowView } from "@/lib/moncafe/pieces";
 
 /** Mon' Cafe's agents are real flows (components/moncafe): its cards follow the flows in Supabase. */
@@ -70,8 +71,9 @@ const GROUPS: Group[] = [
   { id: "drafts", label: "Drafts", note: "Agents being written. Publish one to start it.", match: (c) => c.kind === "draft" },
 ];
 const LATER_GROUPS = new Set(["operations", "finance", "growth"]);
-// Masa Kitchen: every agent is live, so there is no live / not live split. Each sits under its category, with no status badge.
-const FLAT_GROUPS: Group[] = GROUPS.filter((g) => g.id !== "live" && g.id !== "next").map((g) => (g.agent ? { ...g, match: (c) => c.kind !== "draft" && c.agent === g.agent } : g));
+// Agave Kitchen and Mon' Cafe: no live / not live split. Each agent sits under its category, with no status badge.
+// A flow made from a template has no category of its own; it goes under Operations.
+const FLAT_GROUPS: Group[] = GROUPS.filter((g) => g.id !== "live" && g.id !== "next").map((g) => (g.agent ? { ...g, match: (c) => c.kind !== "draft" && (c.agent ?? "operations") === g.agent } : g));
 const BADGE: Record<Kind,{ label: string; cls: string }> = {
   live: { label: "Running", cls: "bg-(--color-success-lightest) text-(--color-text-success)" },
   learning: { label: "Learning", cls: "bg-(--color-background-secondary) text-(--color-text-primary)" },
@@ -82,32 +84,41 @@ const BADGE: Record<Kind,{ label: string; cls: string }> = {
 // ───────── Card ─────────
 
 function CardMenu({ c, onRun, onDuplicate }: { c: Card; onRun?: () => void; onDuplicate?: () => void }) {
-  // Astryx DropdownMenu (see docs/mvp3-astryx-components.md). It owns open state, outside-click, Escape, focus and
+  // shadcn DropdownMenu. It owns open state, outside-click, Escape, focus and
   // arrow-key navigation, so the hand-built menu, useDismiss and the manual `open` state are gone.
   return (
     <div className="relative z-10">
-      <DropdownMenu
-        placement="below"
-        alignment="end"
-        hasChevron={false}
-        menuWidth={176}
-        renderTrigger={(props) => (
-          <button
-            {...props}
-            type="button"
-            aria-label={`More for ${c.title}`}
-            className={cn(iconButton, "size-8 opacity-0 group-hover:opacity-100 group-focus-within:opacity-100 aria-expanded:opacity-100 max-sm:opacity-100")}
-          >
-            <MoreHorizontal className="size-4" />
-          </button>
-        )}
-        items={[
-          { label: "Open", href: `/agent?id=${c.id}`, icon: SquareArrowOutUpRight },
-          { label: "Edit", href: `/agent?id=${c.id}&edit=1&from=agents`, icon: Pencil },
-          ...(onRun ? [{ label: "Run now", onClick: onRun, icon: Play }] : []),
-          ...(onDuplicate ? [{ label: "Duplicate", onClick: onDuplicate, icon: Copy }] : []),
-        ]}
-      />
+      <DropdownMenu>
+        <DropdownMenuTrigger aria-label={`More for ${c.title}`} className={cn(iconButton, "size-8 opacity-0 group-hover:opacity-100 group-focus-within:opacity-100 aria-expanded:opacity-100 max-sm:opacity-100")}>
+          <MoreHorizontal className="size-4" />
+        </DropdownMenuTrigger>
+        <DropdownMenuContent align="end" className="w-44">
+          <DropdownMenuItem asChild>
+            <Link href={`/agent?id=${c.id}`}>
+              <SquareArrowOutUpRight aria-hidden />
+              Open
+            </Link>
+          </DropdownMenuItem>
+          <DropdownMenuItem asChild>
+            <Link href={`/agent?id=${c.id}&edit=1&from=agents`}>
+              <Pencil aria-hidden />
+              Edit
+            </Link>
+          </DropdownMenuItem>
+          {onRun && (
+            <DropdownMenuItem onSelect={onRun}>
+              <Play aria-hidden />
+              Run now
+            </DropdownMenuItem>
+          )}
+          {onDuplicate && (
+            <DropdownMenuItem onSelect={onDuplicate}>
+              <Copy aria-hidden />
+              Duplicate
+            </DropdownMenuItem>
+          )}
+        </DropdownMenuContent>
+      </DropdownMenu>
     </div>
   );
 }
@@ -120,6 +131,18 @@ export function AgentCard({ c, real, plain = false }: { c: Card; real: boolean; 
   const limited = !!account.limited;
   const flowCard = isFlowCard(account.id, c.id);
   const w = flowCard ? null : getWorkflow(c.id);
+  const me = useMe();
+  const [copyError, setCopyError] = useState<string | null>(null);
+  const duplicateFlow = async () => {
+    setCopyError(null);
+    try {
+      // A KoreFi agent nobody has opened yet gets its flow first.
+      const from = c.id.startsWith("flow:") ? c.id.slice(5) : (await mc.agentFlow(c.id)).id;
+      router.push(`/agent?id=flow:${(await mc.duplicateFlow(from)).id}&tab=workflow`);
+    } catch (e) {
+      setCopyError(e instanceof Error ? e.message : String(e));
+    }
+  };
   const b = BADGE[c.kind];
   return (
     <li
@@ -141,6 +164,7 @@ export function AgentCard({ c, real, plain = false }: { c: Card; real: boolean; 
         <Link href={`/agent?id=${c.id}`} className="min-w-0 flex-1 truncate text-body-lg font-medium text-(--color-text-primary) outline-none after:absolute after:inset-0 after:rounded-xlarge focus-visible:after:outline-2 focus-visible:after:outline-offset-2 focus-visible:after:outline-(--color-focus-primary)">
             {c.title}
           </Link>
+        {flowCard && <CardMenu c={c} onDuplicate={me && allows(me, "editor") ? () => void duplicateFlow() : undefined} />}
         {w && (
           <CardMenu
             c={c}
@@ -157,6 +181,11 @@ export function AgentCard({ c, real, plain = false }: { c: Card; real: boolean; 
         )}
       </div>
       <p className="mt-3 line-clamp-2 min-h-[2lh] text-body-md text-(--color-text-secondary)">{c.blurb}</p>
+      {copyError && (
+        <p role="alert" className="mt-2 text-body-sm text-(--color-text-danger)">
+          {copyError}
+        </p>
+      )}
       <div className="mt-4 flex min-w-0 items-center gap-2 text-body-sm text-(--color-text-secondary)">
         {(!plain || c.kind === "draft") && (
           <span className={cn("inline-flex shrink-0 items-center gap-1 rounded-circle px-2 py-0.5 text-body-sm font-medium shadow-[0_0_0_1px_var(--color-border-default)]", b.cls)}>
@@ -165,7 +194,7 @@ export function AgentCard({ c, real, plain = false }: { c: Card; real: boolean; 
           </span>
         )}
         {/* A plain card always leads with the team name, so cards with a last run carry the same tag as the rest. */}
-        {plain && c.team && c.meta !== c.team ? (
+        {plain && !flowCard && c.team && c.meta !== c.team ? (
           <span className="truncate">
             {c.team} · <span className="font-medium text-(--color-text-primary)">{c.meta}</span>
           </span>
@@ -208,20 +237,22 @@ export function useAgentCards(): Card[] {
         const next = w?.triggers.find(isSchedule);
         const meta = last ? `Last run ${fmtDay(last.at)}${next ? ` · ${next}` : ""}` : f.label;
         if (isFlowCard(account.id, s.id)) {
-          // Live from the start: opening it creates the flow published and on (api/moncafe/agents).
+          // Opening it creates the flow (api/moncafe/agents): published and on, or a draft for agents still waiting on data.
           const flow = flows?.find((x) => x.state?.skillId === s.id);
-          return { id: s.id, title: s.name, blurb: s.blurb.replace(/email/gi, "Telegram"), kind: flow ? flowKind(flow) : "live", agent: f.agent, team: f.label, hue: f.hue, meta: flow ? flowMeta(flow) : templateMeta(s.id) };
+          const draft = TEMPLATES.find((t) => t.skillId === s.id)?.draft;
+          return { id: s.id, title: s.name, blurb: s.blurb.replace(/email/gi, "Telegram"), kind: flow ? flowKind(flow) : draft ? "draft" : "live", agent: f.agent, team: f.label, hue: f.hue, meta: flow ? flowMeta(flow) : templateMeta(s.id) };
         }
         return { id: s.id, title: w?.title ?? s.name, blurb: w?.overview ?? s.blurb, kind, agent: f.agent, team: f.label, hue: f.hue, meta };
       }),
     );
     // Mon' Cafe: the flows it made from templates are agents too.
-    const own: Card[] = (flows ?? []).filter((x) => !x.state?.skillId).map((x) => ({ id: `flow:${x.id}`, title: x.name, blurb: `${toSteps(x.definition).length - 1} steps · ${toSteps(x.definition).slice(1).map((st) => st.displayName).join(" → ")}`, kind: flowKind(x) === "live" ? "live" : "draft", meta: flowMeta(x) }));
+    const own: Card[] = (flows ?? []).filter((x) => !x.state?.skillId).map((x) => ({ id: `flow:${x.id}`, title: x.name, blurb: `${toSteps(x.definition).length - 1} steps · ${toSteps(x.definition).slice(1).map((st) => st.displayName).join(" → ")}`, kind: flowKind(x) === "live" ? "live" : "draft", agent: FOLDERS.find((f) => f.skills.some((s) => s.id === x.state?.copyOf?.skillId))?.agent, meta: flowMeta(x) }));
     skills.push(...own);
     const drafts: Card[] = [
       ...created.map((w): Card => ({ id: w.id, title: w.title, blurb: w.overview, kind: "draft", agent: w.agent, hue: w.hue, meta: "Edited just now" })),
       // Masa Kitchen (the leadership demo account) has no sample drafts; agents the owner writes still show.
-      ...(account.id === "masa" ? [] : DRAFTS).map((d): Card => {
+      // Mon' Cafe's agents are all real flows (one builder), so the mock sample drafts aren't shown there.
+      ...(account.id === "masa" || account.id === "moncafe" ? [] : DRAFTS).map((d): Card => {
         const w = getWorkflow(d.id);
         return { id: d.id, title: w?.title ?? d.title, blurb: w?.overview ?? d.blurb, kind: "draft", meta: `${d.updated ? d.updated.replace(/^Last updated /, "Edited ") : "Not started"}` };
       }),
@@ -236,9 +267,10 @@ export function AgentsPage() {
   const router = useRouter();
   const { account } = useAccount();
   const { newAgent } = useAgents();
+  const me = useMe();
   const isNew = account.stage === "new";
-  // Masa Kitchen: every agent is live, so the page shows no status and a Run button on every card.
-  const flat = account.id === "masa";
+  // Agave Kitchen and Mon' Cafe: grouped by category, with no status and a Run button on the cards.
+  const flat = account.id === "masa" || account.id === "moncafe";
   const groups = flat ? FLAT_GROUPS : GROUPS;
   const filters = flat ? FILTERS.filter((f) => f.id === "all" || f.id === "drafts") : FILTERS;
   const [q, setQ] = useState("");
@@ -258,7 +290,7 @@ export function AgentsPage() {
       <PageHeader
         title="Agents"
         actions={
-          !account.limited && (
+          !account.limited && (account.id !== "moncafe" || (me && allows(me, "editor"))) && (
             <Button type="primary" size="small" className="[&_svg]:size-4" iconLeft={<Plus aria-hidden />} onClick={() => router.push(account.id === "moncafe" ? "/agent?id=new-flow" : `/agent?id=${newAgent()}`)}>
               New agent
             </Button>

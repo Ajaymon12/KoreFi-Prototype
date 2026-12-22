@@ -1,0 +1,50 @@
+/* Base text styles for the workspace (imported by ./layout.tsx), on elements that don't set their own.
+   `:where` keeps them weaker than any class. */
+@layer base {
+  :where([data-workspace]) {
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+  }
+  :where([data-workspace] p) {
+    font-size: 14px;
+    line-height: 1.4286;
+    color: var(--color-text-primary);
+  }
+  :where([data-workspace] :is(h1, h2, h3, h4, h5, h6)) {
+    color: var(--color-text-primary);
+  }
+  :where([data-workspace] :is(button, [role="button"])) {
+    cursor: pointer;
+  }
+  :where([data-workspace] :is(:disabled, [aria-disabled="true"])) {
+    cursor: default;
+  }
+  :where([data-workspace] :is(input, textarea))::placeholder {
+    color: var(--color-text-secondary);
+  }
+}
+
+/* The workspace's text is a step stronger than Foundation's (near-black and dark grey instead of gray-1200 and
+   gray-1100). These values came with the workspace's first component library and every page here was designed on
+   them, the P&L table included. Delete this block to go back to the Foundation text colours. */
+[data-workspace].light {
+  --color-text-primary: #000;
+  --color-text-secondary: #474747;
+  --color-text-disabled: #919191;
+  --color-text-success: #2f7d33;
+  --color-text-warning: #836700;
+}
+[data-workspace].dark {
+  --color-text-primary: #fff;
+  --color-text-secondary: #9e9e9e;
+  --color-text-disabled: #525252;
+  --color-text-success: #90ca90;
+  --color-text-warning: #eec448;
+}
+
+/* shadcn popups open without motion for people who ask for less. */
+@media (prefers-reduced-motion: reduce) {
+  [data-workspace] :is([data-slot$="-content"], [data-slot$="-overlay"]) {
+    animation: none !important;
+  }
+}

@@ -1,29 +1,36 @@
 {
-  "version": 1,
   "skills": {
     "tesseract-design": {
-      "source": "mirage-hq/Tesseract",
-      "sourceType": "github",
+      "computedHash": "870f611b6dda38fe1df3458b72774561a2cf3bca5635a884b1bc1e35d84f034a",
       "skillPath": "skills/tesseract-design/SKILL.md",
-      "computedHash": "721201080430124515cd31fe14c8808b18327c94d49672f2abd66c9252875f50"
+      "source": "mirage-hq/Tesseract",
+      "sourceType": "github"
     },
     "tesseract-editor": {
-      "source": "mirage-hq/Tesseract",
-      "sourceType": "github",
+      "computedHash": "767b09fea29110d1262c08da36f07d2da27e87b18a1cb68bdf2a9849e72968f3",
       "skillPath": "skills/tesseract-editor/SKILL.md",
-      "computedHash": "0dd0e8e626a53e5039e2d9ec23d2e0dd6254fea2631ed6a53a81f182592ea54c"
+      "source": "mirage-hq/Tesseract",
+      "sourceType": "github"
     },
     "tesseract-motion": {
-      "source": "mirage-hq/Tesseract",
-      "sourceType": "github",
+      "computedHash": "32c2bd68e5a5f9a9012930e7c85e158a9017a3f4202425ef1d3f7ca5bc2d08ab",
       "skillPath": "skills/tesseract-motion/SKILL.md",
-      "computedHash": "5260869bb5ddaa9c6dc41d16fa642449ee62f395445c0a9e3545bfd45c6af779"
+      "source": "mirage-hq/Tesseract",
+      "sourceType": "github"
     },
     "tesseract-video": {
-      "source": "mirage-hq/Tesseract",
-      "sourceType": "github",
+      "computedHash": "3c01149c25dcefe4c2adeb2aa2d6486e60e0107670c594efc18dbb0764e0515e",
       "skillPath": "skills/tesseract-video/SKILL.md",
-      "computedHash": "299b7a72079d6f4f5b7f50fc1c01b8c1dcef6de16b31006eff1bb6b42c7f6732"
+      "source": "mirage-hq/Tesseract",
+      "sourceType": "github"
+    },
+    "video-edit": {
+      "commit": "5d625f59c710d7a33316b50b302b7158cdee5971",
+      "computedHash": "b666f441d10b6b387be2c88fd1dba9954b8e5baf179c8f3ee85984654e2f51db",
+      "skillPath": "video-edit/SKILL.md",
+      "source": "gencraft-labs/skills",
+      "sourceType": "github"
     }
-  }
+  },
+  "version": 2
 }

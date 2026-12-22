@@ -8,6 +8,9 @@ import { AgentChatButton } from "./AgentChatButton";
 import { PointLayer } from "./PointLayer";
 import { DailyPnlDashboard } from "@/components/moncafe/DailyPnlDashboard";
 import { ScheduleDashboard } from "@/components/moncafe/ScheduleDashboard";
+import { LaborForecastDashboard, LaborLeakageDashboard, PayrollCheckDashboard } from "@/components/moncafe/LaborDashboards";
+import { InventoryDashboard } from "@/components/moncafe/InventoryDashboard";
+import { PayoutDashboard } from "@/components/moncafe/PayoutDashboard";
 
 // A pinned dashboard, full page. "Customise in chat" goes back to the chat it was built in.
 export function DashboardPage() {
@@ -29,6 +32,11 @@ export function DashboardPage() {
     );
   // Mon' Cafe's Daily P&L flow: the latest run's own figures.
   if (d.id === "dash-pnl") return <DailyPnlDashboard d={d} />;
+  if (d.id === "dash-leakage") return <LaborLeakageDashboard d={d} />;
+  if (d.id === "dash-forecast") return <LaborForecastDashboard d={d} />;
+  if (d.id === "dash-payroll") return <PayrollCheckDashboard d={d} />;
+  if (d.id === "dash-inventory") return <InventoryDashboard d={d} />;
+  if (d.id === "dash-payouts") return <PayoutDashboard d={d} />;
   if (d.id === "dash-schedule")
     return (
       <ScheduleDashboard

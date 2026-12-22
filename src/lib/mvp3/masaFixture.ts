@@ -18,6 +18,7 @@ export const masaFixture = () => on;
 const store = (name: string) => OUTLETS.find((o) => o.name === name)!.store as Store;
 
 export const WEEK = "Nov 1–7";
+/** The chargeback limit every account starts with, % of app sales. The owner's own: lib/mvp3/chargebackLimit. */
 export const LIMIT = 1;
 export const USUAL = SAMPLE_USUAL;
 export const CBST = { won: 216, wait: 41, denied: 28, todo: 112 };
@@ -44,7 +45,9 @@ export const rate = (x: FxOutlet) => (x.charged / x.sales) * 100;
 export const rateLabel = (x: FxOutlet) => `${rate(x).toFixed(1)}%`;
 export const charged = FX_OUTLETS.reduce((n, x) => n + x.charged, 0);
 export const errors = FX_OUTLETS.reduce((n, x) => n + x.errors, 0);
-export const flagged = FX_OUTLETS.filter((x) => rate(x) > LIMIT);
+/** Over the limit, judged on the rate as shown (one decimal), so "0.9%" is never over a 0.9% limit. */
+export const overLimit = (x: FxOutlet, limit: number) => Number(rate(x).toFixed(1)) > limit;
+export const flagged = FX_OUTLETS.filter((x) => overLimit(x, LIMIT));
 export const fine = FX_OUTLETS.filter((x) => x.charged > 0 && !flagged.includes(x));
 export const zero = FX_OUTLETS.filter((x) => !x.charged);
 export const totalSales = FX_OUTLETS.reduce((n, x) => n + x.sales, 0);

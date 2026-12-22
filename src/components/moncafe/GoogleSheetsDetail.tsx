@@ -4,7 +4,7 @@
 // step picks one by name. Sheets must be shared as "Anyone with the link can view"; the server reads each link
 // before saving it, so a private or mistyped link is caught right away. Nothing but the link is stored.
 import { useState } from "react";
-import { ArrowUpRight, ChevronRight, Eye, EyeOff } from "lucide-react";
+import { ArrowUpRight, ChevronRight, Eye, EyeOff, Replace } from "lucide-react";
 import { Button } from "@/components/ui/Button";
 import { TextField } from "@/components/ui/TextField";
 import { Toast } from "@/components/ui/Toast";
@@ -100,10 +100,27 @@ function AddSheet({ first, onDone }: { first: boolean; onDone: (c: ConnectionVie
   );
 }
 
+/** "just now", "5 min ago", "3 h ago", "2 days ago". */
+function ago(iso: string): string {
+  const min = Math.round((Date.now() - Date.parse(iso)) / 60_000);
+  if (min < 1) return "just now";
+  if (min < 60) return `${min} min ago`;
+  const h = Math.round(min / 60);
+  if (h < 24) return `${h} h ago`;
+  const d = Math.round(h / 24);
+  return `${d} ${d === 1 ? "day" : "days"} ago`;
+}
+
 function SheetRow({ sheet, onChange, onToast }: { sheet: ConnectionView; onChange: () => void; onToast: (m: string) => void }) {
   const [rows, setRows] = useState<Record<string, string>[] | null>(null);
-  const [busy, setBusy] = useState<"preview" | "off" | null>(null);
+  const [busy, setBusy] = useState<"preview" | "off" | "replace" | null>(null);
   const [error, setError] = useState<string | null>(null);
+  // Replacing the link: the same connection reads another sheet, so the agents' steps stay as they are.
+  const [replacing, setReplacing] = useState(false);
+  const [url, setUrl] = useState("");
+  // Disconnecting a sheet agents read asks first: their steps would need another sheet.
+  const [confirmOff, setConfirmOff] = useState(false);
+  const usedBy = sheet.usedBy ?? [];
   const act = async (what: NonNullable<typeof busy>, fn: () => Promise<void>) => {
     setBusy(what);
     setError(null);
@@ -115,30 +132,81 @@ function SheetRow({ sheet, onChange, onToast }: { sheet: ConnectionView; onChang
       setBusy(null);
     }
   };
-  const preview = () => (rows ? setRows(null) : act("preview", async () => setRows((await mc.previewSheet(sheet.id)).rows)));
-  const off = () =>
-    act("off", async () => {
+  const preview = () => (rows ? setRows(null) : act("preview", async () => (setRows((await mc.previewSheet(sheet.id)).rows), onChange())));
+  const off = () => {
+    if (usedBy.length && !confirmOff) return setConfirmOff(true);
+    void act("off", async () => {
       await mc.disconnect(sheet.id);
       onChange();
       onToast(`${sheet.name} is disconnected`);
     });
+  };
+  const replace = (e: React.FormEvent) => {
+    e.preventDefault();
+    void act("replace", async () => {
+      await mc.replaceSheet(sheet.id, url);
+      setReplacing(false);
+      setUrl("");
+      setRows(null);
+      onChange();
+      onToast(`${sheet.name} now reads the new sheet`);
+    });
+  };
 
   return (
     <li className="px-4 py-3">
       <div className="flex flex-wrap items-center gap-3">
         <span className="min-w-0 flex-1">
           <span className="block truncate text-body-md font-medium text-(--color-text-primary)">{sheet.name}</span>
-          <a href={sheet.meta.sheetUrl} target="_blank" rel="noreferrer" className="inline-flex max-w-full items-center gap-0.5 text-body-sm text-(--color-text-clickable) hover:underline">
-            <span className="truncate">Open sheet</span> <ArrowUpRight className="size-3.5 shrink-0" aria-hidden />
-          </a>
+          <span className="flex flex-wrap items-center gap-x-2 text-body-sm text-(--color-text-secondary)">
+            <a href={sheet.meta.sheetUrl} target="_blank" rel="noreferrer" className="inline-flex max-w-full items-center gap-0.5 text-(--color-text-clickable) hover:underline">
+              <span className="truncate">Open sheet</span> <ArrowUpRight className="size-3.5 shrink-0" aria-hidden />
+            </a>
+            {sheet.meta.lastRead && (
+              <span>
+                · Last read {ago(sheet.meta.lastRead.at)}, {sheet.meta.lastRead.rows.toLocaleString("en-US")} rows
+              </span>
+            )}
+            {usedBy.length > 0 && <span>· Used by {usedBy.join(", ")}</span>}
+          </span>
         </span>
         <Button size="small" icon={rows ? <EyeOff aria-hidden /> : <Eye aria-hidden />} loading={busy === "preview"} onClick={preview}>
           {rows ? "Hide rows" : "Preview rows"}
         </Button>
+        <Button size="small" icon={<Replace aria-hidden />} onClick={() => (setReplacing((r) => !r), setError(null))}>
+          Replace link
+        </Button>
         <Button type="danger" size="small" loading={busy === "off"} onClick={off}>
-          Disconnect
+          {confirmOff ? "Disconnect anyway" : "Disconnect"}
         </Button>
       </div>
+
+      <p className="mt-2 text-body-sm text-(--color-text-secondary)">
+        To update the data, edit this sheet, or in Google Sheets use <span className="font-medium text-(--color-text-primary)">File → Import → Upload → Replace current sheet</span>. KoreFi reads it fresh on every run, so there&apos;s no need to reconnect.
+      </p>
+
+      {confirmOff && (
+        <p className="mt-3 rounded-large bg-(--color-warning-lightest) px-4 py-3 text-body-md text-(--color-text-primary)">
+          {usedBy.join(", ")} {usedBy.length === 1 ? "reads" : "read"} this sheet. Their sheet steps will need another sheet after you disconnect it. To read a new sheet instead, use Replace link: the agents keep working.{" "}
+          <button type="button" onClick={() => setConfirmOff(false)} className="text-(--color-text-clickable) hover:underline">
+            Keep it
+          </button>
+        </p>
+      )}
+
+      {replacing && (
+        <form onSubmit={replace} className="mt-3 space-y-3 rounded-large border border-(--color-border-default) p-4">
+          <TextField label="New sheet link" value={url} onChange={(e) => setUrl(e.target.value)} placeholder="https://docs.google.com/spreadsheets/d/…" autoComplete="off" spellCheck={false} hint={`Shared as “Anyone with the link” · Viewer. ${sheet.name} keeps its name, and every agent reading it switches to the new sheet.`} />
+          <div className="flex gap-2">
+            <Button htmlType="submit" type="primary" size="small" loading={busy === "replace"} disabled={!url.trim()}>
+              Save
+            </Button>
+            <Button size="small" onClick={() => (setReplacing(false), setUrl(""), setError(null))}>
+              Cancel
+            </Button>
+          </div>
+        </form>
+      )}
 
       {error && <p className="mt-3 rounded-large bg-(--color-danger-lightest) px-4 py-3 text-body-md text-(--color-text-danger)">{error}</p>}
 
