@@ -16,7 +16,7 @@ import { Initials, PickOne, TextInput } from "@/components/mvp3/controls";
 import { Note } from "@/components/mvp3/pageParts";
 import { iconButton } from "@/components/mvp3/styles";
 import { mc, useMc, useMe, useTimezone } from "@/lib/moncafe/client";
-import { accessFor, accessText, allows, mayChange, outletsText, ROLE_LIST, ROLES, type Access, type LinkSent, type LogEntry, type Me, type PersonRole, type PersonView, type Role } from "@/lib/moncafe/people";
+import { accessFor, accessText, allows, mayChange, outletsText, underText, ROLE_LIST, ROLES, type Access, type LinkSent, type LogEntry, type Me, type PersonRole, type PersonView, type Role } from "@/lib/moncafe/people";
 import type { FlowView } from "@/lib/moncafe/pieces";
 import { cn } from "@/lib/utils";
 import { SetupNotice } from "./parts";
@@ -69,7 +69,7 @@ export function UsersPanel({ say }: { say: (text: string) => void }) {
                 </h3>
                 <ul className={rows}>
                   {list.map((p) => (
-                    <Person key={p.id} p={p} me={me} onChange={() => setChanging(p)} onReset={() => setResetting(p)} onRemove={() => setRemoving(p)} />
+                    <Person key={p.id} p={p} me={me} under={underText(p, [...people.data!, ...(invites.data ?? [])])} onChange={() => setChanging(p)} onReset={() => setResetting(p)} onRemove={() => setRemoving(p)} />
                   ))}
                 </ul>
                 {role === "viewer" && <p className="mt-2 text-body-sm text-(--color-text-secondary)">They could only look before. That still works until you pick their role.</p>}
@@ -196,7 +196,7 @@ export function UsersPanel({ say }: { say: (text: string) => void }) {
   );
 }
 
-function Person({ p, me, onChange, onReset, onRemove }: { p: PersonView; me: Me; onChange: () => void; onReset: () => void; onRemove: () => void }) {
+function Person({ p, me, under, onChange, onReset, onRemove }: { p: PersonView; me: Me; /** Their staff, or their managers. */ under: string; onChange: () => void; onReset: () => void; onRemove: () => void }) {
   const you = p.email === me.email;
   return (
     <li className="flex items-center gap-x-3 px-4 py-3.5 text-body-md">
@@ -207,6 +207,7 @@ function Person({ p, me, onChange, onReset, onRemove }: { p: PersonView; me: Me;
           {you && <span className="ml-1 font-normal text-(--color-text-secondary)">(you)</span>}
         </p>
         <p className="truncate text-body-sm text-(--color-text-secondary)">{p.role === "owner" ? p.email : `${p.email}, ${outletsText(p).replace("Every", "every")}`}</p>
+        {under && <p className="text-body-sm text-(--color-text-secondary)">{under}</p>}
       </div>
       {p.admin && (
         <span className="shrink-0 text-(--color-text-secondary)" title={p.fixed ? "This login is set on the server, so it can't be changed here" : undefined}>
@@ -242,6 +243,8 @@ function Person({ p, me, onChange, onReset, onRemove }: { p: PersonView; me: Me;
 type Draft = Omit<Access, "role"> & { role?: Role };
 function AccessFields({ me, value, onChange }: { me: Me; value: Draft; onChange: (v: Draft) => void }) {
   const known = useMc(() => mc.knowledge());
+  const people = useMc(() => mc.people());
+  const invites = useMc(() => mc.invites());
   const { role, admin, outlets } = value;
   const names = known.data?.outlets.map((o) => o.name) ?? [];
   return (
@@ -280,7 +283,8 @@ function AccessFields({ me, value, onChange }: { me: Me; value: Draft; onChange:
               ))}
             </DropdownMenuContent>
           </DropdownMenu>
-          {role === "manager" && !!outlets.length && <p className="mt-1.5 text-body-sm text-(--color-text-secondary)">For now this is only a record. They can still see every outlet.</p>}
+          {people.data && (role === "manager" || !!outlets.length) && <p aria-live="polite" className="mt-1.5 text-body-sm text-(--color-text-secondary)">{underText(accessFor(role, admin, outlets), [...people.data, ...(invites.data ?? [])])}</p>}
+          {role === "manager" && !!outlets.length && <p className="mt-1.5 text-body-sm text-(--color-text-secondary)">The phone app shows them only these outlets. The full workspace still shows every outlet.</p>}
         </div>
       )}
       {role === "manager" && (

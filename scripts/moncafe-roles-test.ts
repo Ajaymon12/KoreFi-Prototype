@@ -169,6 +169,91 @@ async function main() {
     assert.equal(await share("boss@x.test", "e", { tofu: 9 }, { outlet: "Elsewhere" }), 200);
     assert.deepEqual([(await see("mgr@x.test")).outlets.length, (await see("boss@x.test")).outlets.length], [1, 2]);
     assert.equal((await stock.GET(await req("cust@other.test"))).status, 403);
+
+    // Who is under a manager comes from the outlets: the staff of any of theirs, and nobody else.
+    const team = await import("../src/app/api/moncafe/team/route.api");
+    const { underText } = await import("../src/lib/moncafe/people");
+    person("two@x.test", { role: "staff", outlets: ["71st & Western", "Hyde Park"] });
+    person("far@x.test", { role: "staff", outlets: ["71st & Western"] });
+    const under = async (who: string) => (await (await team.GET(await req(who))).json()) as { outlets: string[]; staff: { name: string }[] };
+    const names = async (who: string) => (await under(who)).staff.map((p) => p.name).filter((x) => ["staff", "two", "far"].includes(x));
+    assert.deepEqual([await names("mgr@x.test"), (await under("mgr@x.test")).outlets], [["staff", "two"], ["Hyde Park"]]);
+    assert.deepEqual(await names("adminmgr@x.test"), ["far", "staff", "two"], "every outlet");
+    assert.ok((await under("adminmgr@x.test")).outlets.length > 1, "every outlet, by name");
+    assert.ok(!JSON.stringify(await under("mgr@x.test")).includes("@"), "no emails");
+    assert.equal((await team.GET(await req("staff@x.test"))).status, 403);
+    assert.deepEqual((await under("cust@other.test")).staff, [], "another restaurant's");
+    const at = (role: "manager" | "staff", name: string, ...outlets: string[]) => ({ role, name, admin: false, outlets });
+    const all = [at("manager", "Ana", "A", "B"), at("manager", "Ben"), at("staff", "Vi", "B", "C"), at("staff", "Zed", "C")];
+    assert.deepEqual(all.map((p) => underText(p, all)), ["Staff: Vi", "Staff: Vi and Zed", "Managers: Ana and Ben", "Manager: Ben"]);
+
+    // Notifications: the outlet's managers hear about a shared count, on the phones they signed up, and nobody else does.
+    const alerts = await import("../src/app/api/moncafe/alerts/route.api");
+    const { createDecipheriv, createECDH, hkdfSync } = await import("node:crypto");
+    const phone = (name: string) => {
+      const key = createECDH("prime256v1");
+      key.generateKeys();
+      const auth = Buffer.alloc(16, name);
+      const read = (b: Buffer) => {
+        const theirs = b.subarray(21, 86);
+        const h = (k: Buffer, salt: Buffer, info: Buffer, n: number) => Buffer.from(hkdfSync("sha256", k, salt, info, n));
+        const ikm = h(key.computeSecret(theirs), auth, Buffer.concat([Buffer.from("WebPush: info\0"), key.getPublicKey(), theirs]), 32);
+        const d = createDecipheriv("aes-128-gcm", h(ikm, b.subarray(0, 16), Buffer.from("Content-Encoding: aes128gcm\0"), 16), h(ikm, b.subarray(0, 16), Buffer.from("Content-Encoding: nonce\0"), 12));
+        d.setAuthTag(b.subarray(-16));
+        return JSON.parse(Buffer.concat([d.update(b.subarray(86, -16)), d.final()]).subarray(0, -1).toString()) as { title: string; body: string; stock?: string };
+      };
+      return { endpoint: `https://web.push.apple.com/${name}`, sub: { endpoint: `https://web.push.apple.com/${name}`, keys: { p256dh: key.getPublicKey().toString("base64url"), auth: auth.toString("base64url") } }, read };
+    };
+    const real = globalThis.fetch;
+    let got: { to: string; body: Buffer }[] = [];
+    let answer = 201;
+    globalThis.fetch = (async (u: string | URL | Request, o?: RequestInit) => {
+      if (!String(u).startsWith("https://web.push.apple.com/")) return real(u, o);
+      if (answer === 0) throw new Error("no answer");
+      got.push({ to: String(u).split("/").pop()!, body: Buffer.from(o!.body as Uint8Array) });
+      return new Response(null, { status: answer });
+    }) as typeof fetch;
+    const signUp = async (who: string, p: ReturnType<typeof phone>) => (await alerts.POST(await req(who, "POST", p.sub))).status;
+    const heard = async (who: string, id: string, more: object = {}) => { got = []; assert.equal(await share(who, id, { tofu: 6, cilantro: 1 }, more), 200); return got.map((x) => x.to).sort(); };
+    const [a, b, c, d] = ["a", "b", "c", "d"].map(phone);
+    person("mgr2@x.test", { role: "manager", outlets: ["Elsewhere"] });
+    person("mgr3@x.test", { role: "manager", outlets: [] });
+    assert.deepEqual(await Promise.all(["staff@x.test", "boss@x.test", "cust@other.test"].map((w) => signUp(w, d))), [403, 403, 403]);
+    for (const [who, p] of [["mgr@x.test", a], ["mgr2@x.test", b], ["mgr3@x.test", c]] as const) assert.equal(await signUp(who, p), 200);
+    await signUp("mgr@x.test", a);
+    assert.deepEqual(await heard("staff@x.test", "p1"), ["a", "c"], "that outlet's managers, once each");
+    const text = a.read(got.find((x) => x.to === "a")!.body);
+    assert.deepEqual([text.title, text.stock], ["staff counted Hyde Park", "Hyde Park"]);
+    assert.match(text.body, /^2 of 11 items\. Low: .*tofu/);
+    assert.deepEqual(await heard("boss@x.test", "p2", { outlet: "Elsewhere" }), ["b", "c"]);
+    assert.deepEqual(await heard("mgr@x.test", "p3"), ["c"], "not whoever shared it");
+    // Someone else signs in on the phone, signs out, loses their role, or turned them off on the phone.
+    assert.equal(await signUp("mgr2@x.test", a), 200);
+    assert.deepEqual(await heard("staff@x.test", "p4"), ["c"]);
+    await signUp("mgr@x.test", a);
+    assert.equal((await alerts.DELETE(await req("mgr@x.test", "DELETE", { endpoint: a.endpoint }))).status, 200);
+    assert.deepEqual(await heard("staff@x.test", "p5"), ["c"]);
+    await signUp("mgr@x.test", a);
+    saved("mgr3@x.test")!.role = "staff";
+    forgetPeople();
+    assert.deepEqual(await heard("staff@x.test", "p6"), ["a"]);
+    const warn = console.warn;
+    console.warn = () => {};
+    answer = 0;
+    assert.deepEqual(await heard("staff@x.test", "p7"), [], "sharing works when the push service doesn't");
+    console.warn = warn;
+    answer = 410;
+    await heard("staff@x.test", "p8");
+    answer = 201;
+    assert.deepEqual(await heard("staff@x.test", "p9"), [], "a phone that's gone is forgotten");
+    await signUp("mgr@x.test", a);
+    got = [];
+    assert.deepEqual(await (await alerts.POST(await req("mgr@x.test", "POST", { test: true }))).json(), { sent: 1 });
+    assert.equal(a.read(got[0].body).title, "Alerts are on");
+    assert.equal((await alerts.POST(await req("mgr@x.test", "POST", { endpoint: "https://127.0.0.1/x", keys: a.sub.keys }))).status, 400);
+    const { NOT_PRIVATE } = await import("../src/lib/moncafe/server/people");
+    assert.match(NOT_PRIVATE, /alert-phone/);
+    globalThis.fetch = real;
   }
   console.log(`✓ roles (${tried} routes refuse staff)`);
 }

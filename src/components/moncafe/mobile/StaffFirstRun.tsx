@@ -3,7 +3,7 @@
 // asked once per phone. Design: Figma "Staff" 1.3 (884:30176) and 1.5 (884:30207).
 
 import { useEffect, useState, type ReactNode } from "react";
-import { CalendarClock, Milk, Truck } from "lucide-react";
+import { CalendarClock, ClipboardCheck, Milk, Truck } from "lucide-react";
 import { Button, Card, css, Row } from "./phoneParts";
 import { canAlert, turnOnAlerts } from "./staffAlerts";
 import { installed, isPhone, useInstall } from "./InstallGuide";
@@ -26,7 +26,8 @@ function nextStep(): Step | null {
   return null;
 }
 
-export function StaffFirstRun({ children }: { children: ReactNode }) {
+/** `manager`: signed in as one. They get alerts about counts, and nothing else yet. */
+export function StaffFirstRun({ manager, children }: { manager: boolean; children: ReactNode }) {
   const [step, setStep] = useState<Step | null>(nextStep);
   const install = useInstall();
   const done = (s: Step) => {
@@ -67,7 +68,7 @@ export function StaffFirstRun({ children }: { children: ReactNode }) {
   ) : (
     <Setup
       title="Know when you’re needed"
-      detail="KoreFi only sends an alert when there’s something for you to do."
+      detail={manager ? "KoreFi tells you when staff share a stock count, also while it’s closed." : "KoreFi only sends an alert when there’s something for you to do."}
       actions={
         <>
           <Button kind="orange" onClick={() => void turnOnAlerts().finally(() => done("alerts"))}>Turn on alerts</Button>
@@ -76,9 +77,15 @@ export function StaffFirstRun({ children }: { children: ReactNode }) {
       }
     >
       <Card>
-        <Row icon={CalendarClock} title="Shifts to answer" detail="Next week, and when someone needs cover" />
-        <Row icon={Milk} title="Counts to do" detail="When it’s time, with how long it takes" />
-        <Row icon={Truck} title="Deliveries to check" detail="When an order is due" />
+        {manager ? (
+          <Row icon={ClipboardCheck} title="Stock counts" detail="Who counted, and what’s low" />
+        ) : (
+          <>
+            <Row icon={CalendarClock} title="Shifts to answer" detail="Next week, and when someone needs cover" />
+            <Row icon={Milk} title="Counts to do" detail="When it’s time, with how long it takes" />
+            <Row icon={Truck} title="Deliveries to check" detail="When an order is due" />
+          </>
+        )}
       </Card>
     </Setup>
   );

@@ -1,7 +1,7 @@
 // Checks the manager's practice day (lib/moncafe/managerPractice): what's urgent, what each answer changes, and the order's sums.
 // Nothing is sent or saved. Run: npx tsx scripts/moncafe-manager-practice-test.ts
 import assert from "node:assert/strict";
-import { after, casesText, managerAct, managerMoment, managerTick, newManager, nextWeek, orderLines, outletsNextWeek, outletsToday, practising, stocksFor, suggest, todos, type ManagerAction, type ManagerMoment } from "../src/lib/moncafe/managerPractice";
+import { after, casesText, lowRows, managerAct, managerMoment, managerTick, newManager, nextWeek, orderLines, outletRows, outletsNextWeek, outletsToday, practising, stocksFor, suggest, todos, type ManagerAction, type ManagerMoment } from "../src/lib/moncafe/managerPractice";
 import { COUNT_ITEMS } from "../src/lib/moncafe/stockList";
 
 function phone(outlets: string[] = []) {
@@ -111,5 +111,22 @@ const ok = (what: string) => console.log(`✓ ${what}`);
   assert.deepEqual(q.todo(), []);
   assert.deepEqual(todos(q.s, [{ ...q.s.sample!, at: "2026-12-22T20:00:00.000Z" }]).map((t) => t.to), ["stock"], "a correction shows again");
   ok("the order gets low items back to their minimum, and no more");
+}
+{
+  const p = phone(["North", "South", "East"]);
+  p.happens("count");
+  const now = new Date(2026, 11, 22, 9);
+  const base = p.s.sample!;
+  const full = { ...base, id: "s", outlet: "South", items: base.items.map((i) => ({ ...i, count: 99 })) };
+  const old = { ...full, id: "e", outlet: "East", at: new Date(2026, 11, 20, 9).toISOString() };
+  const all = [full, base, old];
+  assert.deepEqual(outletRows(p.s, all, now).map((o) => [o.name, o.today, o.low]), [["North", true, 3], ["East", false, 0], ["South", true, 0]], "a problem first, then not counted");
+  assert.deepEqual(outletRows(p.s, [], now).map((o) => o.stock), [null, null, null]);
+  assert.deepEqual(todos(p.s, all).map((t) => t.outlet), ["North"], "nothing low: nothing to decide");
+  assert.deepEqual(lowRows(p.s, all).map((r) => r.line.name), ["Ground pork", "Raw chicken breast", "Tofu"], "the emptiest first");
+  const pork = base.items.find((i) => i.name === "Ground pork")!.key;
+  p.act({ do: "order", stock: base, cases: { [pork]: 1 } });
+  assert.deepEqual(lowRows(p.s, all).map((r) => [r.line.name, r.ordered]), [["Raw chicken breast", false], ["Tofu", false], ["Ground pork", true]]);
+  ok("Today: every outlet's count, and what's low everywhere");
 }
 console.log("PASS");

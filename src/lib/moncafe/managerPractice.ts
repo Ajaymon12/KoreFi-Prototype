@@ -4,12 +4,20 @@
 
 import { matchName } from "./inventory";
 import { dailyCount, dayOfMonth, mondayOf, weekday } from "./staffPractice";
+import type { TeamView } from "./people";
 import { isLowLine, type OutletStock, type StockLine } from "./stock";
 import { COUNT_ITEMS } from "./stockList";
 import { DAY, isoDay, weekLabel } from "./time";
 
 export const MANAGER_OUTLETS = ["Hyde Park", "71st & Western", "79th & Cicero", "87th & Stoney", "Chicago & Halsted"];
 const SHIFTS = 44;
+/** Marcus's staff, for the look from the practice day. */
+export const PRACTICE_TEAM: TeamView = {
+  outlets: MANAGER_OUTLETS,
+  staff: [
+    ["Dean Ito", "Hyde Park"], ["Finn York", "Hyde Park", "71st & Western"], ["Gia Bauer", "87th & Stoney"], ["Hugo Ito", "87th & Stoney"], ["Nora Kim", "Hyde Park"], ["Omar Haddad", "Hyde Park", "79th & Cicero"], ["Tessa Boyd", "Hyde Park", "71st & Western"],
+  ].map(([name, ...outlets]) => ({ name, outlets, invited: false })),
+};
 /** Who can take Friday's open shift. */
 export const FREE = [
   { name: "Finn York", detail: "Free, 24 hours with this shift" },
@@ -230,7 +238,9 @@ export function todos(s: ManagerState, stocks: OutletStock[]): Todo[] {
   for (const o of stocks) {
     if (s.orders[o.id] || s.seen.includes(stockKey(o))) continue;
     const low = o.items.filter(isLowLine).length;
-    out.push({ to: "stock", outlet: o.outlet, title: `${firstName(o.by)} counted ${o.outlet}`, detail: low ? "Check what to order" : "Nothing is low", go: low ? "Check the order" : "See the stock", facts: [["Counted", `${o.counted} of ${o.items.length}`], ["Low", String(low)]] });
+    // Nothing to decide. It's in the list of outlets.
+    if (!low) continue;
+    out.push({ to: "stock", outlet: o.outlet, title: `${firstName(o.by)} counted ${o.outlet}`, detail: "Check what to order", go: "Check the order", facts: [["Counted", `${o.counted} of ${o.items.length}`], ["Low", String(low)]] });
   }
   if (s.delivery?.state === "short") out.push({ to: "delivery", title: `1 case of ${s.delivery.item.toLowerCase()} is missing`, detail: `Nora checked the ${home} delivery`, go: "See the delivery", facts: [] });
   const asks = s.requests.filter((r) => !r.answer).length;
@@ -248,6 +258,24 @@ export function outletsToday(s: ManagerState): { name: string; detail: string; v
   const late: Record<Late["state"], string> = { asking: "Omar is late, finding cover", nobody: "Omar is late, nobody can cover yet", away: "Omar is late, asking Gia", covered: "Gia is covering for Omar", short: "Running one short", mine: "You’re finding cover for Omar" };
   return s.outlets.map((name, i) => (i || !s.late ? { name, detail: "Everyone’s in", value: "4 of 4", late: false } : { name, detail: late[s.late.state], value: s.late.state === "covered" ? "4 of 4" : "3 of 4", late: s.late.state !== "covered" }));
 }
+
+/** Each outlet's last count. `today`: it was counted today. `low`: how many items. Outlets with a problem first, then the ones not counted. */
+export type OutletRow = { name: string; stock: OutletStock | null; today: boolean; low: number };
+export function outletRows(s: ManagerState, stocks: OutletStock[], now: Date): OutletRow[] {
+  const names = [...new Set([...s.outlets, ...stocks.map((o) => o.outlet)])];
+  return names
+    .map((name) => {
+      const stock = stocks.find((o) => o.outlet === name) ?? null;
+      return { name, stock, today: !!stock && new Date(stock.at).toDateString() === now.toDateString(), low: stock?.items.filter(isLowLine).length ?? 0 };
+    })
+    .sort((a, b) => Number(b.low > 0) - Number(a.low > 0) || Number(a.today) - Number(b.today));
+}
+/** What's low at every outlet, the emptiest first. `ordered`: the manager has approved an order with it. */
+export type LowRow = { outlet: string; line: StockLine; ordered: boolean };
+export const lowRows = (s: ManagerState, stocks: OutletStock[]): LowRow[] =>
+  stocks
+    .flatMap((o) => o.items.filter(isLowLine).map((line) => ({ outlet: o.outlet, line, ordered: (s.orders[o.id]?.cases[line.key] ?? 0) > 0 })))
+    .sort((a, b) => Number(a.ordered) - Number(b.ordered) || a.line.count! / a.line.low! - b.line.count! / b.line.low!);
 
 /** Next week at each outlet. */
 export const outletsNextWeek = (s: ManagerState) => s.outlets.map((name, i) => ({ name, open: !i && s.week?.fill !== "filled", detail: i || s.week?.fill === "filled" ? "All filled" : s.week?.fill === "asking" ? "Asking Finn about Friday" : "1 open on Friday", value: `${!i && s.week?.fill !== "filled" ? SHIFTS - 1 : SHIFTS} of ${SHIFTS}` }));
