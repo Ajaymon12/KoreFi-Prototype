@@ -8,7 +8,7 @@ import type { CountCallReply } from "@/lib/moncafe/countCall";
 import type { Me } from "@/lib/moncafe/people";
 import { act, chatName, dayOffText, first, hoursText, moment, newDay, openAsk, tick, unread, weekday, type Action, type ChatId, type Effect, type MomentId, type StaffState } from "@/lib/moncafe/staffPractice";
 import type { Line } from "./countVoice";
-import { Fix, keepVoice, keptVoice, VoicePicker } from "./countSheets";
+import { Fix, keepVoice, keptChatModel, keptHearing, keptVoice, VoicePicker } from "./countSheets";
 import { InstallGuide } from "./InstallGuide";
 import { Button, Card, css, Sheet } from "./phoneParts";
 import { alertsText, showAlert, turnOnAlerts } from "./staffAlerts";
@@ -149,6 +149,7 @@ function Day({ me }: { me: Me | null }) {
   async function send<T>(url: string, fields: Record<string, string | Blob>): Promise<T> {
     const form = new FormData();
     for (const [k, v] of Object.entries(fields)) form.set(k, v);
+    if (fields.audio) form.set("model", keptHearing());
     const res = await fetch(url, { method: "POST", body: form, signal: AbortSignal.timeout(30_000) }).catch(() => null);
     if (!res) throw new Error("Check your connection, then try again.");
     const r = (await res.json().catch(() => null)) as (T & { error?: string; over?: boolean }) | null;
@@ -184,13 +185,13 @@ function Day({ me }: { me: Me | null }) {
     return r.effect;
   };
   const guide = async (id: ChatId, text: string) => {
-    const { answer } = await ask<{ answer: string | null }>({ text });
+    const { answer } = await ask<{ answer: string | null }>({ text, chatModel: keptChatModel() });
     apply({ do: "say", chat: id, text: answer ?? "I can help with your shifts, days off, running late, and how we do things here. What do you need?" });
   };
   const follow = (e: Effect | undefined) => {
     if (!e) return;
     if (e.do === "guide") void wait(e.chat, () => guide(e.chat, e.text));
-    if (e.do === "count") void wait("stock", async () => void apply({ do: "counted", reply: await counting("say", { text: e.text }) }));
+    if (e.do === "count") void wait("stock", async () => void apply({ do: "counted", reply: await counting("say", { text: e.text, chat: "1" }) }));
     if (e.do === "see-count") setSheet("count");
     if (e.do === "call-count") talk("stock");
   };
@@ -203,7 +204,7 @@ function Day({ me }: { me: Me | null }) {
     if (id === "team") return;
     void wait(id, async () => {
       if (id === "stock") {
-        const r = await counting("say", { audio: blob });
+        const r = await counting("say", { audio: blob, chat: "1" });
         return void (r.heard ? apply({ do: "counted", reply: r }) : apply({ do: "say", chat: id, text: "I couldn’t hear that. Try again, or type it." }));
       }
       const { heard } = await ask<{ heard: string }>({ audio: blob });
@@ -261,7 +262,11 @@ function Day({ me }: { me: Me | null }) {
   };
 
   // ── Calls ──
-  const said = (r: CountCallReply): Line => (setLine(r.answer), r);
+  const said = (r: CountCallReply): Line => {
+    // Nothing to say while they go down the list: a question they've answered goes, and the rest is on the card.
+    setLine(r.answer || (r.listing ? "Tell me the rest, in any order." : ""));
+    return { answer: r.answer, sig: r.sig, end: r.end, listing: r.listing, loose: r.loose };
+  };
   const talk = (id: "stock" | "shifts" | "deliveries") => {
     setNoMic(null);
     setProblem("");
@@ -325,7 +330,8 @@ function Day({ me }: { me: Me | null }) {
   const item = count?.items.find((i) => i.key === fixing);
   const total = (Object.keys(state.chats) as ChatId[]).reduce((n, c) => n + unread(state, c), 0);
   const sayTo = (text: string) => sayIn("shifts", text);
-  const odd = calling === "stock" ? count?.items.find((i) => i.odd != null) : undefined;
+  const listing = calling === "stock" && !!count?.listing;
+  const odd = calling === "stock" && !listing ? count?.items.find((i) => i.odd != null) : undefined;
 
   return (
     <>
@@ -335,7 +341,8 @@ function Day({ me }: { me: Me | null }) {
           title={chatName(state, calling)}
           art={calling === "shifts" ? "shifts-full" : "inventory-full"}
           line={line}
-          choices={calling === "stock" ? (odd ? [`Yes, ${odd.odd}`, "No"] : count?.checking ? ["Yes, that’s right"] : []) : openAsk(state, calling)?.choices?.map((c) => c.label)}
+          small={calling === "stock"}
+          choices={calling === "stock" ? (listing ? (count!.items.some((i) => i.count != null) ? [count!.rest ? "Finish without the rest" : "That’s all"] : []) : odd ? [`Yes, ${odd.odd}`, "No"] : count?.checking ? ["Yes, that’s right"] : []) : openAsk(state, calling)?.choices?.map((c) => c.label)}
         >
           {calling === "stock" && count && <CountCard reply={count} onOpen={(k) => (call.hold(true), setFixing(k))} />}
         </CallScreen>

@@ -29,13 +29,13 @@ export function spokenLines(answer: string): string[] {
 }
 
 /** Everything to record for a list of items. `person` and `outlet` are the practice count's. */
-export function linesToRecord(items: { name: string; units: string }[], person: string, outlet: string): string[] {
-  const each = items.flatMap(({ name, units }) => {
+export function linesToRecord(items: { name: string; units: string; /** Has a usual amount, so it can be too many. */ usual: boolean }[], person: string, outlet: string): string[] {
+  const each = items.flatMap(({ name, units, usual }) => {
     const n = name.toLowerCase();
-    return [units ? `How many ${units} of ${n}?` : `How many ${n}?`, `And ${n}?`, units ? `And ${n}, how many ${units}?` : `And how many ${n}?`, `That's a lot of ${n}.`];
+    return [units ? `How many ${units} of ${n}?` : `How many ${n}?`, `And ${n}?`, units ? `And ${n}, how many ${units}?` : `And how many ${n}?`, ...(usual ? [`That's a lot of ${n}.`] : [])];
   });
   return [
-    `Hi ${person}.`, `Let's count ${outlet}.`, `Welcome back, ${person}.`, ...each,
+    `Hi ${person}.`, `Let's count ${outlet}.`, `Welcome back, ${person}.`, "Tell me what you have, in any order.", "Tell me the rest, in any order.", ...each,
     "OK.", "Got it.", "Changed it.", "Is it right?", "That's everything.", "Does it all look right?", "Is everything else right?",
     "Which one is wrong?", "Say the item and the right number.", "Which item is that for?", "Which one is that number for?", "Say the name with the number.",
     "I heard more than one number.", "Sorry, I didn't catch that.", "OK, we'll come back to it.", "I still need a few more.", "Or say finish.",

@@ -68,6 +68,7 @@
 .slot[data-now] { border-color: #d9610f; background: #fff3ea; }
 .slot[data-left] > :first-child { opacity: 0.45; }
 .number { position: absolute; top: -8px; right: -8px; display: grid; min-width: 24px; height: 24px; place-items: center; border: 2px solid #fff; border-radius: 12px; padding: 0 4px; background: #171717; color: #fff; font-size: 12px; font-weight: 500; }
+.number[data-odd] { background: #ffc53d; color: #171717; }
 .ringing { background: linear-gradient(141deg, #3a2820 11%, #8a543b 53%, #d79a74 88%); color: #fff; }
 .answer { display: flex; flex-direction: column; align-items: center; gap: 10px; font-size: 15px; line-height: 20px; }
 .answer span { display: grid; width: 72px; height: 72px; place-items: center; border-radius: 999px; }

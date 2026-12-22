@@ -3,9 +3,10 @@
 // typing, voice note, photo or call. Design: Figma "Staff", rows 2 to 5.
 
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
-import { ArrowUp, Camera, Check, ChevronLeft, Image as ImageIcon, Mic, Phone, Plus, Trash2 } from "lucide-react";
+import { ArrowUp, AudioLines, Camera, Check, ChevronLeft, Image as ImageIcon, Mic, Phone, Plus, Sparkles, Trash2 } from "lucide-react";
 import { asset } from "@/lib/asset";
 import { chatName, typing, type ChatId, type Msg, type StaffState } from "@/lib/moncafe/staffPractice";
+import { ModelPicker, modelName, type ModelKind } from "./countSheets";
 import { css, Notice, RoundButton, Row, Sheet } from "./phoneParts";
 import { Art, clock, length, Picture, ShiftLine, staff, TabIcon } from "./staffParts";
 
@@ -73,7 +74,7 @@ export function StaffChat({ state, chat, busy, problem, sounds, record, onBack, 
         </div>
       </div>
       <div className="px-4 pt-1.5" style={{ paddingBottom: "max(env(safe-area-inset-bottom), 12px)" }}>
-        <Composer placeholder="Message" onSend={onSend} record={record} sample={chat === "deliveries"} />
+        <Composer placeholder="Message" onSend={onSend} record={record} sample={chat === "deliveries"} models={!team} />
       </div>
     </div>
   );
@@ -193,10 +194,11 @@ function VoiceNote({ seconds, sound, time }: { seconds: number; sound?: string; 
 
 // ───────── Writing back ─────────
 
-/** `record`: start a voice note straight away. `sample`: offer the practice delivery's photo. */
-export function Composer({ placeholder, onSend, record = false, sample = false }: { placeholder: string; onSend: Send; record?: boolean; sample?: boolean }) {
+/** `record`: start a voice note straight away. `sample`: offer the practice delivery's photo. `models`: KoreFi answers here, so offer the voice and chat models. */
+export function Composer({ placeholder, onSend, record = false, sample = false, models = false }: { placeholder: string; onSend: Send; record?: boolean; sample?: boolean; models?: boolean }) {
   const [text, setText] = useState("");
   const [more, setMore] = useState(false);
+  const [picking, setPicking] = useState<ModelKind | null>(null);
   const [seconds, setSeconds] = useState<number | null>(null);
   const [problem, setProblem] = useState("");
   const rec = useRef<{ stop: (send: boolean) => void } | null>(null);
@@ -289,7 +291,7 @@ export function Composer({ placeholder, onSend, record = false, sample = false }
         </div>
       ) : (
         <form className={staff.composer} onSubmit={(e) => (e.preventDefault(), send())}>
-          <RoundButton aria-label="Add a photo" onClick={() => setMore(true)}>
+          <RoundButton aria-label={models ? "Add a photo, or change the model" : "Add a photo"} onClick={() => setMore(true)}>
             <Plus size={22} strokeWidth={1.75} />
           </RoundButton>
           <input value={text} onChange={(e) => setText(e.target.value)} placeholder={placeholder} aria-label={placeholder} autoComplete="off" enterKeyHint="send" maxLength={500} />
@@ -310,14 +312,17 @@ export function Composer({ placeholder, onSend, record = false, sample = false }
       <input ref={take} type="file" accept="image/*" capture="environment" hidden onChange={file} />
       <input ref={pick} type="file" accept="image/*" hidden onChange={file} />
       {more && (
-        <Sheet title="Send a photo" onClose={() => setMore(false)}>
+        <Sheet title={models ? "More" : "Send a photo"} onClose={() => setMore(false)}>
           <div className={css.rows}>
             <Row icon={Camera} title="Take a photo" onClick={() => take.current?.click()} />
             <Row icon={ImageIcon} title="Choose a photo" onClick={() => pick.current?.click()} />
             {sample && <Row icon={ImageIcon} title="Use the practice photo" detail="A milk delivery with 1 gallon missing" onClick={() => void practice()} />}
+            {models && <Row icon={AudioLines} title="Voice model" value={modelName("voice")} muted onClick={() => (setMore(false), setPicking("voice"))} />}
+            {models && <Row icon={Sparkles} title="Chat model" value={modelName("chat")} muted onClick={() => (setMore(false), setPicking("chat"))} />}
           </div>
         </Sheet>
       )}
+      {picking && <ModelPicker kind={picking} onClose={() => setPicking(null)} />}
     </>
   );
 }

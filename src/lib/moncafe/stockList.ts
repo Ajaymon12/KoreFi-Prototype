@@ -1,0 +1,32 @@
+// The demo restaurant's stock items, one a line, as My restaurant → Stock items keeps them (read by inventory's stockItemsOf).
+// Shared by the server's starter knowledge and the staff phone app.
+
+import { stockItemsOf } from "./inventory";
+
+const CAFE = [
+  "Whole milk: gallon, case of 4, keep 10, shelf 32, Milk and dairy, $18 a case",
+  "Oat milk: carton (32 oz), case of 6, keep 6, shelf 24, Milk and dairy, $21 a case",
+  "Espresso beans: bag (5 lb), keep 2, shelf 8, Coffee beans, $62 a bag",
+  "Matcha: tin (1 lb), keep 1, shelf 4, Coffee beans, $38 a tin",
+  "Butter croissants: each, case of 24, keep 12, shelf 72, Bakery, $26 a case",
+  "Almond croissants: each, case of 12, keep 6, shelf 36, Bakery, $19 a case",
+  "Avocados: each, case of 48, keep 12, shelf 60, Produce, $58 a case",
+];
+// In the order of the kitchen's own count sheet: dry shelf, freezer, fridge. No keep or shelf numbers were given, so none are
+// guessed: these aren't reordered or questioned as too many until someone adds them.
+// Not confirmed: elsewhere fried shallot is written as 227 g and fried garlic as 8 oz.
+const SJ_DISTRIBUTOR = [
+  "Vegetable oil: unit (560 oz), single, SJ Distributor, on Main shelf 1",
+  "Fried shallot: unit (1000 g), case of 12, SJ Distributor, on Main shelf 2",
+  "Fried garlic: unit (300 g), case of 12, SJ Distributor, on Main shelf 2",
+  "Ground pork: bag (10 lb), single, SJ Distributor, in Freezer",
+  "Tofu: unit (1 lb), case of 12, SJ Distributor, in Refrigerator",
+  "Cilantro: bundle (70 g), single, SJ Distributor, in Refrigerator",
+  "Thai basil: bag (1 lb), single, SJ Distributor, in Refrigerator",
+  "Bell pepper: bag (5 lb), single, SJ Distributor, in Refrigerator",
+  "Thai green chilli: bag (1 lb), single, SJ Distributor, in Refrigerator",
+  "Raw chicken breast: bag (10 lb), case of 4, SJ Distributor, in Refrigerator",
+  "Raw chicken thigh: bag (10 lb), case of 4, SJ Distributor, in Refrigerator",
+];
+export const STOCK_NOTE = [...CAFE, ...SJ_DISTRIBUTOR].join("\n");
+export const STOCK_NAMES = stockItemsOf({ stockItems: STOCK_NOTE }).map((i) => i.name);

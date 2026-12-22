@@ -5,7 +5,7 @@
 import type { Knowledge } from "./knowledge";
 
 /** One counted item. `per`: how much of the base unit one count unit holds (fl oz for volume, grams for weight, 1 for each). */
-export type StockItem = { key: string; name: string; unit: string; kind: "vol" | "wt" | "each"; per: number; pack: number; keep: number; shelf: number | null; supplier: string; price: number | null };
+export type StockItem = { key: string; name: string; unit: string; kind: "vol" | "wt" | "each"; per: number; pack: number; keep: number; shelf: number | null; supplier: string; price: number | null; /** Where it's kept. */ place?: string };
 /** `lead`: days from ordering to delivery. `cutoff`: order by, minutes from midnight. `orderDays`: null = every day. */
 export type SupplierRule = { name: string; lead: number; cutoff: number | null; orderDays: number[] | null; note: string };
 /** One menu item and the stock it uses, in each item's count unit. */
@@ -34,7 +34,7 @@ const split = (l: string) => {
 /** fl oz in a volume unit, grams in a weight unit. */
 const VOL: Record<string, number> = { oz: 1, floz: 1, ml: 1 / 29.5735, l: 33.814, liter: 33.814, litre: 33.814, cup: 8, pint: 16, quart: 32, qt: 32, gallon: 128, gal: 128 };
 const WT: Record<string, number> = { g: 1, gram: 1, kg: 1000, lb: 453.6, pound: 453.6 };
-const unitWord = (w: string) => w.toLowerCase().replace(/\.$/, "").replace(/(?<=[a-z]{3})s$/, "").replace(/^fl\s*oz$/, "floz");
+const unitWord = (w: string) => w.toLowerCase().replace(/\.$/, "").replace(/(?<=[a-z]{3})s$/, "").replace(/^fl\s*oz$/, "floz").replace(/^bunche?$/, "bundle");
 
 /** "gallon" · "carton (32 oz)" · "bag (5 lb)" · "each": what one count unit holds. */
 function sizeOf(unit: string): Pick<StockItem, "kind" | "per"> {
@@ -53,7 +53,7 @@ function sizeOf(unit: string): Pick<StockItem, "kind" | "per"> {
 /** An amount said in `unit` as count units of `item` ("9 oz" of whole milk → 0.07 gallons). Null: a unit that doesn't fit. */
 export function toCountUnits(item: StockItem, amount: number, unit: string): number | null {
   const u = unitWord(unit.trim());
-  if (!u || u === "each" || u === "piece" || u === "pc" || keyOf(u) === keyOf(unitWord(item.unit.replace(/\(.*\)/, "").trim()))) return amount;
+  if (!u || u === "each" || u === "unit" || u === "piece" || u === "pc" || keyOf(u) === keyOf(unitWord(item.unit.replace(/\(.*\)/, "").trim()))) return amount;
   if (item.kind === "vol" && u in VOL) return (amount * VOL[u]) / item.per;
   // "oz" on a weight item is ounces of weight.
   if (item.kind === "wt" && (u in WT || u === "oz")) return (amount * (u === "oz" ? 28.35 : WT[u])) / item.per;
@@ -68,7 +68,10 @@ export function unitName(item: StockItem, n = 2): string {
 }
 /** "6 gallons", "20 butter croissants" (each items read as their name). */
 export const amountText = (item: StockItem, n: number) => `${fmtNum(n)}${unitName(item, n) ? ` ${unitName(item, n)}` : ""}`;
-export const fmtNum = (n: number) => (Number.isInteger(n) ? String(n) : n.toFixed(1).replace(/\.0$/, ""));
+/** One decimal, or two when that's exactly the number: 0.25 of a bag stays 0.25. */
+export const fmtNum = (n: number) => (Math.abs(n * 100 - Math.round(n * 100)) < 1e-6 ? String(Math.round(n * 100) / 100) : n.toFixed(1).replace(/\.0$/, ""));
+/** "10 lb": what one count unit holds, when the note says. */
+export const sizeText = (item: StockItem) => /\(\s*(.+?)\s*\)/.exec(item.unit)?.[1] ?? "";
 
 // ───────── The notes ─────────
 
@@ -87,6 +90,7 @@ export function stockItemsOf(k: Pick<Knowledge, "stockItems">): StockItem[] {
       else if ((m = /^shelf(?: max| space)?\s*(\d+)/i.exec(part))) item.shelf = Number(m[1]);
       else if ((m = /\$\s*(\d+(?:\.\d+)?)/.exec(part))) item.price = Number(m[1]);
       else if (/^single$/i.test(part)) item.pack = 1;
+      else if (i > 0 && (m = /^(?:in|on) (?:the )?(.+)/i.exec(part))) item.place = m[1];
       else if (i === 0) Object.assign(item, { unit: part }, sizeOf(part));
       else if (!item.supplier) item.supplier = part;
     });
