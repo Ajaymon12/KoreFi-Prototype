@@ -6,6 +6,7 @@
 import type { HearingId } from "@/lib/moncafe/models";
 import { spokenLines, type VoiceId } from "@/lib/moncafe/countVoices";
 import { LANGS, type Lang } from "@/lib/moncafe/languages";
+import { stopIn } from "@/lib/moncafe/spoken";
 import { untilSent } from "./signal";
 import { loadBank, playLines, type Bank } from "./voiceBank";
 
@@ -16,13 +17,13 @@ export type VoicePhase = "thinking" | "listening" | "speaking";
  */
 export type Line = { answer: string; sig: string; end: boolean; listing?: boolean; loose?: boolean; /** Spanish and Thai are read by the phone's own voice: the recordings are English. */ lang?: Lang; /** What's counted and what isn't, for the live voice to answer from. */ note?: string };
 /** `own`: the live voice answers questions itself. `ask`: it couldn't, so the server does. */
-export type Said = { text: string; own?: "1"; ask?: true } | { audio: Blob };
+export type Said = { text: string; own?: "1"; ask?: true; /** The live voice's own words, to check against the count. */ voice?: true } | { audio: Blob };
 type Events = {
   phase: (p: VoicePhase) => void;
   /** Words so far, while they're being said. */
   hearing: (text: string) => void;
-  /** `mic`: no microphone. `lost`: the connection, or the phone took the microphone away. */
-  stopped: (why: "mic" | "lost" | "end", message?: string) => void;
+  /** `mic`: no microphone. `lost`: the connection, or the phone took the microphone away. `you`: they said stop. */
+  stopped: (why: "mic" | "lost" | "end" | "you", message?: string) => void;
   /** Which voice read a line: the recordings, or a backup. */
   voice: (whose: "recorded" | "deepgram" | "phone") => void;
   /** What KoreFi is saying in its own words, as it says it (the live voice). Empty: back to our line. */
@@ -289,7 +290,7 @@ export class CountVoice {
     this.recording = false;
     void this.connect();
   };
-  private finish(why: "mic" | "lost" | "end", message?: string) {
+  private finish(why: "mic" | "lost" | "end" | "you", message?: string) {
     if (!this.on) return;
     this.stop();
     this.events.stopped(why, message);
@@ -402,12 +403,28 @@ export class CountVoice {
   private heard(text: string) {
     this.events.hearing(text);
     this.recent = [];
+    const stop = stopIn(text, this.line?.lang ?? this.lang);
+    if (stop) {
+      this.toSay = null;
+      this.hush?.();
+      if (stop.is === "hush") return this.listen();
+      return void this.leave(stop.before);
+    }
     if (this.line?.listing) {
       clearTimeout(this.unfinished);
       this.words = "";
       return void this.more({ text });
     }
     void this.turn(() => this.post({ text }));
+  }
+
+  /** They said stop: straight away, with no goodbye. What they said before it is still written down. */
+  private async leave(before: string) {
+    this.turns++;
+    this.enter("thinking");
+    const sent = before ? this.inOrder(() => this.post({ text: before })) : this.chain;
+    await Promise.race([sent.catch(() => {}), wait(2500)]);
+    this.finish("you");
   }
 
   private send(pcm: Int16Array) {

@@ -66,7 +66,8 @@ put({
   fetch: async () => (available ? Response.json({ sdp: "v=0" }) : Response.json({ error: "no" }, { status: 503 })),
 });
 
-async function call(reply: (text: string) => Partial<Line>, first: Partial<Line> = { listing: true }) {
+async function call(reply: (text: string) => Partial<Line>, first: Partial<Line> = { listing: true }, own: (text: string) => Partial<Line> = () => ({ listing: true })) {
+  const checked: string[] = [];
   const { LiveVoice } = await import("../src/components/moncafe/mobile/liveVoice");
   const got: string[] = [];
   const phases: string[] = [];
@@ -77,6 +78,7 @@ async function call(reply: (text: string) => Partial<Line>, first: Partial<Line>
   const v = new LiveVoice(
     { phase: (p) => phases.push(p), hearing() {}, saying: (t) => captions.push(t), voice() {}, waited() {}, stopped: (why) => phases.push(`stopped ${why}`) },
     async (s: Said) => {
+      if ("voice" in s) return checked.push(s.text), line(own(s.text));
       if ("ask" in s) return line({ answer: `Answer to ${s.text}` });
       assert.equal(++busy, 1, "one request at a time");
       await wait(100);
@@ -94,7 +96,7 @@ async function call(reply: (text: string) => Partial<Line>, first: Partial<Line>
   const said = () => channel.sent.filter((m) => m.type === "session.commentary.append").map((m) => m.content);
   const hears = (...words: string[]) => words.forEach((delta) => channel.says({ type: "session.input_transcript.delta", delta }));
   const speaks = async (ms: number) => ((loud = 0.2), await wait(ms), (loud = 0), await wait(1000));
-  return { v, got, phases, captions, free, channel, said, hears, speaks, peer: Peer.last };
+  return { v, checked, got, phases, captions, free, channel, said, hears, speaks, peer: Peer.last };
 }
 
 const tests = [
@@ -164,11 +166,51 @@ const tests = [
     // What's counted goes to OpenAI quietly, once for each change.
     const c = await call(() => ({ listing: true, note: "Counted so far: tofu 7." }));
     c.hears("tofu 7");
-    await wait(900);
+    await wait(1200);
     c.hears("behind you");
-    await wait(900);
+    await wait(1200);
     assert.deepEqual(c.channel.sent.filter((m) => m.type === "session.thinking.append").map((m) => m.content), ["Counted so far: tofu 7."]);
     c.v.stop();
+  },
+  async function stop() {
+    // OpenAI can't be told to stop at once, so the phone goes quiet by itself and hangs up, with no goodbye.
+    const c = await call(() => ({ listing: true }));
+    const player = () => (c.v as unknown as { player: { muted: boolean } }).player;
+    loud = 0.2;
+    await wait(250);
+    c.hears("KoreFi, stop");
+    assert.ok(player().muted, "quiet at the word");
+    await wait(1200);
+    assert.equal(c.phases.at(-1), "stopped you");
+    assert.equal(c.channel.sent.at(-1)!.type, "session.close");
+    assert.deepEqual(c.got, []);
+    // What came before it is kept.
+    const d = await call(() => ({ listing: true }));
+    d.hears("tofu 3 and stop");
+    await wait(1300);
+    assert.deepEqual([d.got, d.phases.at(-1)], [["tofu 3"], "stopped you"]);
+    // "Stop talking" is only quiet: the call goes on.
+    const e = await call(() => ({ listing: true }));
+    e.hears("stop talking");
+    await wait(1200);
+    assert.match(e.channel.sent.at(-1)!.content!, /^Stop speaking now/);
+    e.hears("tofu 3");
+    await wait(1200);
+    assert.deepEqual(e.got, ["tofu 3"]);
+    assert.ok(!e.phases.join().includes("stopped"));
+    e.v.stop();
+    await wait(50);
+  },
+  async function agrees() {
+    // What the voice says itself is checked against the count, and a difference is asked about.
+    const c = await call(() => ({ listing: true }), { listing: true }, (t) => (t.includes("five") ? { listing: true, answer: "I have tofu at 3 units. Change it to 5?" } : { listing: true }));
+    await c.speaks(200);
+    for (const delta of ["Got it, five", " tofu."]) c.channel.says({ type: "session.output_transcript.delta", delta });
+    await wait(1500);
+    assert.deepEqual(c.checked, ["Got it, five tofu."]);
+    assert.equal(c.said().at(-1), "I have tofu at 3 units. Change it to 5?");
+    c.v.stop();
+    await wait(50);
   },
   async function dropped() {
     const c = await call(() => ({}));

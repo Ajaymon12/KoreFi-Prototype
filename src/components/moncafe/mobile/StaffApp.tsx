@@ -184,7 +184,7 @@ function Day({ me }: { me: Me | null }) {
   const ask = <T,>(fields: Record<string, string | Blob>) => send<T>("/api/moncafe/staff-ask", fields);
   const queue = useRef<Promise<unknown>>(Promise.resolve());
   /** One at a time, also between a call that's catching up and the chat: each carries the count the last one sent back. */
-  const counting = (what: "start" | "say" | "ask" | "fix" | "end", more: Record<string, string | Blob> = {}): Promise<CountCallReply> => {
+  const counting = (what: "start" | "say" | "ask" | "voice" | "fix" | "end", more: Record<string, string | Blob> = {}): Promise<CountCallReply> => {
     const run = async (what: string, more: Record<string, string | Blob>): Promise<CountCallReply> => {
       const { person, outlet } = now.current;
       if (what !== "start" && !sealed.current) await run("start", {});
@@ -323,7 +323,7 @@ function Day({ me }: { me: Me | null }) {
     };
     if (id === "stock") {
       liveCount.current = remember;
-      return call.start(async () => remember(await counting("start")), async (s) => ("ask" in s && s.ask ? { answer: (await counting("ask", { text: s.text })).answer, sig: "", end: false } : remember(await counting("say", { ...s } as Record<string, string | Blob>))), over, now.current.outlet);
+      return call.start(async () => remember(await counting("start")), async (s) => ("voice" in s && s.voice ? remember(await counting("voice", { text: s.text })) : "ask" in s && s.ask ? { answer: (await counting("ask", { text: s.text })).answer, sig: "", end: false } : remember(await counting("say", { ...s } as Record<string, string | Blob>))), over, now.current.outlet);
     }
     call.start(
       async () => {
@@ -334,6 +334,7 @@ function Day({ me }: { me: Me | null }) {
         return { answer: [text, ...list].join(" "), sig: "", end: false };
       },
       async (s) => {
+        if ("voice" in s && s.voice) return { answer: "", sig: "", end: false };
         const text = "text" in s ? s.text : (await ask<{ heard: string }>({ audio: s.audio })).heard;
         if (!text) return { answer: "Sorry, I didn’t catch that.", sig: "", end: false };
         const before = now.current.chats[id].length;

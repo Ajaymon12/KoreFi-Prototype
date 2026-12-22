@@ -6,7 +6,7 @@
 
 import { amountText, fmtNum, toCountUnits, unitName, type StockItem } from "../inventory";
 import { langOf, toEnglish } from "../languages";
-import { digits, GONE_86, inCountUnits, itemOf, placeIn, placeKey, readSpoken, splitQuestions } from "../spoken";
+import { carriesOn, digits, GONE_86, inCountUnits, itemOf, placeIn, placeKey, readSpoken, splitQuestions, stopIn } from "../spoken";
 import { answerFromCount, keptIn, still } from "./countQuestions";
 import { applyCounts, type CountCall, type Said, type StockCount } from "./inventory";
 
@@ -14,7 +14,7 @@ const YES = /^(?:oh |um |uh )?(?:yes|yeah|yep|yup|yea|correct|right|that's right
 const NO = /^(?:oh |um |uh )?(?:no|nope|nah|wrong|not right|that's wrong|that's not right|incorrect)\b/;
 const REPEAT = /\b(?:repeat|say (?:that|it) again|come again|pardon|didn't (?:hear|catch)|what did you say|what was that)\b|^(?:what|sorry|huh)$/;
 const SKIP = /\b(?:skip|come back to|later|don't know|not sure|no idea|can't (?:see|find|reach)|next one|pass)\b/;
-const FINISH = /\b(?:finish|i'm done|we're done|that's all|that's it|that's everything|nothing else|hang up|goodbye|bye|end the call|stop)\b/;
+const FINISH = /\b(?:finish|i'm done|we're done|that's all|that's it|that's everything|nothing else)\b/;
 
 // ───────── The conversation ─────────
 
@@ -347,8 +347,9 @@ function listTurn(c: StockCount, call: CountCall, text: string, t: string, raw: 
     const add = /\b(?:add|more|both|another|extra|together|in all)\b/.test(t);
     const set = /\b(?:change|replace|instead|make|just|only|correct|should|total|now)\b/.test(t);
     const old = c.counts[twice.key] ?? 0;
-    if (n == null && !add && !set && (NO.test(t) || /\b(?:leave|keep|neither)\b/.test(t))) return (call.again = undefined), more("OK.");
-    if (add || set || n != null) {
+    if (call.again.yes && YES.test(t) && n == null) [said[0], call.again] = [{ item: twice, qty, unit: "", keep: true, how: "set" }, undefined];
+    else if (n == null && !add && !set && (NO.test(t) || /\b(?:leave|keep|neither)\b/.test(t))) return (call.again = undefined), more("OK.");
+    if (call.again && (add || set || n != null)) {
       call.again = undefined;
       said.splice(0, said.length, { item: twice, unit: "", keep: false, ...(add && !set && (n == null || n !== round(old + qty)) ? { qty: n ?? qty, how: "add" as const, ...(place && { place }) } : { qty: n ?? qty, how: "set" as const }) });
       bare.length = 0;
@@ -411,7 +412,8 @@ function listTurn(c: StockCount, call: CountCall, text: string, t: string, raw: 
         lines.push(oddLine(c, r.item));
       }
     } else if (r.is === "unit") {
-      lines.push(`I can't turn ${fmtNum(r.said)} ${r.unit} into ${unitName(r.item) || lower(r.item)}. ${question(r.item)}`);
+      // A case of something that comes singly, a quart of herbs: only they can see how many that is.
+      lines.push(question(r.item));
       call.asking = r.item.key;
     }
   }
@@ -449,18 +451,93 @@ type Turn = { say: string; end: boolean; /** A question the count can't answer: 
  */
 export function countCallTurn(c: StockCount, words: string, now: Date, own = false): Turn {
   const raw = words.trim();
+  const { call } = c;
+  if (!call?.live) return oneTurn(c, raw, now, own);
+  const lang = langOf(raw, call.lang);
+  const stop = call.endedAt ? null : stopIn(raw, lang);
+  if (stop?.is === "hush") return { say: "", end: false };
+  if (stop) {
+    if (stop.before) oneTurn(c, stop.before, now, true);
+    call.lang = lang;
+    return finish(c, now);
+  }
+  // "Three hundred" … "grams": read again as one, from the count as it was.
+  const { cut } = call;
+  const text = toEnglish(raw, lang);
+  if (cut && now.getTime() - cut.at < 10_000 && carriesOn(cut.text, text, c.items)) {
+    const heard = [c.heard, c.voice];
+    Object.assign(c, JSON.parse(cut.before) as StockCount, { items: c.items });
+    [c.heard, c.voice] = heard;
+    return oneTurn(c, `${cut.text.replace(/[.,;!\s]+$/, "")} ${text}`, now, own);
+  }
+  const before = JSON.stringify({ ...c, items: [], call: { ...call, cut: undefined } });
+  const r = oneTurn(c, raw, now, own);
+  if (c.call) c.call.cut = !c.call.endedAt && /\d[.,;!\s]*$/.test(digits(text)) ? { text, at: now.getTime(), before } : undefined;
+  return r;
+}
+
+const PUT_DOWN = /\b(?:put|write|add|save|mark|note|count|use|take) (?:it|that|them|those)\b|\bgo ahead\b|\bplease do\b|\bdo (?:it|that)\b/;
+function oneTurn(c: StockCount, raw: string, now: Date, own: boolean): Turn {
   if (c.call) c.call.lang = langOf(raw, c.call.lang);
   const text = toEnglish(raw, c.call?.lang ?? "en");
+  // "600 grams of garlic is 2 units. Want me to put that down?" "Yes."
+  const offer = c.call?.offer;
+  const offered = byKey(c, offer?.key);
+  if (c.call) [c.call.offer, c.call.asked] = [undefined, false];
+  if (offer && offered && !c.call!.confirm && !c.call!.again && !/\d/.test(digits(text)) && (YES.test(digits(text)) || PUT_DOWN.test(digits(text)))) return turn(c, `${lower(offered)} ${fmtNum(offer.qty)}`, raw, now);
   const { counts, asked } = REPEAT.test(digits(text).replace(/[.!?,\s]+$/, "").trim()) ? { counts: text, asked: "" } : splitQuestions(text);
   if (!asked || !c.call) return turn(c, text, raw, now);
   const heard = readSpoken(counts, c.items);
   const first: Turn = heard.said.length || heard.bare.length || heard.unclear.length || heard.unknown.length ? turn(c, counts, raw, now) : { say: "", end: false };
   c.call.lastAt = now.getTime();
   const known = answerFromCount(c, asked, byKey(c, c.call.asking ?? c.call.confirm ?? c.call.last));
+  c.call.offer = known?.offer;
+  c.call.asked = true;
   // "How big is a bag of pork?" "Ten pounds." "OK, three."
   if (c.call.listing && !c.call.loose && !c.call.confirm && known?.item && !(known.item.key in c.counts)) c.call.asking = known.item.key;
   if (own) return first;
   return { ...first, say: [first.say, known?.say].filter(Boolean).join(" "), ...(!known && { ask: asked }) };
+}
+
+const CLAIM = /\b(?:got|put|noted|saved|set|changed|updated|marked|wrote|written|recorded|logged|counted|down|now at|you have|i have|that makes|in all|total)\b/;
+/**
+ * What the live voice said in its own words. The app alone writes the numbers down, so if the voice says a count that isn't on the
+ * screen, the two are brought together: an item with no number gets it, and a different number is asked about.
+ */
+export function voiceSaid(c: StockCount, words: string, now: Date): Turn {
+  const { call } = c;
+  const quiet = { say: "", end: false };
+  if (!call || call.endedAt || call.confirm || call.again) return quiet;
+  const text = toEnglish(words, langOf(words, call.lang));
+  for (const s of text.split(/(?<=[.!?])\s+/)) {
+    const t = digits(s);
+    // A question, a size, or how much one amount is in another: not something counted.
+    if (/\?\s*$/.test(s) || /\b(?:each|per|equals?|holds?|comes?|kept|if|would|how|same as|added|add|left|more)\b|\b(?:an?|1) (?:bag|unit|bundle|case|kilo|pound)s? (?:of [a-z ]+ )?(?:is|has|weighs)\b/.test(t)) continue;
+    const { said } = readSpoken(s, c.items);
+    // After a question, "2 units of garlic" is the answer, unless it says it's been written down.
+    if (!said.length || (call.asked && !/\b(?:got|put|noted|saved|set|changed|updated|marked|wrote|written|recorded|logged)\b/.test(t))) continue;
+    if (!CLAIM.test(t) && said.length === 1 && t.replace(/[^a-z ]/g, " ").trim().split(/\s+/).length > 8) continue;
+    for (const one of said) {
+      const n = inCountUnits(one);
+      const { key } = one.item;
+      const is = c.pending[key] ?? c.counts[key];
+      if (n == null || n === is) continue;
+      if (is != null) {
+        call.again = { key, qty: n, yes: true };
+        return { say: `I have ${lower(one.item)} at ${amountText(one.item, is)}. Change it to ${fmtNum(n)}?`, end: false };
+      }
+      const kept = remember(c, call);
+      const [r] = applyCounts(c, [{ item: one.item, qty: n, unit: "", keep: false }], tooMany(c));
+      kept();
+      if (r.is === "odd") return (call.confirm = key), { say: oddLine(c, one.item), end: false };
+      call.last = key;
+      if (call.asking === key) call.asking = undefined;
+      call.places = { ...call.places, [key]: { [homeOf(one.item)]: n } };
+      noted(call, key, undefined, n, words);
+    }
+  }
+  call.lastAt = now.getTime();
+  return quiet;
 }
 
 /** One thing said that isn't a question: first what needs its own handling, then the counts in it. */
@@ -562,7 +639,10 @@ function counts(c: StockCount, text: string, raw: string, now: Date): Turn {
       saved = true;
       changed ||= !!r.changed;
       answered ||= r.item === asked;
-    } else if (r.is === "unit") lines.push(`I can't turn ${fmtNum(r.said)} ${r.unit} into ${unitName(r.item) || lower(r.item)}.`);
+    } else if (r.is === "unit" && r.item !== asked) {
+      call.asking = r.item.key;
+      return { say: question(r.item), end: false };
+    }
   }
   // Moving on to the next item says it was heard. A word is needed only for a change, or when the same question comes again.
   if (totals.size) lines.unshift(...c.items.filter((i) => totals.has(i.key)).map((i) => inAll(c, i)));

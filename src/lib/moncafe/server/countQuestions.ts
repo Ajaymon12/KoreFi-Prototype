@@ -3,7 +3,7 @@
 // On OpenAI's live voice the model answers by itself from `itemFacts` (server/liveCall). Server only.
 
 import type { Knowledge } from "../knowledge";
-import { amountText, fmtNum, matchName, sizeText, toCountUnits, unitName, type StockItem } from "../inventory";
+import { amountText, convert, fmtNum, fromCountUnits, isMeasure, matchName, sizeText, toCountUnits, unitName, type StockItem } from "../inventory";
 import type { Lang } from "../languages";
 import type { ChatModelId } from "../models";
 import { ALIASES, digits, FILLER, fits, placeIn, placeKey, UNIT_RE } from "../spoken";
@@ -19,8 +19,23 @@ const where = (i: StockItem) => (/shelf/i.test(i.place ?? "") ? `on ${i.place!.t
 const size = (i: StockItem) => (sizeText(i) ? `One ${one(i)} of ${lower(i)} is ${sizeText(i)}.` : `${cap(lower(i))} is counted in ${unitName(i) || "ones"}.`);
 const pack = (i: StockItem) => (i.pack > 1 ? `A case of ${lower(i)} is ${i.pack} ${unitName(i, i.pack) || "pieces"}.` : `${cap(lower(i))} comes one ${one(i)} at a time, not in cases.`);
 
+/** 9.07, 453.6, 9072: as many figures as anyone needs. */
+const neat = (n: number) => fmtNum(Math.abs(n) >= 1000 ? Math.round(n) : Math.abs(n) >= 100 ? Math.round(n * 10) / 10 : Math.round(n * 100) / 100);
+const LONG: Record<string, [string, string]> = { lb: ["pound", "pounds"], kg: ["kilo", "kilos"], kilogram: ["kilo", "kilos"], g: ["gram", "grams"], gm: ["gram", "grams"], gramme: ["gram", "grams"], oz: ["ounce", "ounces"], floz: ["fluid ounce", "fluid ounces"], ml: ["milliliter", "milliliters"], gal: ["gallon", "gallons"], litre: ["liter", "liters"], bunche: ["bundle", "bundles"], boxe: ["case", "cases"], box: ["case", "cases"] };
+/** "2 kilos", "1 case". */
+const measured = (n: number, unit: string) => {
+  const u = unit.toLowerCase().replace(/s$/, "");
+  const [a, b] = LONG[u] ?? [u, `${u}s`];
+  return `${neat(n)} ${Number(neat(n)) === 1 ? a : b}`;
+};
+/** One count unit in every measure staff use. */
+const inOthers = (i: StockItem) => {
+  const all = (i.kind === "each" ? [] : i.kind === "vol" ? ["floz", "liter", "gallon"] : ["lb", "oz", "kg", "g", ...(/\boil\b/i.test(i.name) ? ["gallon", "liter"] : [])]).flatMap((u) => (fromCountUnits(i, 1, u) == null ? [] : [measured(fromCountUnits(i, 1, u)!, u)]));
+  return all.length ? `One ${one(i)} is the same as ${all.join(", or ")}.` : "";
+};
+
 /** One item in plain words, for a model to answer from. */
-export const itemFacts = (i: StockItem) => [`${i.name}: counted in ${unitName(i) || "ones"}.`, size(i), pack(i), i.place && `Kept ${where(i)}.`].filter(Boolean).join(" ");
+export const itemFacts = (i: StockItem) => [`${i.name}: counted in ${unitName(i) || "ones"}.`, size(i), inOthers(i), pack(i), i.place && `Kept ${where(i)}.`].filter(Boolean).join(" ");
 
 /** What isn't counted yet: by name when it's a few. More than that are at the top of the list on the screen. */
 export const still = (c: StockCount, place?: string) => {
@@ -35,11 +50,46 @@ export const keptIn = (i: StockItem, place: string) => {
 const SIZE = /\bhow (?:big|much|heavy|large|many)\b|\bsize\b|\bweigh/;
 const HOW = "Say each item and how many, in any order. Half and a quarter are fine, and so are cases, like 2 cases plus 3.";
 
+/**
+ * "How many kilos is 2 bags of pork?", "500 grams in kg", "how many bags is 25 pounds?". `offer`: it comes to so many of the
+ * unit it's counted in, so a yes can put it down.
+ */
+function conversion(c: StockCount, t: string, it?: StockItem): { say: string; offer?: number } | null {
+  const U = `(${UNIT_RE})\\b`;
+  const want = new RegExp(`\\bhow many ${U}`).exec(t) ?? new RegExp(`\\b(?:in|into|to|as) (?:an? |1 )?${U}(?!.*\\b(?:in|into|to|as) (?:an? )?(?:${UNIT_RE})\\b)`).exec(t);
+  const left = want ? `${t.slice(0, want.index)} ${t.slice(want.index + want[0].length)}` : t;
+  const amount = new RegExp(`(\\d+(?:\\.\\d+)?) ?${U}`).exec(left) ?? new RegExp(`\\b(?:an?|the|each|every|per|in|whole|full) ${U}`).exec(left);
+  // "How many cases is 30 tofu?"
+  const alone = !amount && want && it ? /\d+(?:\.\d+)?/.exec(left)?.[0] : undefined;
+  const [from, n] = alone ? [unitName(it!, 1) || "each", Number(alone)] : amount ? (amount.length > 2 ? [amount[2], Number(amount[1])] : [amount[1], 1]) : ["", NaN];
+  const to = want?.[1] ?? "";
+  if (from && to && isMeasure(from) && isMeasure(to)) {
+    const same = convert(n, from, to, !!it && /\boil\b/i.test(it.name));
+    if (same != null) return { say: `${measured(n, from)} is ${measured(same, to)}.` };
+  }
+  if (!it) return null;
+  const own = unitName(it, 1) || "one";
+  const holds = (u: string) => u.replace(/s$/, "") === own || (own === "unit" && toCountUnits(it, 1, u) === 1 && !isMeasure(u));
+  // "How many pounds of pork did I say?"
+  const counted = !from && /\b(?:did|have|has|had|got|counted|so far|do)\b/.test(t) ? c.counts[it.key] : undefined;
+  const units = counted ?? (from ? (/^(?:case|box)/.test(from) ? (it.pack > 1 ? n * it.pack : null) : toCountUnits(it, n, from)) : null);
+  if (units == null || (/^(?:case|box)/.test(from) && n === 1 && (!to || holds(to)))) return null;
+  const what = counted != null ? amountText(it, counted) : holds(from) ? amountText(it, n) : measured(n, from);
+  if (to && !holds(to)) {
+    const out = fromCountUnits(it, units, to);
+    return out == null ? null : { say: `${what} of ${lower(it)} is ${measured(out, to)}.` };
+  }
+  if (counted != null || holds(from)) return null;
+  // "How many units in a case?" is about the case, and not what they have.
+  const theirs = n !== 1 || /\b(?:have|got|there's)\b/.test(t);
+  return { say: `${what} of ${lower(it)} is ${amountText(it, Math.round(units * 100) / 100)}.`, ...(theirs && { offer: Math.round(units * 100) / 100 }) };
+}
+
 /** Null: not something the list or the count can answer. `about`: the item they were just talking about. */
-export function answerFromCount(c: StockCount, asked: string, about?: StockItem): { say: string; item?: StockItem } | null {
+export function answerFromCount(c: StockCount, asked: string, about?: StockItem): { say: string; item?: StockItem; offer?: { key: string; qty: number } } | null {
   const t = digits(asked).replace(/[?!,]|\.(?!\d)/g, " ").replace(/\s+/g, " ").trim();
   // The item's name, without the words of the question.
-  const words = t.replace(new RegExp(`\\d+(?:\\.\\d+)?\\s*(?:${UNIT_RE})?\\b`, "g"), " ").replace(FILLER, " ").replace(/\b(?:how|what|what's|where|where's|why|when|who|does|big|much|many|heavy|large|size|weigh|weight|unit|each|inside|come|comes|kept|keep|find|find|can't|cannot|don't|know|if|am|supposed|tell|read|list|item|items|missing|remaining|so|far|korefi|hey|hi|hello|everything|anything|done|else|say)\b/g, " ").trim();
+  const words = t.replace(new RegExp(`\\d+(?:\\.\\d+)?\\s*(?:${UNIT_RE})?\\b`, "g"), " ").replace(FILLER, " ").replace(/\b(?:how|what|what's|where|where's|why|when|who|does|big|much|many|heavy|large|size|weigh|weight|unit|each|inside|come|comes|kept|keep|find|find|can't|cannot|don't|know|if|am|supposed|tell|read|list|item|items|missing|remaining|so|far|korefi|hey|hi|hello|everything|anything|done|else|say|convert|into|as|per|whole|same|equal|equals|worth|would|could|please)\b/g, " ").trim();
   const match = /[a-z]{3,}/.test(words) ? matchName(words, c.items, (i) => i.name, ALIASES) : undefined;
   const fit = match && fits(words, c.items);
   const items = fit ? fit.same : [];
@@ -61,19 +111,16 @@ export function answerFromCount(c: StockCount, asked: string, about?: StockItem)
   if (!match && !other && /\b(?:left|missing|remaining|still need|anything else|that all|that everything|am i done|are we done|haven't)\b/.test(t)) return say(still(c) ? `I still need ${still(c)}.` : "Nothing. Everything has a number.", undefined);
 
   if (!match && !other && /\b(?:half|0\.5|open|opened|part|partial|not full|quarter)\b/.test(t)) return say("Say half or a quarter for an open one, like half a bag.");
-  // "How many units is 300 g of garlic?"
+  const turned = items.length > 1 || other ? null : conversion(c, t, it);
+  if (turned) {
+    // What they have, in the unit it's counted in: offered, never written down unasked.
+    const offer = it && turned.offer != null && turned.offer !== c.counts[it.key] ? { key: it.key, qty: turned.offer } : undefined;
+    return { ...say(`${turned.say}${offer ? " Want me to put that down?" : ""}`), offer };
+  }
   const amount = new RegExp(`(\\d+(?:\\.\\d+)?)\\s*(${UNIT_RE})\\b`).exec(t);
-  if (amount && it) {
-    const [, n, u] = amount;
-    const cases = /^(?:case|box|pack)/.test(u);
-    const same = u.replace(/s$/, "") === unitName(it, 1);
-    if (!(same && Number(n) === 1)) {
-      const units = cases ? Number(n) * it.pack : toCountUnits(it, Number(n), u);
-      if (units == null) return say(size(it));
-      if (!same) return say(`${fmtNum(Number(n))} ${u} of ${lower(it)} is ${amountText(it, Math.round(units * 100) / 100)}.`);
-      const inside = /^([\d.]+) (.+)$/.exec(sizeText(it));
-      if (inside) return say(`${amountText(it, Number(n))} of ${lower(it)} is ${fmtNum(Number(n) * Number(inside[1]))} ${inside[2]}.`);
-    }
+  if (amount && it && Number(amount[1]) !== 1 && amount[2].replace(/s$/, "") === unitName(it, 1)) {
+    const inside = /^([\d.]+) (.+)$/.exec(sizeText(it));
+    if (inside) return say(`${amountText(it, Number(amount[1]))} of ${lower(it)} is ${fmtNum(Number(amount[1]) * Number(inside[1]))} ${inside[2]}.`);
   }
   if (it && /\b(?:did (?:i|we|you)|have (?:i|we|you)|do you have|i (?:say|said)|get the|got the)\b/.test(t) && !/\bfind|see\b/.test(t)) return say(it.key in c.counts ? `You said ${amountText(it, c.counts[it.key])} of ${lower(it)}.` : `Not yet. ${unitName(it) ? `How many ${unitName(it)}` : "How many"} of ${lower(it)}?`);
   if (it?.place && /\b(?:where|where's|find|see|kept|shelf|fridge|freezer)\b/.test(t) && !/\bhow\b/.test(t)) {
