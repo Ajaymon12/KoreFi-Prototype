@@ -1,12 +1,12 @@
 "use client";
 // The stock count as a card in the staff's chat, and the stock a manager sees once it's shared.
 
-import { useEffect, useState, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { Check } from "lucide-react";
 import { isLow, settled, zonesOf } from "@/lib/moncafe/countCall";
 import { itemName, screenWord, unitWord, zoneName } from "@/lib/moncafe/languages";
 import type { CountCard } from "@/lib/moncafe/staffPractice";
-import { isSample } from "@/lib/moncafe/managerPractice";
+import { isSample, stockKey } from "@/lib/moncafe/managerPractice";
 import { isLowLine, type OutletStock, type StockLine } from "@/lib/moncafe/stock";
 import { Card } from "./phoneParts";
 import { clock, Picture, staff } from "./staffParts";
@@ -73,7 +73,13 @@ function Line({ i, last }: { i: StockLine; last: string }) {
 }
 
 /** The newest stock at each outlet. Looks for a new count while the app is open. `all` null: still loading. */
-export function useStock() {
+/** `onNew`: a count that came in while the app was open. */
+export function useStock(onNew?: (o: OutletStock) => void) {
+  const news = useRef(onNew);
+  const known = useRef<Set<string> | null>(null);
+  useEffect(() => {
+    news.current = onNew;
+  });
   const [all, setAll] = useState<OutletStock[] | null>(null);
   const [problem, setProblem] = useState("");
   useEffect(() => {
@@ -83,7 +89,12 @@ export function useStock() {
       const res = await fetch("/api/moncafe/stock", { cache: "no-store", signal: AbortSignal.timeout(10_000) }).catch(() => null);
       const r = (await res?.json().catch(() => null)) as { outlets?: OutletStock[]; error?: string } | null;
       if (!on) return;
-      if (r?.outlets) setAll(r.outlets);
+      if (r?.outlets) {
+        setAll(r.outlets);
+        const fresh = known.current && r.outlets.find((o) => !known.current!.has(stockKey(o)));
+        known.current = new Set(r.outlets.map(stockKey));
+        if (fresh) news.current?.(fresh);
+      }
       setProblem(r?.outlets ? "" : res && res.status < 500 && r?.error ? r.error : "Couldn’t load the stock. Trying again.");
     };
     void load();

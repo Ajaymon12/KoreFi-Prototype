@@ -4,13 +4,15 @@
 
 import { ROLES, timeText } from "../knowledge";
 import { ask } from "./ai";
+import { askClaude } from "./claude";
+import type { ChatModelId } from "../models";
 import type { ShiftRef } from "./cover";
 import type { Turn } from "./assistant";
 import { whoCanTake, type ScheduleAction } from "./invites";
 import { withKnowledge } from "./knowledge";
 import { localDay } from "./phrases";
 import { dayText, shiftText } from "./schedule";
-import { scheduleView, type ScheduleView, type WeekView } from "./weeks";
+import { scheduleView as wholeView, type ScheduleView, type WeekView } from "./weeks";
 
 /** What the dashboard beside the chat shows. No outlets: all of them. */
 export type ScheduleFilter = { week?: string; outlets?: string[] };
@@ -92,7 +94,19 @@ export function weekNamed(question: string, weeks: { start: string }[]): string 
   return weeks.find((w) => Array.from({ length: 7 }, (_, i) => dayOf(w.start, i)).includes(day))?.start;
 }
 
-export async function askSchedule(question: string, history: Turn[], seen: ScheduleFilter = {}, now = new Date()): Promise<ScheduleAnswer> {
+/** Only these outlets: what a manager's phone may be told about. */
+export function narrow(v: ScheduleView, outlets: string[]): ScheduleView {
+  if (!outlets.length || !v.week) return v;
+  const w = v.week;
+  const at = (o: string) => outlets.includes(o);
+  const shifts = w.shifts.filter((s) => at(s.outlet));
+  const people = new Set(shifts.map((s) => s.person));
+  return { ...v, hours: null, toInvite: v.toInvite.filter((n) => people.has(n)), week: { ...w, shifts, outlets: w.outlets.filter((o) => at(o.name)), lates: w.lates?.filter((l) => at(l.outlet)), problems: [], busy: w.busy?.filter((b) => at(b.outlet)) } };
+}
+
+/** `only`: a manager's outlets; empty is all. `model`: Claude, if they picked it. */
+export async function askSchedule(question: string, history: Turn[], seen: ScheduleFilter = {}, now = new Date(), only: string[] = [], model: ChatModelId = "free"): Promise<ScheduleAnswer> {
+  const scheduleView = async (week: string | undefined, at: Date) => narrow(await wholeView(week, at), only);
   let v = await scheduleView(seen.week, now);
   if (!v.week) return { text: "There's no schedule yet. Run the Schedule generation agent to build one." };
   const instructions = await withKnowledge(INSTRUCTIONS);
@@ -107,6 +121,8 @@ export async function askSchedule(question: string, history: Turn[], seen: Sched
       instructions,
       prompt: `Today is ${now.toDateString()} (${localDay(now)}).\nWeeks you can look at: ${v.weeks.map((w) => `${w.label} (${w.start})`).join(", ")}\n\n${weekText(v.week!)}\n\n${history.length ? `Conversation so far:\n${history.slice(-6).map((t) => `${t.role === "user" ? "Owner" : "KoreFi"}: ${t.text}`).join("\n")}\n\n` : ""}Owner: ${question}`,
     };
+    const claude = model === "free" ? null : await askClaude(model, input.prompt, instructions);
+    if (claude) return parseSaid(claude);
     // The AI service is sometimes busy for a moment.
     const { text } = await ask(input).catch(async () => {
       await new Promise((r) => setTimeout(r, 1500));

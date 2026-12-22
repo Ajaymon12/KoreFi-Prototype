@@ -81,7 +81,7 @@ export type Io = {
  * `bots`: staff played by bots, by name, and which script they follow. `chat`: where this came from (the owner's chat
  * for anything that starts by itself). `boss`: set in a manager's own chat, where only their outlets can be changed.
  */
-export type Ctx = { knowledge: Knowledge; bots: Map<string, DemoStaffId>; now: Date; chat: string; boss?: string; chatFor: (outlet: string) => string; io: Io; /** A staff question answered from the Staff guide; null when it isn't about work. Unset: questions are left alone. */ answer?: (question: string) => Promise<string | null>; /** The manager's notes on their team, applied to who to ask to cover (server/judgment). Unset: the rules' own order. */ judge?: (shift: string, people: Candidate[]) => Promise<Judgment | null> };
+export type Ctx = { knowledge: Knowledge; bots: Map<string, DemoStaffId>; now: Date; chat: string; boss?: string; /** From the phone app: only these outlets can be changed. Unset: all. */ outlets?: string[]; chatFor: (outlet: string) => string; io: Io; /** A staff question answered from the Staff guide; null when it isn't about work. Unset: questions are left alone. */ answer?: (question: string) => Promise<string | null>; /** The manager's notes on their team, applied to who to ask to cover (server/judgment). Unset: the rules' own order. */ judge?: (shift: string, people: Candidate[]) => Promise<Judgment | null> };
 
 export const first = (name: string) => name.split(" ")[0];
 export const list = (names: string[]) => (names.length < 2 ? names.join("") : `${names.slice(0, -1).join(", ")} and ${names.at(-1)}`);
@@ -89,7 +89,10 @@ export const list = (names: string[]) => (names.length < 2 ? names.join("") : `$
 const startsIn = (s: Shift, now: Date) => (Date.parse(`${s.date}T00:00:00Z`) - Date.parse(`${localDay(now)}T00:00:00Z`)) / 60_000 + s.start - now.getHours() * 60 - now.getMinutes();
 const inText = (min: number) => (min <= 0 ? "It has already started" : min < 90 ? `Starts in ${Math.round(min)} minutes` : min < 36 * 60 ? `Starts in ${Math.round(min / 60)} hours` : `Starts in ${Math.round(min / 1440)} days`);
 const managerOf = (k: Knowledge, outlet: string) => k.outlets.find((o) => o.name === outlet)?.managerId;
-export const mine = (ctx: Ctx, outlet: string) => !ctx.boss || managerOf(ctx.knowledge, outlet) === ctx.boss;
+export const mine = (ctx: Pick<Ctx, "knowledge" | "boss" | "outlets">, outlet: string) => (!ctx.outlets || ctx.outlets.includes(outlet)) && (!ctx.boss || managerOf(ctx.knowledge, outlet) === ctx.boss);
+const NOT_YOURS = "Another manager looks after this outlet.";
+/** The outlet someone works at, from the newest week they're in. */
+export const outletOf = (store: Store, name: string) => Object.keys(store.weeks).sort().reverse().map((w) => store.weeks[w].people.find((p) => p.name === name)?.outlet).find(Boolean);
 /** Gets invites in the staff group: a bot, or a real person who joined. */
 export const onTelegram = (store: Store, ctx: Ctx, name: string) => ctx.bots.has(name) || name in store.members;
 /** A name in the staff group. A real person is notified. */
@@ -349,7 +352,7 @@ export async function inviteStaff(store: Store, week: string, ctx: Ctx): Promise
   if (!w) return "That schedule was replaced. Use the newest message.";
   const hands = handsOn(store, week);
   // Hands-on demo: exactly its staff, whichever manager tapped (they may run other outlets).
-  const names = [...new Set([...ctx.bots.keys(), ...Object.keys(store.members)])].filter((n) => (hands ? store.handsOn!.only.includes(n) && w.people.some((p) => p.name === n) : w.people.some((p) => p.name === n && mine(ctx, p.outlet))));
+  const names = [...new Set([...ctx.bots.keys(), ...Object.keys(store.members)])].filter((n) => (hands ? store.handsOn!.only.includes(n) && w.people.some((p) => p.name === n && (!ctx.outlets || ctx.outlets.includes(p.outlet))) : w.people.some((p) => p.name === n && mine(ctx, p.outlet))));
   if (!names.length) return ctx.bots.size ? "None of your staff are on Telegram." : "No staff are on Telegram yet. Add them in KoreFi: Integrations, Telegram.";
   const { breakAfter, breakMinutes } = ctx.knowledge.limits;
   const invited: string[] = [];
@@ -750,9 +753,9 @@ export async function chooseCover(store: Store, id: string, choice: string, ctx:
 /** One shift in a week, as the browser names it. */
 export type ShiftRef = Same & { person: string | null };
 const findRef = (store: Store, week: string, r: ShiftRef) => store.weeks[week]?.shifts.find((s) => sameShift(s, r) && s.person === r.person);
-const isOver = (s: Shift, now: Date) => startsIn(s, now) + s.end - s.start <= 0;
+export const isOver = (s: Shift, now: Date) => startsIn(s, now) + s.end - s.start <= 0;
 /** The cover (or swap) already under way for a shift. */
-const problemFor = (store: Store, week: string, s: Shift) => store.problems.filter((p) => p.week === week && p.who === s.person && sameShift(p.shift, s) && p.state !== "covered" && (p.why === "swap") === (s.status !== "out")).at(-1);
+export const problemFor = (store: Store, week: string, s: Shift) => store.problems.filter((p) => p.week === week && p.who === s.person && sameShift(p.shift, s) && p.state !== "covered" && (p.why === "swap") === (s.status !== "out")).at(-1);
 export const askedFor = (store: Store, week: string, s: Shift) => {
   const p = problemFor(store, week, s);
   return p?.state === "asked" || p?.state === "call" ? p.asked : undefined;
@@ -775,6 +778,7 @@ export function coverOptions(store: Store, week: string, ref: ShiftRef, ctx: Pic
 
 /** Asks someone to take a shift, or gives it to them if they can't be asked here. Returns what happened. */
 export async function takeShift(store: Store, week: string, ref: ShiftRef, name: string, ctx: Ctx): Promise<string> {
+  if (!mine(ctx, ref.outlet)) return NOT_YOURS;
   const shift = findRef(store, week, ref);
   if (!shift) return CHANGED;
   if (isOver(shift, ctx.now)) return "This shift is over.";
@@ -798,6 +802,7 @@ export async function takeShift(store: Store, week: string, ref: ShiftRef, name:
 }
 
 export async function markOut(store: Store, week: string, ref: ShiftRef, ctx: Ctx): Promise<string> {
+  if (!mine(ctx, ref.outlet)) return NOT_YOURS;
   const shift = findRef(store, week, ref);
   if (!shift?.person) return CHANGED;
   if (shift.status === "out") return `${first(shift.person)} is already marked as can't work.`;
@@ -1164,6 +1169,7 @@ async function askDayOff(store: Store, person: string, date: string, ctx: Ctx) {
 export async function decideDayOff(store: Store, id: string, yes: boolean, ctx: Ctx): Promise<string> {
   const o = store.dayOffs.find((x) => x.id === id);
   if (!o) return "That request is too old.";
+  if (ctx.outlets && !mine(ctx, outletOf(store, o.person) ?? "")) return NOT_YOURS;
   if (o.state !== "open") return "You've already answered this one.";
   o.state = yes ? "yes" : "no";
   if (o.messageId) await ctx.io.editManager(o.chat, o.messageId, `${o.text}\n\n${yes ? "✅ Approved" : "Declined"}`);

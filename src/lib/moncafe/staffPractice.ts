@@ -319,7 +319,7 @@ export type Action =
   | { do: "missed" }
   | { do: "counted"; reply: CountCallReply; /** After a call, not in the chat. */ call?: boolean }
   /** The manager has the count. `look`: whoever this is may see the manager's side. */
-  | { do: "shared"; look: boolean }
+  | { do: "shared"; look: boolean; /** Who got it, by first name. */ to?: string }
   /** It didn't go through: ask again. */
   | { do: "not-shared" }
   | { do: "read"; chat: ChatId };
@@ -384,8 +384,9 @@ export function act(was: StaffState, a: Action, now: Date): Result {
       const all = m.card!.items.every(settled);
       m.card!.shared = t;
       m.picked ??= "yes";
-      if (all) finish(s, "count", `Shared with ${MANAGER}`);
-      const text = `Shared with ${MANAGER}, and the stock is updated. Thanks, ${name}.${all ? "" : " Send me the rest when you can."}`;
+      const to = a.to || MANAGER;
+      if (all) finish(s, "count", `Shared with ${to}`);
+      const text = `Shared with ${to}, and the stock is updated. Thanks, ${name}.${all ? "" : " Send me the rest when you can."}`;
       reply(s, "stock", inLanguage(text, m.card!.lang), t, a.look ? { ask: "look", choices: [{ id: "look", label: `See what ${MANAGER} sees` }] } : {});
       return { state: s };
     }

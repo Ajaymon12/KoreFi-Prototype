@@ -170,6 +170,21 @@ async function main() {
     assert.deepEqual([(await see("mgr@x.test")).outlets.length, (await see("boss@x.test")).outlets.length], [1, 2]);
     assert.equal((await stock.GET(await req("cust@other.test"))).status, 403);
 
+    // Staff see who it went to. Shifts and chats are for managers, and the shifts are only theirs.
+    {
+      const f = new FormData();
+      f.set("state", seal("count", { id: "b", outlet: "Hyde Park", person: "Someone", items: COUNT_ITEMS, counts: { tofu: 35, cilantro: 3 } }, 60_000));
+      const r = await stock.POST(new Request("http://localhost/api/moncafe/stock", { method: "POST", headers: { host: "localhost", cookie: (await req("staff@x.test")).headers.get("cookie")! }, body: f }));
+      assert.match(((await r.json()) as { to: string }).to, /mgr|your managers/);
+      const shifts = await import("../src/app/api/moncafe/manager/shifts/route.api");
+      const ask = await import("../src/app/api/moncafe/manager/ask/route.api");
+      assert.deepEqual([(await shifts.GET(await req("staff@x.test"))).status, (await shifts.POST(await req("staff@x.test", "POST", { do: "invite", week: "2026-12-21" }))).status, (await ask.POST(await req("staff@x.test", "POST", {}))).status], [403, 403, 403]);
+      assert.equal((await shifts.GET(new Request("http://localhost/api/x", { headers: { host: "localhost" } }))).status, 401);
+      const v = await shifts.GET(await req("mgr@x.test"));
+      assert.deepEqual([v.status, await v.json()], [200, { weeks: [], lates: [], gaps: [], asks: [], canSend: false }]);
+      assert.deepEqual([(await shifts.POST(await req("mgr@x.test", "POST", { do: "nope" }))).status, (await shifts.POST(await req("mgr@x.test", "POST", { do: "invite", week: "2026-12-21" }))).status], [400, 409], "no Telegram: nothing is sent");
+    }
+
     // Who is under a manager comes from the outlets: the staff of any of theirs, and nobody else.
     const team = await import("../src/app/api/moncafe/team/route.api");
     const { underText } = await import("../src/lib/moncafe/people");

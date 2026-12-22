@@ -1,7 +1,9 @@
 # The manager's phone app
 
 Where: `/mobile`, for a manager on a phone. From the staff's practice day: Practice, then Manager view.
-Code: `components/moncafe/mobile/ManagerApp.tsx` (screens), `lib/moncafe/managerPractice.ts` (rules), `scripts/moncafe-manager-practice-test.ts` (test). Design: Figma "Staff" page, 865:18815 and 809:7768.
+Code: `components/moncafe/mobile/ManagerApp.tsx` (screens), `lib/moncafe/managerPractice.ts` (rules), `scripts/moncafe-manager-practice-test.ts` (test).
+The real schedule: `ManagerShifts.tsx` (screens), `lib/moncafe/managerShifts.ts` and `server/managerShifts.ts` (what they see and do), `scripts/moncafe-manager-shifts-test.ts`. Chats: `lib/moncafe/managerChat.ts`, `api/moncafe/manager/ask`, `scripts/moncafe-manager-chat-test.ts`.
+The tab bar, chat, Ask button, headings and lists are the staff app's (`StaffTabs.tsx`, `StaffChat.tsx`). Change them there, so both stay the same. Design: Figma "Staff" page, 865:18815 and 809:7768.
 
 ## The idea
 
@@ -10,9 +12,11 @@ KoreFi does the work and brings the manager only what needs a decision. Today sh
 | Tab | What it's for |
 |---|---|
 | Today | What needs them now, what else is waiting, each outlet's last count, what's low everywhere, what they've done |
-| Shifts | Next week by outlet, requests, replies, someone late |
+| Shifts | This week and next by outlet, requests, replies, shifts with nobody, someone late |
 | Stock | The counts staff shared, and the order for what's low |
-| You | Their team by outlet, install, practice, full workspace, sign out |
+| Chats | Shifts and Stock: KoreFi says what's new, and answers questions by text or voice |
+
+Ask (beside the tabs) sends a question to the right chat. You (the round button) has their team, alerts, practice, the full workspace and sign out.
 
 ## Flows, the most urgent first
 
@@ -31,11 +35,12 @@ KoreFi does the work and brings the manager only what needs a decision. Today sh
 | Their team | Real. Staff are under every manager who has one of their outlets, as picked in Settings, Users and access | |
 | Order amounts | Worked out from the real count | A shelf amount for each item: now it only gets back to the minimum |
 | Approving an order | Practice, nothing is sent | The supplier's email address, and the manager's yes to send |
-| Shifts, late staff, cover, replies | Practice | Connect the Schedule agent |
-| Requests | Practice | Staff's requests saved on the server |
+| Shifts, late staff, cover, invites, replies | Real, from the Schedule agent, only their outlets. Read again every 30 seconds while the app is open | A planned week. To message staff: Telegram connected, with a manager chat and the staff group |
+| Requests | Real, when staff ask the Schedule agent on Telegram | Requests from the staff phone app, which is still a practice day |
 | Short delivery | Practice | Delivery checks saved on the server |
 | Alert when staff share a count | Real, also while the app is closed. For managers who are signed in and turned alerts on. On an iPhone, KoreFi must be on the home screen | |
 | Alerts for everything else | Not built | The real events above |
 
 A manager who is signed in sees no made-up shifts until they pick something in Practice.
-What they decide is kept on that phone, for that day.
+In Practice a strip says so, with Stop to go back. Practice has its own chats, so a real button is never in them.
+Every tap that messages staff says who gets a message. Chats and practice decisions are kept on that phone, for that day.

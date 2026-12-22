@@ -8,7 +8,7 @@ import { asset } from "@/lib/asset";
 import { chatName, typing, type ChatId, type Msg, type StaffState } from "@/lib/moncafe/staffPractice";
 import { LanguagePicker, langName, ModelPicker, modelName, type ModelKind } from "./countSheets";
 import { css, Notice, RoundButton, Row, Sheet } from "./phoneParts";
-import { Art, clock, length, Picture, ShiftLine, staff, TabIcon } from "./staffParts";
+import { Art, type ArtName, clock, length, Picture, ShiftLine, staff, TabIcon } from "./staffParts";
 import { StockCard } from "./stockParts";
 
 const Img = ({ name, w, h }: { name: string; w: number; h: number }) => (
@@ -34,16 +34,24 @@ type Props = {
 };
 export type Send = { text: (t: string) => void; voice: (b: Blob, seconds: number) => void; photo: (f: Blob) => void };
 
-export function StaffChat({ state, chat, busy, problem, sounds, record, onBack, onCall, onTap, onTask, onFix, onSend }: Props) {
+export function StaffChat({ state, chat, busy, record, onSend, onCall, ...rest }: Props) {
+  const team = chat === "team";
+  return (
+    <ChatScreen {...rest} name={chatName(state, chat)} day="Practice, today" art={team ? undefined : chat === "shifts" ? "shifts-small" : "inventory-small"} msgs={state.chats[chat]} thinking={busy || typing(state, chat)} onCall={team ? undefined : onCall}>
+      <Composer placeholder="Message" onSend={onSend} record={record} sample={chat === "deliveries"} models={!team} count={chat === "stock"} />
+    </ChatScreen>
+  );
+}
+
+/** One conversation. `art`: KoreFi's character; without, it's a group of people. `children`: where to write. */
+export function ChatScreen({ name, day, art, msgs, thinking, problem, sounds, onBack, onCall, onTap, onTask = () => {}, onFix = () => {}, children }: { name: string; day: string; art?: ArtName; msgs: Msg[]; thinking: boolean; problem: string; sounds: Props["sounds"]; onBack: () => void; onCall?: () => void; onTap: Props["onTap"]; onTask?: Props["onTask"]; onFix?: Props["onFix"]; children: ReactNode }) {
   const scroll = useRef<HTMLDivElement>(null);
   const [small, setSmall] = useState(false);
-  const msgs = state.chats[chat];
-  const thinking = busy || typing(state, chat);
   useLayoutEffect(() => {
     const el = scroll.current!;
     el.scrollTop = el.scrollHeight;
   }, [msgs.length, thinking, problem]);
-  const team = chat === "team";
+  const team = !art;
   return (
     <div className={`${staff.screen} ${staff.chat}`} style={{ backgroundImage: `url(${asset("/phone/chat-background.svg")})` }}>
       <header className={staff.head} data-small={small || team || undefined}>
@@ -51,14 +59,14 @@ export function StaffChat({ state, chat, busy, problem, sounds, record, onBack, 
           <ChevronLeft size={22} />
         </RoundButton>
         <div className="flex min-w-0 flex-1 flex-col items-center">
-          <div className={staff.face}>{team ? <span className="grid size-11 place-items-center rounded-full bg-[#ece6e0]"><UsersIcon /></span> : <Art name={chat === "shifts" ? "shifts-small" : "inventory-small"} size={88} className="!h-full !w-auto" />}</div>
+          <div className={staff.face}>{!art ? <span className="grid size-11 place-items-center rounded-full bg-[#ece6e0]"><UsersIcon /></span> : <Art name={art} size={88} className="!h-full !w-auto" />}</div>
           <h1 className="truncate leading-normal font-medium">
             {/* Reading back, the day takes the name's place. */}
-            <span className={small ? "sr-only" : undefined}>{chatName(state, chat)}</span>
+            <span className={small ? "sr-only" : undefined}>{name}</span>
             {small && <span aria-hidden>Today</span>}
           </h1>
         </div>
-        {team ? (
+        {!onCall ? (
           <span className="size-11" />
         ) : (
           <RoundButton aria-label="Call KoreFi" onClick={onCall}>
@@ -68,7 +76,7 @@ export function StaffChat({ state, chat, busy, problem, sounds, record, onBack, 
       </header>
       <div ref={scroll} className={staff.scroll} onScroll={(e) => setSmall(e.currentTarget.scrollHeight - e.currentTarget.scrollTop - e.currentTarget.clientHeight > 60)}>
         <div className={staff.thread} aria-live="polite">
-          <p className={staff.day}>Practice, today</p>
+          <p className={staff.day}>{day}</p>
           {msgs.map((m) => (
             <Message key={m.id} m={m} team={team} sound={sounds[m.id]} onTap={onTap} onTask={onTask} onFix={onFix} />
           ))}
@@ -81,7 +89,7 @@ export function StaffChat({ state, chat, busy, problem, sounds, record, onBack, 
         </div>
       </div>
       <div className="px-4 pt-1.5" style={{ paddingBottom: "max(env(safe-area-inset-bottom), 12px)" }}>
-        <Composer placeholder="Message" onSend={onSend} record={record} sample={chat === "deliveries"} models={!team} count={chat === "stock"} />
+        {children}
       </div>
     </div>
   );
@@ -203,7 +211,7 @@ function VoiceNote({ seconds, sound, time }: { seconds: number; sound?: string; 
 // ───────── Writing back ─────────
 
 /** `record`: start a voice note straight away. `sample`: offer the practice delivery's photo. `models`: KoreFi answers here, so offer the voice and chat models. */
-export function Composer({ placeholder, onSend, record = false, sample = false, models = false, count = false, simple = false }: { placeholder: string; onSend: Send; record?: boolean; sample?: boolean; models?: boolean; /** The stock count: offer its language. */ count?: boolean; /** Typing and voice only, no photos. */ simple?: boolean }) {
+export function Composer({ placeholder, onSend, record = false, sample = false, models = false, count = false, simple = false, photos = true }: { placeholder: string; onSend: Send; record?: boolean; sample?: boolean; models?: boolean; /** The stock count: offer its language. */ count?: boolean; /** Typing and voice only. */ simple?: boolean; /** Leave out to take them too. */ photos?: boolean }) {
   const [text, setText] = useState("");
   const [more, setMore] = useState(false);
   const [picking, setPicking] = useState<ModelKind | "language" | null>(null);
@@ -300,12 +308,12 @@ export function Composer({ placeholder, onSend, record = false, sample = false, 
       ) : (
         <form className={staff.composer} onSubmit={(e) => (e.preventDefault(), send())}>
           {!simple && (
-            <RoundButton aria-label={models ? "Add a photo, or change the model" : "Add a photo"} onClick={() => setMore(true)}>
+            <RoundButton aria-label={!photos ? "Change the model" : models ? "Add a photo, or change the model" : "Add a photo"} onClick={() => setMore(true)}>
               <Plus size={22} strokeWidth={1.75} />
             </RoundButton>
           )}
           <input value={text} onChange={(e) => setText(e.target.value)} placeholder={placeholder} aria-label={placeholder} autoComplete="off" enterKeyHint="send" maxLength={500} />
-          {!simple && (
+          {!simple && photos && (
             <RoundButton aria-label="Take a photo" onClick={() => take.current?.click()}>
               <Camera size={22} strokeWidth={1.75} />
             </RoundButton>
@@ -326,8 +334,8 @@ export function Composer({ placeholder, onSend, record = false, sample = false, 
       {more && (
         <Sheet title={models ? "More" : "Send a photo"} onClose={() => setMore(false)}>
           <div className={css.rows}>
-            <Row icon={Camera} title="Take a photo" onClick={() => take.current?.click()} />
-            <Row icon={ImageIcon} title="Choose a photo" onClick={() => pick.current?.click()} />
+            {photos && <Row icon={Camera} title="Take a photo" onClick={() => take.current?.click()} />}
+            {photos && <Row icon={ImageIcon} title="Choose a photo" onClick={() => pick.current?.click()} />}
             {sample && <Row icon={ImageIcon} title="Use the practice photo" detail="A milk delivery with 1 gallon missing" onClick={() => void practice()} />}
             {count && <Row icon={Languages} title="Count language" value={langName()} muted onClick={() => (setMore(false), setPicking("language"))} />}
             {models && <Row icon={AudioLines} title="Voice model" value={modelName("voice")} muted onClick={() => (setMore(false), setPicking("voice"))} />}

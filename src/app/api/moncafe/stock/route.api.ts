@@ -1,8 +1,9 @@
-import { allows } from "@/lib/moncafe/people";
+import { allows, namesText, worksAt } from "@/lib/moncafe/people";
+import { dbConfigured } from "@/lib/moncafe/server/db";
 import { fail } from "@/lib/moncafe/server/http";
 import type { StockCount } from "@/lib/moncafe/server/inventory";
 import { withOrg } from "@/lib/moncafe/server/org";
-import { whoIs } from "@/lib/moncafe/server/people";
+import { listPeople, whoIs } from "@/lib/moncafe/server/people";
 import { tellManagers } from "@/lib/moncafe/server/phones";
 import { practiceGuard } from "@/lib/moncafe/server/practice";
 import { unseal } from "@/lib/moncafe/server/seal";
@@ -35,12 +36,14 @@ export async function POST(req: Request) {
     if (me.outlets.length && !me.outlets.includes(c.outlet)) return Response.json({ error: `You don't work at ${c.outlet}.` }, { status: 403 });
     if (!c.items.some((i) => i.key in c.counts || i.key in (c.na ?? {}))) return Response.json({ error: "Nothing is counted yet." }, { status: 400 });
     // A staff member's own name. Anyone else is practising as the person in the count.
-    const { at } = await withOrg(me.org, async () => {
+    const { at, to } = await withOrg(me.org, async () => {
       const stock = await shareCount(c, me.role === "staff" ? me.name : c.person, new Date());
-      await tellManagers(stock, me, siteOf(req));
-      return stock;
+      // Who can see it now, by name. The count is saved either way.
+      const managers = !dbConfigured() ? Promise.resolve([]) : listPeople().then((all) => all.filter((p) => p.role === "manager" && worksAt(p, stock.outlet)).map((p) => p.name.split(" ")[0]), () => []);
+      const [names] = await Promise.all([managers, tellManagers(stock, me, siteOf(req))]);
+      return { at: stock.at, to: names.length > 3 ? "your managers" : namesText(names) };
     });
-    return Response.json({ at });
+    return Response.json({ at, to });
   } catch (e) {
     return fail(e);
   }

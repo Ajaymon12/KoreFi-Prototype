@@ -9,6 +9,8 @@ import { checkFile, decideOrder, fileKindOf, isOrderJob, orderingSays, orderingS
 import { countingNow, decideInventory, INVENTORY_STEPS, inventorySays, inventoryStep, inventoryWaitOver, isCountJob, runCountJob } from "./inventory";
 import { applySetupInput, readSetupInput, saveStockSetup, SETUP_STEP, stockSetupOpen, stockSetupStep, stockSetupWaitOver, type SetupInput } from "./stocksetup";
 import { FileError, KIND_NAME, keepFile, readFile, rowsFromFile, rowsFromSheet, type FileKind } from "./files";
+import { managerDoes } from "./managerShifts";
+import type { ManagerShiftAction } from "../managerShifts";
 import { db } from "./db";
 import { currentOrg, isDemoOrg } from "./org";
 import { fileArrived, wantsFiles } from "./events";
@@ -322,7 +324,19 @@ export async function fromKoreFi(a: ScheduleAction): Promise<string> {
   });
 }
 
-const playedBy = async () => {
+/** What a manager does from the phone app: the same steps, at their own outlets only. `outlets` empty: every outlet. */
+export async function fromPhone(a: ManagerShiftAction, outlets: string[]): Promise<string> {
+  touch();
+  const ctx: Ctx = { ...(await context()), outlets: outlets.length ? outlets : undefined };
+  return change((store) => managerDoes(store, a, withWhatsApp(ctx, store, sendToPhone(store))));
+}
+/** KoreFi can message staff: a manager's chat and the staff group are chosen. */
+export async function canMessage(): Promise<boolean> {
+  const c = await telegramConnection("").catch(() => null);
+  return !!(c?.meta.defaultChatId && c.meta.staffChatId);
+}
+
+export const playedBy = async () => {
   const rows = await db.select<ConnectionRow>("mc_connections", { piece: `eq.${STAFF_PIECE}` });
   return new Map<string, DemoStaffId>(DEMO_STAFF.filter((d) => rows.some((r) => r.meta.plays === d.id)).map((d) => [d.name, d.id]));
 };
