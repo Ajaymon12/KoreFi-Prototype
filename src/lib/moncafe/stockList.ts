@@ -12,22 +12,23 @@ const CAFE = [
   "Almond croissants: each, case of 12, keep 6, shelf 36, Bakery, $19 a case",
   "Avocados: each, case of 48, keep 12, shelf 60, Produce, $58 a case",
 ];
-// In the order of the kitchen's own count sheet: dry shelf, freezer, fridge. No keep or shelf numbers were given, so none are
-// guessed: these aren't reordered or questioned as too many until someone adds them.
+// In the order of the kitchen's own count sheet, zone by zone: Main 1, Main 2, freezer, fridge. "Low under" is one outlet's
+// minimum (each outlet has its own), and "check over" is a little above the most the kitchen has written down. Neither is
+// "keep" or "shelf", so these still aren't reordered.
 // Not confirmed: elsewhere fried shallot is written as 227 g and fried garlic as 8 oz.
 const SJ_DISTRIBUTOR = [
   // 560 oz is 35 lb, the usual jug of frying oil: a weight, not fluid ounces.
-  "Vegetable oil: unit (560 oz / 35 lb), single, SJ Distributor, on Main shelf 1",
-  "Fried shallot: unit (1000 g), case of 12, SJ Distributor, on Main shelf 2",
-  "Fried garlic: unit (300 g), case of 12, SJ Distributor, on Main shelf 2",
-  "Ground pork: bag (10 lb), single, SJ Distributor, in Freezer",
-  "Tofu: unit (1 lb), case of 12, SJ Distributor, in Refrigerator",
-  "Cilantro: bundle (70 g), single, SJ Distributor, in Refrigerator",
-  "Thai basil: bag (1 lb), single, SJ Distributor, in Refrigerator",
-  "Bell pepper: bag (5 lb), single, SJ Distributor, in Refrigerator",
-  "Thai green chilli: bag (1 lb), single, SJ Distributor, in Refrigerator",
-  "Raw chicken breast: bag (10 lb), case of 4, SJ Distributor, in Refrigerator",
-  "Raw chicken thigh: bag (10 lb), case of 4, SJ Distributor, in Refrigerator",
+  "Vegetable oil: unit (560 oz / 35 lb), single, SJ Distributor, low under 2, check over 6, on Main 1",
+  "Fried shallot: unit (1000 g), case of 12, SJ Distributor, low under 2, check over 40, on Main 2",
+  "Fried garlic: unit (300 g), case of 12, SJ Distributor, low under 3, check over 30, on Main 2",
+  "Ground pork: bag (10 lb), single, SJ Distributor, low under 2, check over 14, in Freezer",
+  "Tofu: unit (1 lb), case of 12, SJ Distributor, low under 20, check over 45, in Refrigerator",
+  "Cilantro: bundle (70 g), single, SJ Distributor, low under 2, check over 12, in Refrigerator",
+  "Thai basil: bag (1 lb), single, SJ Distributor, low under 0.5, check over 4, in Refrigerator",
+  "Bell pepper: bag (5 lb), single, SJ Distributor, low under 0.5, check over 4, in Refrigerator",
+  "Thai green chilli: bag (1 lb), single, SJ Distributor, low under 0.5, check over 6, in Refrigerator",
+  "Raw chicken breast: bag (10 lb), case of 4, SJ Distributor, low under 4, check over 15, in Refrigerator",
+  "Raw chicken thigh: bag (10 lb), case of 4, SJ Distributor, low under 8, check over 55, in Refrigerator",
 ];
 /** Everything My restaurant knows. The cafe items stay because the order forecast works from them. */
 export const STOCK_NOTE = [...CAFE, ...SJ_DISTRIBUTOR].join("\n");

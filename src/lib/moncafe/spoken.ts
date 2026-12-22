@@ -8,14 +8,14 @@ export const UNIT_RE = "cases?|boxe?s?|packs?|gallons?|gal|cartons?|bags?|tins?|
 export const ALIASES: Record<string, string> = { coffee: "espresso", bean: "espresso", avo: "avocado", coriander: "cilantro", chili: "chilli", chile: "chilli", chillie: "chilli", chilie: "chilli" };
 
 /**
- * `loose`: singles on top of the cases ("4 cases plus 7"). `how`: they said it's more ("two more tofu"), or the right number ("no, two").
+ * `loose`: singles on top of the cases ("4 cases plus 7"), or missing from them ("4 cases minus 8", -8). `how`: they said it's more ("two more tofu"), or the right number ("no, two").
  * `place`: where it was counted, because the same item is often kept in more than one place.
  */
 export type Said = { item: StockItem; qty: number; unit: string; keep: boolean; loose?: number; how?: "add" | "set"; place?: string };
 
 /** What was said as count units: cases and singles added up, "300 g" as 1 unit. Null: a unit that doesn't fit the item. */
 export function inCountUnits(s: Said): number | null {
-  if (/^(?:case|box)/.test(s.unit) && s.item.pack > 1) return round(s.qty * s.item.pack + (s.loose ?? 0));
+  if (/^(?:case|box)/.test(s.unit) && s.item.pack > 1) return s.qty * s.item.pack + (s.loose ?? 0) < 0 ? null : round(s.qty * s.item.pack + (s.loose ?? 0));
   const n = s.unit ? toCountUnits(s.item, s.qty, s.unit) : s.qty;
   // A few grams is still some: zero means there's none.
   return n == null ? null : n > 0 ? Math.max(0.01, round(n)) : round(n);
@@ -45,7 +45,11 @@ const SOUNDS: [RegExp, string][] = [
   [/\bbell (?:paper|papers|peppers)\b|\bpeppers\b/g, "bell pepper"],
   [/\bveg(?:gie)? oil\b/g, "vegetable oil"],
   [/\bchill(?:y|ies)\b|\bchilis\b/g, "chilli"],
+  // The zones on the count sheet.
+  [/\bmain (?:shelf )?(?:to|too)\b/g, "main 2"],
+  [/\bmain (?:shelf )?won\b/g, "main 1"],
 ];
+const hundredths = (n: number) => Math.round(n * 100) / 100;
 /** "1 2 3 4 5", counted out loud: the last one. */
 const lastCounted = (run: string) => {
   const n = run.match(/\d+/g)!.map(Number);
@@ -58,6 +62,11 @@ export function digits(text: string): string {
   let t = text.toLowerCase().replace(/[’‘]/g, "'");
   for (const [from, to] of SOUNDS) t = t.replace(from, to);
   return t
+    // Typed as in a spreadsheet: "=24*3-2", "=13/50". And "10 - 2", but "4-5" is a range.
+    .replace(/=[\d\s.*x+/()-]+/g, (f) => f.slice(1).replace(/(\d+(?:\.\d+)?)\s*\/\s*(\d+(?:\.\d+)?)/g, (all, a: string, b: string) => (Number(b) ? String(hundredths(Number(a) / Number(b))) : all)).replace(/[()]/g, " ").replace(/-/g, " minus "))
+    .replace(/(\d) ?\* ?(?=\d)/g, "$1 x ")
+    .replace(/(\d+(?:\.\d+)?) [-−] (\d+(?:\.\d+)?)/g, (all, a: string, b: string) => (Number(a) > Number(b) ? `${a} minus ${b}` : all))
+    .replace(/(?<![\d.])(\d+(?:\.\d+)?) ?[-–] ?(\d+(?:\.\d+)?)(?![\d.]*[-–]?\d)/g, (all, a: string, b: string) => (Number(b) > Number(a) ? `${a} or ${b}` : all))
     // Typed: "2 1/2", "½", "4+3".
     .replace(/(\d) ?(?:1\/2|½)/g, "$1.5").replace(/1\/2|½/g, "0.5").replace(/(\d) ?(?:1\/4|¼)/g, "$1.25").replace(/1\/4|¼/g, "0.25").replace(/(\d) ?(?:3\/4|¾)/g, "$1.75").replace(/3\/4|¾/g, "0.75")
     .replace(/(\d) (?:1\/3|⅓)/g, "$1.33").replace(/(\d)⅓/g, "$1.33").replace(/\b1\/3\b|⅓/g, "0.33").replace(/(\d) (?:2\/3|⅔)/g, "$1.67").replace(/(\d)⅔/g, "$1.67").replace(/\b2\/3\b|⅔/g, "0.67")
@@ -99,24 +108,30 @@ export function digits(text: string): string {
     .replace(/\banother (?=\d)/g, "more ")
     .replace(/\banother\b/g, "1 more")
     // "3 rows of 4".
-    .replace(/\b(\d+) ?(?:(?:rows?|stacks?|layers?|shelves) (?:of|by)|by|times|x) ?(\d+)\b/g, (_, a: string, b: string) => String(Number(a) * Number(b)))
+    .replace(/(?<![\d.])(\d+(?:\.\d+)?) ?(?:(?:rows?|stacks?|layers?|shelves) (?:of|by)|by|times|x) ?(\d+(?:\.\d+)?)\b/g, (_, a: string, b: string) => String(hundredths(Number(a) * Number(b))))
     // "2 jars of 8 ounces": not always the pack on the list.
     .replace(new RegExp(`\\b(\\d+(?:\\.\\d+)?) (?:jars?|bottles?|tubs?|containers?|packs?|packets?|bags?|blocks?|cans?|units?) of (\\d+(?:\\.\\d+)?) ?(${WEIGHT})\\b`, "g"), (_, n: string, size: string, unit: string) => `${Math.round(Number(n) * Number(size) * 100) / 100} ${unit}`)
     .replace(/\b(\d+(?:\.\d+)?) (?:jars?|bottles?|tubs?|blocks?|containers?|jugs?|packets?|cans?|heads?)\b/g, "$1 units")
     .replace(/\b(\d+(?:\.\d+)?) sacks?\b/g, "$1 bags")
     .replace(new RegExp(`\\b(\\d+(?:\\.\\d+)?) more (${UNIT_RE})\\b`, "g"), "$1 $2 more")
-    // "4 plus 3 plus 2".
-    .replace(new RegExp(`\\b\\d+(?:\\.\\d+)?(?: +plus +\\d+(?:\\.\\d+)?)+\\b(?!\\.\\d)(?=\\s*(?:$|[,.;!?]|(?:${UNIT_RE}|in|on|at|and|more|left|here)\\b))(?!\\s*(?:${UNIT_RE}) of\\b)`, "g"), (w) => String(Math.round(w.split("plus").reduce((n, x) => n + Number(x), 0) * 100) / 100));
+    // "10 less 2", "3 bags minus 1 bag". Cases less singles are joinCases'.
+    .replace(/(\d) (?:less|take away) (?=\d)/g, "$1 minus ")
+    .replace(new RegExp(`(\\d+(?:\\.\\d+)?) (${UNIT_RE}) (?:minus|less) (\\d+(?:\\.\\d+)?)(?: (${UNIT_RE}))?\\b(?!\\.\\d)`, "g"), (all, a: string, unit: string, b: string, other?: string) => ((other ? other.replace(/s$/, "") === unit.replace(/s$/, "") : !/^(?:case|box)/.test(unit)) && Number(a) >= Number(b) ? `${hundredths(Number(a) - Number(b))} ${unit}` : all))
+    // "4 plus 3 plus 2", "72 minus 2".
+    .replace(new RegExp(`(?<!\\bcases? of )\\b\\d+(?:\\.\\d+)?(?: +(?:plus|minus) +\\d+(?:\\.\\d+)?)+\\b(?!\\.\\d)(?=\\s*(?:$|[,.;!?]|(?:${UNIT_RE}|in|on|at|and|more|left|here)\\b))(?!\\s*(?:${UNIT_RE}) of\\b)`, "g"), (w) => {
+      const n = [...w.matchAll(/(plus|minus)? *(\d+(?:\.\d+)?)/g)].reduce((sum, m) => sum + (m[1] === "minus" ? -1 : 1) * Number(m[2]), 0);
+      return n < 0 ? w : String(hundredths(n));
+    });
 }
 
 // ───────── Where it was counted ─────────
 
-const PLACE = "walk[- ]?in(?: (?:cooler|fridge|freezer|refrigerator))?|freezer|fridge|refrigerator|cooler|reach[- ]?in|dry storage|store ?room|storage(?: room)?|pantry|basement|(?:main |top |bottom |middle )?shel(?:f|ves)(?: \\d+)?|prep (?:table|station|area)";
+const PLACE = "walk[- ]?in(?: (?:cooler|fridge|freezer|refrigerator))?|freezer|fridge|refrigerator|cooler|reach[- ]?in|dry storage|store ?room|storage(?: room)?|pantry|basement|main (?:shel(?:f|ves) )?[1-9](?!\\.?\\d)|(?:main |top |bottom |middle )?shel(?:f|ves)(?: \\d+)?|prep (?:table|station|area)";
 /** Ordinary words too, so only after "on the" or "in the". */
-const PLACE_AFTER = "line|counter|back|bar|station|kitchen|office|sink";
-const PLACES = new RegExp(`(?:\\b(?:in|on|at|from|inside|by) )?(?:\\b(?:the|my|our) )?\\b(${PLACE})\\b|\\b(?:in|on|at|from|by) the (${PLACE_AFTER})\\b`, "g");
-/** One name for a place: the fridge, the refrigerator and the cooler are the same. */
-export const placeKey = (p: string) => (/walk/.test(p) ? "walk-in" : /freezer/.test(p) ? "freezer" : /fridge|refrigerator|cooler|reach/.test(p) ? "fridge" : /shel/.test(p) ? p.replace(/^main /, "").replace("shelves", "shelf") : /stor|pantry/.test(p) ? "storage" : p.replace(/^prep.*/, "prep"));
+const PLACE_AFTER = "main shelf|line|counter|back|bar|station|kitchen|office|sink";
+export const PLACES = new RegExp(`(?:\\b(?:in|on|at|from|inside|by) )?(?:\\b(?:the|my|our) )?\\b(${PLACE})\\b|\\b(?:in|on|at|from|by) the (${PLACE_AFTER})\\b`, "g");
+/** One name for a place: the fridge, the refrigerator and the cooler are the same, and so are main shelf 2, shelf 2 and Main 2. */
+export const placeKey = (p: string) => (/walk/.test(p) ? "walk-in" : /freezer/.test(p) ? "freezer" : /fridge|refrigerator|cooler|reach/.test(p) ? "fridge" : /^(?:main|shel).*\d$/.test(p) ? `main ${/\d+$/.exec(p)![0]}` : /shel/.test(p) ? p.replace(/^main /, "").replace("shelves", "shelf") : /stor|pantry/.test(p) ? "storage" : p.replace(/^prep.*/, "prep"));
 /** The place in a phrase, if there is one. */
 export const placeIn = (text: string) => {
   const m = new RegExp(PLACES.source).exec(digits(text));
@@ -141,18 +156,21 @@ type Amount = { qty: number; unit: string; loose?: number; how?: Said["how"]; pl
 export type Heard = { said: Said[]; bare: Amount[]; unknown: string[]; unclear: (Amount & { items: StockItem[] })[]; waiting?: StockItem };
 
 // The singles of "4 cases plus 7" travel with the cases as other characters, so they aren't read as a count of their own.
-const hide = (n: string) => n.replace(/[\d.]/g, (d) => String.fromCharCode(0xe000 + (d === "." ? 10 : Number(d))));
-const HIDDEN = /[\ue000-\ue00a]+/;
-const shown = (s: string) => Number(s.replace(/./g, (d) => (d === "\ue00a" ? "." : String(d.charCodeAt(0) - 0xe000))));
+const hide = (n: string) => n.replace(/[\d.]/g, (d) => String.fromCharCode(0xe000 + (d === "." ? 10 : Number(d)))).replace("-", "\ue00b");
+const HIDDEN = /[\ue000-\ue00b]+/;
+const shown = (s: string) => Number(s.replace(/./g, (d) => (d === "\ue00a" ? "." : d === "\ue00b" ? "-" : String(d.charCodeAt(0) - 0xe000))));
 const SINGLES = "(?:\\s+(?:loose|singles?|extra|more|left(?: over)?|units?|bags?))*";
-/** Cases and singles as one count: "4 cases plus 7", "4 cases of tofu and 7 loose", "4 cases of 24, plus 7". `alone`: no item was asked about, so "4 cases and 7 tofu" is all tofu. */
+const LESS = /minus|less|short/;
+/** Cases and singles as one count: "4 cases plus 7", "4 cases minus 8", "4 cases, 2 short", "4 cases of tofu and 7 loose", "4 cases of 24, plus 7". `alone`: no item was asked about, so "4 cases and 7 tofu" is all tofu. */
 function joinCases(t: string, alone: boolean): string {
   let out = t
     // "3 cases and a half".
     .replace(/(\d+) cases? (?:and|plus) (0\.\d+)(?: cases?)?(?! *(?:bags?|units?|bundles?|of)\b)/g, (_, n: string, part: string) => `${Number(n) + Number(part)} cases`)
-    .replace(new RegExp(`(\\d+(?:\\.\\d+)?) cases? of (\\d+)\\b(?:[\\s,]*(?:and|plus)\\s+(\\d+)(?=${SINGLES}\\s*(?:[,.;?!]|$|and\\b|plus\\b)))?`, "g"), (_, n: string, size: string, more?: string) => String(Number(n) * Number(size) + Number(more ?? 0)))
-    .replace(new RegExp(`(\\d+(?:\\.\\d+)?) cases?\\b((?: of)?(?: (?!and\\b|plus\\b)[a-z]+)*)[\\s,]*(?:and|plus)\\s+(\\d+(?:\\.\\d+)?)${SINGLES}(?=\\s*(?:[,.;?!](?!\\d)|$|and\\b|plus\\b))`, "g"), (_, n: string, name: string, more: string) => `${n} cases${hide(more)}${name}`);
-  if (alone) out = out.replace(new RegExp(`(^|[,.;]\\s*)(\\d+(?:\\.\\d+)?) cases? (?:and|plus) (\\d+(?:\\.\\d+)?)${SINGLES}(?: of)?(?= [a-z])(?! (?:cases?|and|plus)\\b)`, "g"), (_, before: string, n: string, more: string) => `${before}${n} cases${hide(more)}`);
+    // "4 cases, 2 short", "4 cases of tofu but 2 are missing".
+    .replace(new RegExp(`(\\d+(?:\\.\\d+)?) (cases?\\b(?: of \\d+)?)((?: of)?(?: (?!and\\b|but\\b)[a-z]+)*?)[\\s,]*(?:and |but )?(\\d+(?:\\.\\d+)?)(?: (?:units?|bags?))?(?: (?:is|are))? (?:short|missing|less)\\b`, "g"), "$1 $2$3 minus $4")
+    .replace(new RegExp(`(\\d+(?:\\.\\d+)?) cases? of (\\d+)\\b(?:[\\s,]*(and|plus|minus|less|short)\\s+(\\d+)(?=${SINGLES}\\s*(?:[,.;?!]|$|and\\b|plus\\b)))?`, "g"), (_, n: string, size: string, how?: string, more?: string) => String(Number(n) * Number(size) + (LESS.test(how ?? "") ? -1 : 1) * Number(more ?? 0)))
+    .replace(new RegExp(`(\\d+(?:\\.\\d+)?) cases?\\b((?: of)?(?: (?!(?:and|plus|minus|less|short)\\b)[a-z]+)*)[\\s,]*(and|plus|minus|less|short)(?: by)?\\s+(\\d+(?:\\.\\d+)?)${SINGLES}(?=\\s*(?:[,.;?!](?!\\d)|$|and\\b|plus\\b))`, "g"), (_, n: string, name: string, how: string, more: string) => `${n} cases${hide(LESS.test(how) ? `-${more}` : more)}${name}`);
+  if (alone) out = out.replace(new RegExp(`(^|[,.;]\\s*)(\\d+(?:\\.\\d+)?) cases? (and|plus|minus|less) (\\d+(?:\\.\\d+)?)${SINGLES}(?: of)?(?= [a-z])(?! (?:cases?|and|plus)\\b)`, "g"), (_, before: string, n: string, how: string, more: string) => `${before}${n} cases${hide(LESS.test(how) ? `-${more}` : more)}`);
   return out;
 }
 
@@ -191,7 +209,7 @@ export function readSpoken(text: string, items: StockItem[], current?: StockItem
     .replace(/\bnot \d+(?:\.\d+)?/g, " ")
     // "None", "we're out of matcha", "no matcha".
     .replace(/\b(?:none|nothing|nil)\b(?: of| left)?/g, " 0 ")
-    .replace(/\b(?:(?:all |completely )?out of|no more)\s+(?=[a-z])/g, " 0 ");
+    .replace(/\b(?:(?:all |completely )?out of|no more|(?:we |i )?(?:don't|do not) have(?: any| an?)?|there (?:isn't|aren't)(?: any)?)\s+(?=[a-z])/g, " 0 ");
   // A name on its own waits for the number after it: "Whole milk, 6".
   let waiting: StockItem | undefined;
   // "In the freezer: pork 3, tofu 2".
@@ -277,7 +295,7 @@ const ASKS = "convert|how (?:big|much|many|heavy|large|do|does|should|can|is|are
 /** Only at the start: these are ordinary words further on. */
 const OPENS = "how|what|which|why|when|who|is|are|am i|does|do (?:i|we|you|they)|did (?:i|you|we)|can (?:i|we|you)|could (?:i|we|you)|should (?:i|we)|have (?:i|we|you)|would|help|hello|are you|tell me (?:how|what|where|which)|i don't (?:know|understand) (?:how|what|where|which)";
 /** "Can you make tofu 5", "what about tofu, 5": a count, politely. */
-const NOT_ASKED = new RegExp(`^${HEY}(?:(?:can|could|would|will) (?:you|we) (?:please )?(?:put|change|make|set|add|write|mark|remove|correct|update|say)\\b|(?:what|how) about [^?]*\\d)`);
+const NOT_ASKED = new RegExp(`^${HEY}(?:(?:can|could|would|will) (?:you|we) (?:please )?(?:put|change|make|set|add|write|mark|remove|correct|update|say|tell|note|leave|let)\\b|(?:what|how) about [^?]*\\d)`);
 
 /** Questions, and the rest. "Tofu 7. How big is a bag of pork?" → counts "Tofu 7.", asked "how big is a bag of pork". */
 export function splitQuestions(text: string): { counts: string; asked: string } {

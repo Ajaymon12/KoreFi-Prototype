@@ -37,7 +37,7 @@ function lastCounts(text: string): Record<string, number> | undefined {
 
 /**
  * One turn of a stock count by talking (server/countCall). A form: `do` = start | say | ask | voice | fix | end, `state` (from the last
- * reply), `chat` when it's a message and not a call, for start `person`, `outlet`, `lang` and `prev` (the last count), for say either `text` or `audio` (heard here, when live hearing isn't used, by `model`), and for fix `key`, `qty`, `to`.
+ * reply), `chat` when it's a message and not a call, for start `person`, `outlet`, `lang` and `prev` (the last count), for say either `text` or `audio` (heard here, when live hearing isn't used, by `model`), and for fix `key`, `qty`, `to`, or `na` for not today.
  * `own`: the live voice answers questions itself. When it can't, `ask` with the `text` gets it an answer. `voice`: what the live voice said itself, as `text`, to check against the count. `chatModel`: who answers what the count can't.
  */
 export async function POST(req: Request) {
@@ -65,7 +65,7 @@ export async function POST(req: Request) {
     }
     else if (what === "end") endCall(c, new Date());
     else if (what === "fix") {
-      const r = fixCount(c, field("key"), Number(field("qty") || NaN), field("to") || undefined);
+      const r = fixCount(c, field("key"), Number(field("qty") || NaN), field("to") || undefined, !!field("na"));
       if (!r) return Response.json({ error: "That isn't a number KoreFi can use." }, { status: 400 });
       answer = r.say;
     } else if (what === "voice") {
@@ -100,13 +100,15 @@ export async function POST(req: Request) {
       listing: !end && !!n.call?.listing,
       rest: !end && !!n.call?.listing && !!n.call.rest,
       asking: (!end && (n.call?.again?.key ?? n.call?.asking ?? n.call?.confirm)) || "",
+      empty: !end && !!n.call?.empty,
       again: (!end && n.call?.again?.qty) || null,
       lang: n.call?.lang ?? "en",
       loose: !end && !!n.call?.loose,
       done: allCounted(n),
       outlet: n.outlet,
       person: n.person,
-      items: n.items.map((i) => ({ key: i.key, name: i.name, unit: unitName(i, 1), units: unitName(i), pack: i.pack, group: i.supplier, count: n.counts[i.key] ?? null, at: at.indexOf(i.key), size: sizeText(i), place: i.place ?? "", odd: n.pending[i.key] ?? null, said: n.call?.said?.[i.key] ?? "", was: n.call?.was?.[i.key] ?? null })),
+      items: n.items.map((i) => ({ key: i.key, name: i.name, unit: unitName(i, 1), units: unitName(i), pack: i.pack, group: i.supplier, count: n.counts[i.key] ?? null, at: at.indexOf(i.key), size: sizeText(i), place: i.place ?? "", odd: n.pending[i.key] ?? null, na: i.key in (n.na ?? {}), low: i.low ?? null, said: n.call?.said?.[i.key] ?? "", was: n.call?.was?.[i.key] ?? null })),
+      notes: n.notes ?? [],
       summary: end ? callSummary(n) : null,
     } satisfies CountCallReply);
   } catch (e) {

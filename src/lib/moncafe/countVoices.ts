@@ -19,7 +19,8 @@ export function spokenLines(answer: string): string[] {
   return sentences(
     answer
       .replace(/[\d.,]+ (?:\w+ of )?([^.?]+)\? You usually have up to [\d.,]+\. Is that right\?/, "That's a lot of $1. Is it right?")
-      .replace(/I still need [^.]+\./, "I still need a few more.")
+      // What a zone is missing is said by name: they're standing in front of it.
+      .replace(/(?<!, )I still need [^.]+\./, "I still need a few more.")
       .replace(/I can't turn .+? into [^.]+\./, "I can't use that unit.")
       .replace(/(?:^|(?<=[.?] ))[^.?]+ isn't on the list\./, "That isn't on the list.")
       .replace(/Is [\d.,]+ for [^?]+\?/g, "Which one is that number for?")

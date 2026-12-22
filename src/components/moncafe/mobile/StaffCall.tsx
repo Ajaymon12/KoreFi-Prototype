@@ -3,10 +3,10 @@
 // itself is countVoice. Design: Figma "Staff" 2.4 (887:42641) and 4.3 (884:30501).
 
 import { useEffect, useRef, useState, type ReactNode } from "react";
-import { ChevronLeft, Keyboard, Mic, MicOff, Phone, X } from "lucide-react";
+import { Check, ChevronLeft, Keyboard, Mic, MicOff, Phone, X } from "lucide-react";
 import { asset } from "@/lib/asset";
-import type { CountCallReply } from "@/lib/moncafe/countCall";
-import { itemName, screenWord, unitWord, type Lang } from "@/lib/moncafe/languages";
+import { isLow, settled, zonesOf, type CountCallReply } from "@/lib/moncafe/countCall";
+import { itemName, screenWord, unitWord, zoneName, type Lang } from "@/lib/moncafe/languages";
 import { countsIn } from "@/lib/moncafe/spoken";
 import { COUNT_ITEMS } from "@/lib/moncafe/stockList";
 import { CountVoice, type Line, type Said, type VoicePhase } from "./countVoice";
@@ -155,8 +155,10 @@ export function CountCard({ reply, hearing, onOpen }: { reply: CountCallReply; h
   // A second number for something counted may be more of it, so that one waits for the server.
   // The server's number takes over once it has these words.
   const soon = hearing && hearing.trim() !== reply.heard ? countsIn(hearing, COUNT_ITEMS, reply.asking, reply.lang) : {};
-  const items = reply.items.map((i) => (i.key in soon && i.count == null ? { ...i, count: soon[i.key], odd: null } : i));
-  const left = items.filter((i) => i.count == null);
+  const items = reply.items.map((i) => (i.key in soon && i.count == null ? { ...i, count: soon[i.key], odd: null, na: false } : i));
+  const left = items.filter((i) => !settled(i));
+  // Only at the end: until then it would interrupt.
+  const low = left.length ? [] : items.filter(isLow);
   // The item in KoreFi's question. "Milk" is also in "oat milk", so the longest name wins.
   const asked = items.find((i) => i.key === reply.asking) ?? (reply.listing ? undefined : [...left].sort((a, b) => b.name.length - a.name.length).find((i) => reply.answer.toLowerCase().includes(i.name.toLowerCase())));
   return (
@@ -165,20 +167,35 @@ export function CountCard({ reply, hearing, onOpen }: { reply: CountCallReply; h
         <h2 className="text-[17px] leading-[22px] font-medium">{screenWord(left.length ? "title" : "counted", lang)}</h2>
         {!left.length && <span className="text-[15px] text-[#6f6f6f]">{screenWord("change", lang)}</span>}
       </div>
+      {!!low.length && <p className="-mt-2 mb-3 text-[14px] leading-[18px] text-[#b84a06]">{screenWord("low", lang)}: {low.map((i) => itemName(i.name, lang).toLowerCase()).join(", ")}</p>}
+      {/* Small zones share a row. Once they've said that's all, what's left comes first. */}
       <div className="grid grid-cols-4 gap-x-2 gap-y-3">
-        {/* Once they've said that's all, what's left comes first. */}
-        {(reply.rest ? [...left, ...items.filter((i) => i.count != null)] : items).map((i) => {
-          const now = i === asked;
-          const n = i.count ?? i.odd;
+        {zonesOf(items, reply.rest).map((z) => {
+          const wide = Math.min(z.items.length, 4);
           return (
-            <button key={i.key} type="button" aria-label={n == null ? `${i.name}, not counted yet. Type it` : `Change ${i.name}, ${n}${i.odd != null ? ", KoreFi will check this one" : ""}`} onClick={() => onOpen(i.key)} className="flex flex-col items-center gap-1 self-start">
-              <span className={staff.slot} data-now={now || undefined} data-left={(n == null && !now && !reply.listing) || undefined}>
-                <Picture name={i.name} size={42} />
-                {n != null && <span className={staff.number} data-odd={i.odd != null || undefined}>{n}</span>}
-              </span>
-              <span className={`text-center text-[13px] leading-[18px] ${now ? "font-medium text-[#b84a06]" : n == null && !reply.listing ? "text-[#6f6f6f]" : ""}`}>{itemName(i.name, lang)}</span>
-              {(i.units || i.size) && <span className="-mt-0.5 text-center text-[12px] leading-4 text-[#6f6f6f]">{i.size ? `${unitWord(i.unit || "each", lang)}, ${i.size}` : unitWord(i.units, lang)}</span>}
-            </button>
+            <div key={z.zone} role="group" aria-label={`${z.zone}${z.done ? ", done" : ""}`} style={{ gridColumn: `span ${wide}` }}>
+              <h3 className="mb-2.5 flex h-[18px] items-center justify-center gap-1 rounded-full bg-[#f6f3f0] px-1 text-[12px] font-medium whitespace-nowrap text-[#6f6f6f]">
+                {zoneName(z.zone, lang)}
+                {z.done && <Check size={12} strokeWidth={2.5} className="shrink-0 text-[#2f7d43]" aria-hidden />}
+              </h3>
+              <div className="grid gap-x-2 gap-y-3" style={{ gridTemplateColumns: `repeat(${wide}, minmax(0, 1fr))` }}>
+                {z.items.map((i) => {
+                  const now = i === asked;
+                  const n = i.count ?? i.odd;
+                  const blank = n == null && !i.na;
+                  return (
+                    <button key={i.key} type="button" aria-label={i.na ? `${i.name}, not today. Change it` : n == null ? `${i.name}, not counted yet. Type it` : `Change ${i.name}, ${n}${i.odd != null ? ", KoreFi will check this one" : ""}`} onClick={() => onOpen(i.key)} className="flex flex-col items-center gap-1 self-start">
+                      <span className={staff.slot} data-now={now || undefined} data-left={i.na || (blank && !now && !reply.listing) || undefined}>
+                        <Picture name={i.name} size={42} />
+                        {n != null && <span className={staff.number} data-odd={i.odd != null || undefined}>{n}</span>}
+                      </span>
+                      <span className={`text-center text-[13px] leading-[18px] ${now ? "font-medium text-[#b84a06]" : blank && !reply.listing ? "text-[#6f6f6f]" : ""}`}>{itemName(i.name, lang)}</span>
+                      {(i.na || i.units || i.size) && <span className="-mt-0.5 text-center text-[12px] leading-4 text-[#6f6f6f]">{i.na ? screenWord("na", lang) : i.size ? `${unitWord(i.unit || "each", lang)}, ${i.size}` : unitWord(i.units, lang)}</span>}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
           );
         })}
       </div>

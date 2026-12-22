@@ -6,15 +6,15 @@
 
 import { amountText, fmtNum, toCountUnits, unitName, type StockItem } from "../inventory";
 import { langOf, toEnglish } from "../languages";
-import { carriesOn, digits, GONE_86, inCountUnits, itemOf, placeIn, placeKey, readSpoken, splitQuestions, stopIn } from "../spoken";
-import { answerFromCount, keptIn, still } from "./countQuestions";
+import { carriesOn, digits, GONE_86, inCountUnits, fits, itemOf, placeIn, placeKey, PLACES, readSpoken, splitQuestions, stopIn } from "../spoken";
+import { answerFromCount, keptIn, lowNow, still } from "./countQuestions";
 import { applyCounts, type CountCall, type Said, type StockCount } from "./inventory";
 
 const YES = /^(?:oh |um |uh )?(?:yes|yeah|yep|yup|yea|correct|right|that's right|that is right|that's correct|sure|ok|okay|perfect|all good|looks good|sounds good|exactly|it is|it does|looks right|all right|all correct)\b/;
 const NO = /^(?:oh |um |uh )?(?:no|nope|nah|wrong|not right|that's wrong|that's not right|incorrect)\b/;
 const REPEAT = /\b(?:repeat|say (?:that|it) again|come again|pardon|didn't (?:hear|catch)|what did you say|what was that)\b|^(?:what|sorry|huh)$/;
 const SKIP = /\b(?:skip|come back to|later|don't know|not sure|no idea|can't (?:see|find|reach)|next one|pass)\b/;
-const FINISH = /\b(?:finish|i'm done|we're done|that's all|that's it|that's everything|nothing else)\b/;
+const FINISH = /\b(?:finish|i'm done|we're done|that(?:'s| is|s) (?:all|it|everything)|nothing else)\b/;
 
 // ───────── The conversation ─────────
 
@@ -22,7 +22,7 @@ const FINISH = /\b(?:finish|i'm done|we're done|that's all|that's it|that's ever
 const lower = (i: StockItem) => i.name.toLowerCase();
 const cap = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
 const firstName = (c: StockCount) => c.person.split(" ")[0];
-const missing = (c: StockCount) => c.items.filter((i) => !(i.key in c.counts) && !(i.key in c.pending));
+const missing = (c: StockCount) => c.items.filter((i) => !(i.key in c.counts) && !(i.key in c.pending) && !(i.key in (c.na ?? {})));
 const byKey = (c: StockCount, key?: string) => c.items.find((i) => i.key === key);
 const question = (i: StockItem) => (unitName(i) ? `How many ${unitName(i)} of ${lower(i)}?` : `How many ${lower(i)}?`);
 /** After the first question, the way a person would go down a list. The unit is said again only when it changes. */
@@ -34,12 +34,12 @@ const few = (xs: StockItem[], many: string) => (xs.length > 4 ? many : names(xs.
 
 /** Items with no usual amount in My restaurant still get a check on a call, for a misheard "fifty": ten cases, or 25 of what comes singly. */
 const most = (i: StockItem) => (i.pack > 1 ? i.pack * 10 : 25);
-/** Far more than the last count is checked too: it's how a case gets counted as a bag. */
-const tooMany = (c: StockCount) => (i: StockItem) => Math.min(most(i), i.key in (c.prev ?? {}) ? Math.max(c.prev![i.key] * 3, c.prev![i.key] + 5) : Infinity);
+/** Far more than the last count is checked too: it's how a case gets counted as a bag. Not where the kitchen's own highest is known: a delivery is often three times what was left. */
+const tooMany = (c: StockCount) => (i: StockItem) => i.high ?? Math.min(most(i), i.key in (c.prev ?? {}) ? Math.max(c.prev![i.key] * 3, c.prev![i.key] + 5) : Infinity);
 const oddLine = (c: StockCount, i: StockItem) => {
   const usual = Math.max(i.shelf ?? 0, i.keep * 4);
   const last = c.prev?.[i.key];
-  return `${fmtNum(c.pending[i.key])} ${unitName(i) ? `${unitName(i)} of ` : ""}${lower(i)}?${usual ? ` You usually have up to ${fmtNum(usual)}.` : last != null && c.pending[i.key] <= most(i) ? ` Last time it was ${fmtNum(last)}.` : ""} Is that right?`;
+  return `${fmtNum(c.pending[i.key])} ${unitName(i) ? `${unitName(i)} of ` : ""}${lower(i)}?${usual ? ` You usually have up to ${fmtNum(usual)}.` : last != null && (i.high || c.pending[i.key] <= most(i)) ? ` Last time it was ${fmtNum(last)}.` : ""} Is that right?`;
 };
 
 /** Every item has a number, and none is waiting for a yes. */
@@ -85,6 +85,8 @@ export function startCall(c: StockCount, now: Date, listing = false): string {
   const again = Object.keys(c.counts).length + Object.keys(c.pending).length > 0;
   c.call = { startedAt: c.call?.startedAt ?? now.getTime(), lastAt: now.getTime(), skipped: [], said: c.call?.said, was: c.call?.was, places: c.call?.places, undo: c.call?.undo, lang: c.call?.lang };
   if (c.state === "counted") c.state = "asked";
+  c.na ??= {};
+  c.notes ??= [];
   c.call.live = listing;
   c.call.listing = listing && missing(c).length > 0;
   const ask = c.call.listing ? (again ? REST : "Tell me what you have, in any order.") : next(c, c.call);
@@ -152,9 +154,9 @@ function addUp(c: StockCount, call: CountCall, said: Said[], sure = false): { al
 
 /** Saves the count as it is, so "scratch that" can go back to it. */
 function remember(c: StockCount, call: CountCall) {
-  const now = { counts: { ...c.counts }, pending: { ...c.pending }, places: structuredClone(call.places ?? {}), last: call.last };
+  const now = { counts: { ...c.counts }, pending: { ...c.pending }, places: structuredClone(call.places ?? {}), na: { ...c.na }, notes: [...(c.notes ?? [])], last: call.last };
   return () => {
-    if (JSON.stringify([now.counts, now.pending]) !== JSON.stringify([c.counts, c.pending])) call.undo = [...(call.undo ?? []), now].slice(-5);
+    if (JSON.stringify([now.counts, now.pending, now.na, now.notes]) !== JSON.stringify([c.counts, c.pending, c.na ?? {}, c.notes ?? []])) call.undo = [...(call.undo ?? []), now].slice(-5);
   };
 }
 
@@ -168,15 +170,57 @@ const SAME = /\b(?:same as (?:yesterday|last time|before)|hasn't changed|didn't 
 const ELSE = /\b(?:everything|all) else\b|\b(?:all )?the (?:rest|others|other ones)\b/;
 const NOTHING = /\b(?:0|none|empty|out|gone|nothing)\b/;
 const RANGE = /\b(\d+(?:\.\d+)?) (?:or|to|or maybe) (\d+(?:\.\d+)?)\b/;
-const PLACE_DONE = /\b(?:done|finished|complete)\b/;
+const PLACE_DONE = /\b(?:done|finished|complete)\b|\bthat(?:'s| is|s) (?:it|all|everything)\b|\b(?:nothing|0) (?:else|more)\b/;
+const PLACE_EMPTY = /\b(?:0|none|nothing|empty)\b/;
+
+// Not counted today, which isn't zero: "cilantro NA", "we don't carry tofu".
+const NOT_TODAY = /\bna\b|\bn\/a\b|\bnot applicable\b|\bnot (?:for )?today\b|\b(?:don't|do not|doesn't|no longer|never) (?:carry|use|stock|sell|apply|need to count)\b/;
+
+// Things for the manager: "we need more cornstarch", "tell the manager the fridge is warm", "out of oyster sauce".
+const LEAD = "^(?:(?:hey|hi|also|and|oh|ok|okay|so|korefi|please|but|well|can you|could you)[, ]+)*";
+const NEED = new RegExp(`${LEAD}(?:(?:we|i|they|the kitchen|kitchen|the bar)(?:'re| are| is|'ll| will| also| really| urgently| still)* (?:need|needs)|(need)) (.+)`);
+/** "I need to check", "we need you", "need a hand". */
+const NOT_A_NEED = /^(?:to (?!(?:order|reorder|buy|get|restock)\b)|(?:you|your|it|that|this|them|a hand|a break|a minute|help|today's|more time)\b|(?:0 |a |some |more )?(?:time|help|hand)\b)|\b(?:minutes?|seconds?|hours?|people)\b/;
+const OTHERS = /\btable \d|\bticket\b|\bto go\b|\bcovers\b|\borders? up\b/;
+const TELL = new RegExp(`${LEAD}(?:(?:(?:make|add|leave|write|take) )?(?:a )?note(?: that| down)?|(?:tell|let) (?:the |my |our )?(?:manager|boss|chef|shift lead|marcus)(?: know)?(?: that)?)[:, ]+(\\S.*)$`, "i");
+const OUT_OF = new RegExp(`${LEAD}(?:(?:we|the kitchen)(?:'re| are| is)? )?(?:(?:all |completely )?out of|0|no more|ran out of|running (?:out of|low on)|low on) (?:the )?([a-z].*)$`);
+const IS_OUT = /^(?:the )?([a-z][a-z' ]*?) (?:0|(?:is |are )?(?:all )?(?:out|gone))$/;
+
+/** Main 2, the fridge. */
+const placeName = (p: string) => (/^main/.test(p) ? cap(p) : `the ${p}`);
+const inPlace = (p: string) => `${/^main|shelf|^line$/.test(p) ? "On" : "In"} ${placeName(p)}`;
+
+/** Something for the manager, once. */
+function note(c: StockCount, text: string) {
+  const clean = cap(text.replace(/\s+/g, " ").replace(/[\s.,;!]+$/, "").trim()).slice(0, 200);
+  if (clean && !(c.notes ??= []).includes(clean) && c.notes.length < 20) c.notes.push(clean);
+}
+
+/** Not here today: no number, and not missing. */
+function notToday(c: StockCount, i: StockItem) {
+  for (const from of [c.counts, c.pending, c.call?.places ?? {}, c.call?.said ?? {}]) delete from[i.key];
+  (c.na ??= {})[i.key] = true;
+  if (!c.call) return;
+  for (const k of ["asking", "confirm", "last"] as const) if (c.call[k] === i.key) c.call[k] = undefined;
+  if (c.call.again?.key === i.key) c.call.again = undefined;
+}
 
 /**
  * What isn't simply an item and its number: taking one back, a mix-up, a range, spoiled stock, "everything else is zero".
  * `say`: what KoreFi says about it. `rest`: what's left to read as counts. `asking`: the item its question is about. `less`: to take off afterwards.
  */
-function aside(c: StockCount, call: CountCall, text: string): { say: string[]; rest: string; asking?: string; less: { item: StockItem; qty: number }[] } | null {
+function aside(c: StockCount, call: CountCall, heard: string, raw: string): { say: string[]; rest: string; asking?: string; less: { item: StockItem; qty: number }[] } | null {
+  const text = heard.replace(/\bn\. ?a\b\.?|\bN A\b/gi, (w) => (w === "n a" ? w : "not applicable")).replace(/(\d) (?=[a-z ]+ (?:n\/a|na|not applicable|not today)\b)/gi, "$1, ");
   const say: string[] = [];
   const less: { item: StockItem; qty: number }[] = [];
+  let noting = false;
+  /** Kept in their own words. In another language, all of what they said. */
+  const forManager = (words: string, part: string, reply = "Noted for your manager.") => {
+    note(c, call.lang && call.lang !== "en" ? raw : words);
+    if (!say.includes(reply)) say.push(reply);
+    noting = /,\s*$/.test(part);
+    return false;
+  };
   let asking: string | undefined;
   let about: StockItem | undefined;
   const last = byKey(c, call.last);
@@ -186,23 +230,52 @@ function aside(c: StockCount, call: CountCall, text: string): { say: string[]; r
   };
   const rest = text.split(/(?<=[.!?;,\n])(?!\d)/).filter((part) => {
     const t = digits(part).replace(/[.!?,;\s]+$/, "").trim();
-    const nums = t.match(/\d+(?:\.\d+)?/g) ?? [];
+    // "Main 2" is a place, and not a number.
+    const nums = t.replace(PLACES, " ").match(/\d+(?:\.\d+)?/g) ?? [];
     const item = itemOf(part.replace(/\b(?:bad|spoiled|rotten|marinated|marinating|zero|same|yesterday|scratch|almost|nearly|empty)\b/gi, " "), c.items);
     about = item ?? about;
+    // "We need water, coke, green peas": the rest of the list goes in the same note.
+    if (noting && t && !(item && nums.length)) {
+      noting = /,\s*$/.test(part);
+      if (!call.lang || call.lang === "en") {
+        const before = c.notes?.pop();
+        note(c, `${before ? `${before}, ` : ""}${part.trim()}`);
+      }
+      return false;
+    }
+    noting = false;
+    const told = TELL.exec(part.trim());
+    // "Note tofu is 5" is a count.
+    if (told && !(item && nums.length && /\bnote\b/.test(t))) return forManager(told[1], part);
+    const need = NEED.exec(t);
+    if (need && !NOT_A_NEED.test(need[2]) && !OTHERS.test(t) && (!need[1] || call.chat || !nums.length)) return forManager(part.trim().replace(new RegExp(LEAD, "i"), ""), part);
     if (SCRATCH.test(t) && !nums.length && !(item && TAKE_OFF.test(t))) {
       call.again = undefined;
       const back = call.undo?.pop();
       if (!back) return say.push("There's nothing to undo."), false;
-      const changed = c.items.filter((i) => (c.counts[i.key] ?? c.pending[i.key]) !== (back.counts[i.key] ?? back.pending[i.key]));
-      [c.counts, c.pending, call.places, call.last, call.confirm, call.loose] = [back.counts, back.pending, back.places, back.last, undefined, undefined];
+      const changed = c.items.filter((i) => (c.counts[i.key] ?? c.pending[i.key]) !== (back.counts[i.key] ?? back.pending[i.key]) || i.key in (c.na ?? {}) !== i.key in (back.na ?? {}));
+      if ((c.notes?.length ?? 0) > (back.notes?.length ?? 0)) say.push("Took off the note.");
+      [c.counts, c.pending, c.na, c.notes, call.places, call.last, call.confirm, call.loose] = [back.counts, back.pending, back.na ?? {}, back.notes ?? [], back.places, back.last, undefined, undefined];
       const gone = changed.filter((i) => !(i.key in c.counts));
       if (gone.length) say.push(`Took off ${few(gone, `${gone.length} items`)}.`);
       for (const i of changed.filter((x) => x.key in c.counts)) say.push(`${cap(lower(i))} is back to ${amountText(i, c.counts[i.key])}.`);
       return false;
     }
+    if (NOT_TODAY.test(t) && !nums.length) {
+      const all = part.split(/\band\b|&/i).flatMap((p) => itemOf(p, c.items) ?? []);
+      const which = all.length ? all : [byKey(c, call.asking)].filter((i) => i != null);
+      for (const i of which) notToday(c, i);
+      const { same } = fits(t.replace(NOT_TODAY, " "), c.items);
+      if (!which.length && same.length < c.items.length) say.push(`Which one, ${same.map(lower).join(" or ")}?`);
+      return false;
+    }
+    // "Two less than yesterday", "less than five": not a number to write down.
+    if (item && /\b(?:less|fewer|more) than\b/.test(t)) return say.push(question(item)), (asking = item.key), false;
     const some = LESS.exec(t);
     const from = item ?? last;
     if (some && from && from.key in c.counts && !/\bcase/.test(t)) return less.push({ item: from, qty: Number(some[1]) }), false;
+    // "Minus 2 tofu", before there's a number to take it from.
+    if (some && item && !/\bcase/.test(t) && /\b(?:minus|subtract|off|away)\b/.test(t)) return say.push(question(item)), (asking = item.key), false;
     if (item && !nums.length && TAKE_OFF.test(t)) {
       say.push(item.key in c.counts || item.key in c.pending ? `Took off ${lower(item)}.` : "OK.");
       return drop(item), false;
@@ -221,10 +294,16 @@ function aside(c: StockCount, call: CountCall, text: string): { say: string[]; r
     }
     if (PREPARED.test(t) && /\b(?:chicken|thighs?|breasts?)\b/.test(t)) return say.push("Marinated chicken is counted later, so I left it out."), false;
     if (ELSE.test(t) && NOTHING.test(t)) {
-      const left = missing(c);
+      // "Everything else in the freezer is zero": only what's kept there.
+      const there = placeIn(part);
+      const left = missing(c).filter((i) => !there || keptIn(i, there));
       for (const i of left) c.counts[i.key] = 0;
-      return left.length && say.push(`I put zero for ${few(left, `the other ${left.length}`)}.`), false;
+      return left.length && say.push(`I put zero for ${few(left, there ? `all ${left.length}` : `the other ${left.length}`)}.`), false;
     }
+    // Something the count doesn't have, and it's gone: the manager should know.
+    const gone = !item && (OUT_OF.exec(t) ?? IS_OUT.exec(t))?.[1];
+    const other = gone ? readSpoken(`${gone} 1`, c.items) : undefined;
+    if (other?.unknown.length && !other.said.length && !other.unclear.length && !/^(?:everything|everybody|everyone|all|time|order|luck|breath)\b/.test(other.unknown[0])) return forManager(`${/\blow on\b/.test(t) ? "Low on" : "Out of"} ${other.unknown[0]}`, part, `${cap(other.unknown[0])} isn't on the list, so I noted it for your manager.`);
     if (SAME.test(t)) {
       if (!item) return say.push("I need today's numbers."), false;
       if (c.prev && item.key in c.prev) return (c.counts[item.key] = c.prev[item.key]), (call.last = item.key), false;
@@ -255,21 +334,30 @@ function aside(c: StockCount, call: CountCall, text: string): { say: string[]; r
     }
     // "The freezer is done": only what's kept there.
     const place = placeIn(part);
-    if (place && !nums.length && !item) {
+    if (place && nums.every((n) => n === "0") && !item) {
+      const there = missing(c).filter((i) => keptIn(i, place));
+      if (!PLACE_DONE.test(t) && PLACE_EMPTY.test(t)) {
+        // One wrong word would zero a whole fridge, so it's asked first.
+        call.here = undefined;
+        if (!there.length) return false;
+        call.empty = there.map((i) => i.key);
+        return say.push(`Put zero for ${few(there, `all ${there.length} items`)}?`), false;
+      }
       if (!PLACE_DONE.test(t)) {
         if (!/\b(?:back|later|skip|going|go|check|open|close|door)\b/.test(t.replace(/\bin the back\b/, ""))) call.here = place;
         return false;
       }
       call.here = undefined;
-      const left = c.items.some((i) => keptIn(i, place)) && still(c, place);
-      if (left) say.push(`In ${/^shelf/.test(place) ? place : `the ${place}`}, I still need ${left}.`);
+      if (there.length) say.push(`${inPlace(place)}, I still need ${still(c, place)}.`);
+      // A message gets an answer. On a call, silence is fine.
+      else if (call.chat) say.push("OK.");
       return false;
     }
     return true;
   });
   // "Scratch that, six" said in one go is a correction.
   const words = rest.join("").replace(new RegExp(SCRATCH.source, "gi"), "no, ").replace(/\b(?:but|and|,)?\s*(?:\w+|\d+)(?: of (?:them|those))? (?:(?:bags?|units?|bundles?) )?(?:is|are|was|were|went|has gone|have gone) (?:bad|spoiled|rotten|expired|mou?ldy|off)\b/gi, " ");
-  return say.length || less.length || words !== text ? { say, rest: words.trim(), asking, less } : null;
+  return say.length || less.length || words !== heard ? { say, rest: words.trim(), asking, less } : null;
 }
 /** Spoiled ones and "take 2 off", once the rest is saved. */
 function takeOff(c: StockCount, call: CountCall, less: { item: StockItem; qty: number }[]): string[] {
@@ -297,8 +385,10 @@ export function listFromNow(c: StockCount) {
 /** A count saved on a phone before the list changed: it carries on with today's items, and their numbers. */
 export function toTodaysList(c: StockCount, items: StockItem[]) {
   c.items = items;
+  c.na ??= {};
+  c.notes ??= [];
   const on = (key?: string) => !!key && items.some((i) => i.key === key);
-  for (const saved of [c.counts, c.pending]) for (const key of Object.keys(saved)) if (!on(key)) delete saved[key];
+  for (const saved of [c.counts, c.pending, c.na]) for (const key of Object.keys(saved)) if (!on(key)) delete saved[key];
   if (!c.call) return;
   for (const k of ["asking", "confirm", "last"] as const) if (!on(c.call[k])) c.call[k] = undefined;
 }
@@ -480,6 +570,22 @@ const PUT_DOWN = /\b(?:put|write|add|save|mark|note|count|use|take) (?:it|that|t
 function oneTurn(c: StockCount, raw: string, now: Date, own: boolean): Turn {
   if (c.call) c.call.lang = langOf(raw, c.call.lang);
   const text = toEnglish(raw, c.call?.lang ?? "en");
+  // "Put zero for ground pork?" "Yes." Anything else leaves it as it was.
+  const empty = c.call?.empty;
+  if (c.call && empty) {
+    c.call.empty = undefined;
+    const t = digits(text).trim();
+    if (YES.test(t) || PUT_DOWN.test(t)) {
+      const kept = remember(c, c.call);
+      for (const i of missing(c).filter((x) => empty.includes(x.key))) [c.counts[i.key], (c.call.said ??= {})[i.key]] = [0, raw];
+      kept();
+      const more = text.replace(/^[\s,.]*(?:\w+[\s,.!]*)/, "");
+      if (/[1-9]/.test(digits(more)) || itemOf(more, c.items)) return turn(c, more, raw, now);
+      c.call.lastAt = now.getTime();
+      return { say: allCounted(c) && !c.call.again ? (c.call.listing ? listDone(c, c.call, now).say : next(c, c.call)) : "", end: false };
+    }
+    if (NO.test(t) && !/\d/.test(t)) return { say: "OK.", end: false };
+  }
   // "600 grams of garlic is 2 units. Want me to put that down?" "Yes."
   const offer = c.call?.offer;
   const offered = byKey(c, offer?.key);
@@ -507,7 +613,7 @@ const CLAIM = /\b(?:got|put|noted|saved|set|changed|updated|marked|wrote|written
 export function voiceSaid(c: StockCount, words: string, now: Date): Turn {
   const { call } = c;
   const quiet = { say: "", end: false };
-  if (!call || call.endedAt || call.confirm || call.again) return quiet;
+  if (!call || call.endedAt || call.confirm || call.again || call.empty) return quiet;
   const text = toEnglish(words, langOf(words, call.lang));
   for (const s of text.split(/(?<=[.!?])\s+/)) {
     const t = digits(s);
@@ -546,7 +652,7 @@ function turn(c: StockCount, text: string, raw: string, now: Date): Turn {
   if (!call || call.endedAt || !call.live) return counts(c, text, raw, now);
   const kept = remember(c, call);
   const scratched = call.undo?.length ?? 0;
-  const a = aside(c, call, text);
+  const a = aside(c, call, text, raw);
   if (!a) {
     const r = counts(c, text, raw, now);
     kept();
@@ -555,8 +661,10 @@ function turn(c: StockCount, text: string, raw: string, now: Date): Turn {
   call.lastAt = now.getTime();
   const listing = !!call.listing;
   const r: Turn = /[a-z0-9]{2,}|\d/i.test(a.rest) ? counts(c, a.rest, raw, now) : { say: "", end: false };
-  const lines = [...a.say, ...takeOff(c, call, a.less)];
-  for (const i of c.items) if (a.less.some((l) => l.item === i) || (i.key in c.counts && !(call.said ?? {})[i.key])) (call.said ??= {})[i.key] = raw;
+  // "The fridge is done, that's all": what's left is said once.
+  const lines = [...a.say.filter((l) => !(/, I still need /.test(l) && r.say.includes("I still need"))), ...takeOff(c, call, a.less)];
+  if (call.empty) return { say: [r.say, ...lines].filter(Boolean).join(" "), end: r.end };
+  for (const i of c.items) if (a.less.some((l) => l.item === i) || ((i.key in c.counts || i.key in (c.na ?? {})) && !(call.said ?? {})[i.key])) (call.said ??= {})[i.key] = raw;
   if ((call.undo?.length ?? 0) >= scratched) kept();
   if (a.asking) [call.asking, call.checking] = [a.asking, false];
   if (r.end || a.asking) return { say: [r.say, ...lines].filter(Boolean).join(" "), end: r.end };
@@ -661,10 +769,16 @@ function noted(call: CountCall, key: string, before: number | undefined, qty: nu
   if (before != null && before !== qty) (call.was ??= {})[key] = before;
 }
 
-/** A number set by hand on the screen. `to`: it was for another item, so this one has to be counted again. Null: not a number KoreFi can use. */
-export function fixCount(c: StockCount, key: string, qty: number, to = key): { say: string } | null {
+/** A number set by hand on the screen, or `na`: not here today. `to`: it was for another item, so this one has to be counted again. Null: not a number KoreFi can use. */
+export function fixCount(c: StockCount, key: string, qty: number, to = key, na = false): { say: string } | null {
   const [from, item] = [byKey(c, key), byKey(c, to)];
-  if (!c.call || !from || !item || !Number.isFinite(qty) || qty < 0 || qty > 100_000) return null;
+  if (!c.call || !from || !item) return null;
+  c.call.empty = undefined;
+  if (na) {
+    notToday(c, from);
+    return fixed(c);
+  }
+  if (!Number.isFinite(qty) || qty < 0 || qty > 100_000) return null;
   const n = Math.round(qty * 100) / 100;
   const before = c.pending[to] ?? c.counts[to];
   if (from !== item) {
@@ -679,8 +793,14 @@ export function fixCount(c: StockCount, key: string, qty: number, to = key): { s
     c.fixed++;
   }
   c.counts[to] = n;
+  delete c.na?.[to];
   if (c.call.places) c.call.places[to] = { [homeOf(item)]: n };
   if (c.call.again?.key === to || c.call.again?.key === key) c.call.again = undefined;
+  return fixed(c);
+}
+/** What's next after a change by hand. */
+function fixed(c: StockCount): { say: string } {
+  if (!c.call) return { say: "" };
   // After the call: it's done again, or open for the item that lost its number.
   if (c.call.endedAt) {
     c.state = allCounted(c) ? "counted" : "asked";
@@ -693,7 +813,7 @@ export function fixCount(c: StockCount, key: string, qty: number, to = key): { s
 function finish(c: StockCount, now: Date) {
   endCall(c, now);
   const left = [...missing(c), ...c.items.filter((i) => i.key in c.pending)];
-  return { say: left.length ? `OK, I've saved what you counted. Send me ${few(left, "the rest")} when you can. Bye.` : `Thanks, ${firstName(c)}. The count is done, and your manager gets the order next. Bye.`, end: true };
+  return { say: left.length ? `OK, I've saved what you counted. Send me ${few(left, "the rest")} when you can. Bye.` : `Thanks, ${firstName(c)}. Bye.`, end: true };
 }
 
 // ───────── After the call ─────────
@@ -706,11 +826,14 @@ const lasted = (c: StockCount) => {
 /** The summaries as plain text: `staff` lists what was counted, to fix a mistake. `manager` is one line, above the order to approve. */
 export function callSummary(c: StockCount): { staff: string; manager: string } {
   const n = Object.keys(c.counts).length;
-  const left = c.items.filter((i) => !(i.key in c.counts));
+  const na = c.items.filter((i) => i.key in (c.na ?? {}));
+  const left = c.items.filter((i) => !(i.key in c.counts) && !na.includes(i));
+  const low = lowNow(c);
+  const extra = [na.length && `Not today: ${names(na.map((i) => i.name))}.`, low.length && `Low: ${low.join(", ")}.`, c.notes?.length && `Notes: ${c.notes.join("; ")}.`].filter(Boolean) as string[];
   const big = c.items.filter((i) => i.key in (c.prev ?? {}) && i.key in c.counts && Math.abs(c.counts[i.key] - c.prev![i.key]) >= 3 && (c.counts[i.key] > c.prev![i.key] * 2 || c.counts[i.key] < c.prev![i.key] / 2));
   const checks = [c.odd && `${c.odd} odd ${c.odd === 1 ? "number" : "numbers"} checked`, c.fixed && `${c.fixed} ${c.fixed === 1 ? "correction" : "corrections"}`].filter(Boolean).join(", ");
   return {
-    staff: [`${left.length ? "🧺" : "✅"} ${n} of ${c.items.length} counted for ${c.outlet}`, ...c.items.filter((i) => i.key in c.counts).map((i) => `• ${i.name} ${amountText(i, c.counts[i.key])}`), ...(left.length ? [`Not counted: ${names(left.map((i) => i.name))}`] : []), "Wrong one? Just say or type it again."].join("\n"),
-    manager: `📞 ${firstName(c)} counted ${left.length ? `${n} of ${c.items.length}` : `all ${n}`} items by call in ${lasted(c)}.${checks ? ` ${checks}.` : ""}${big.length ? ` Big changes since the last count: ${big.map((i) => `${lower(i)} ${fmtNum(c.prev![i.key])} to ${fmtNum(c.counts[i.key])}`).join(", ")}.` : ""}`,
+    staff: [`${left.length ? "🧺" : "✅"} ${n} of ${c.items.length} counted for ${c.outlet}`, ...c.items.filter((i) => i.key in c.counts).map((i) => `• ${i.name} ${amountText(i, c.counts[i.key])}`), ...(left.length ? [`Not counted: ${names(left.map((i) => i.name))}`] : []), ...extra, "Wrong one? Just say or type it again."].join("\n"),
+    manager: `📞 ${firstName(c)} counted ${left.length ? `${n} of ${c.items.length}` : `all ${n}`} items by call in ${lasted(c)}.${checks ? ` ${checks}.` : ""}${big.length ? ` Big changes since the last count: ${big.map((i) => `${lower(i)} ${fmtNum(c.prev![i.key])} to ${fmtNum(c.counts[i.key])}`).join(", ")}.` : ""}${extra.map((x) => ` ${x}`).join("")}`,
   };
 }

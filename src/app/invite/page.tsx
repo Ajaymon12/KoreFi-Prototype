@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import { TextField } from "@/components/ui/TextField";
 import { GlassPage, glassField, glassPrimary, glassSecondary } from "@/components/onboarding/GlassPage";
+import { isPhone } from "@/components/moncafe/mobile/InstallGuide";
 import { PhoneAuth, PhoneField, PhoneForm, phoneLink } from "@/components/moncafe/mobile/PhoneAuth";
 import { Button } from "@/components/moncafe/mobile/phoneParts";
 import { PasswordField } from "@/components/onboarding/PasswordField";
@@ -30,8 +31,10 @@ export default function Invite() {
 }
 
 function OpenLink() {
-  // Staff only have the phone app, so their links open in its look.
-  const phone = useSearchParams().get("for") === "phone";
+  // Staff only have the phone app, so their links open in its look. So does anyone's on a phone.
+  const staff = useSearchParams().get("for") === "phone";
+  const [onPhone, setOnPhone] = useState(false);
+  const phone = staff || onPhone;
   const [link, setLink] = useState<Found | null>(null);
   const [bad, setBad] = useState("");
   const [error, setError] = useState("");
@@ -40,6 +43,7 @@ function OpenLink() {
     let alive = true;
     void send<Found>({}).then((r) => {
       if (!alive) return;
+      setOnPhone(isPhone());
       if (r.data) setLink(r.data);
       else setBad(r.error!);
     });
@@ -56,7 +60,7 @@ function OpenLink() {
     const r = await send({ password: f.get("password"), name: f.get("name") ?? undefined });
     if (r.data) {
       if (link?.kind === "join") startAtMonCafe();
-      return window.location.assign(phone ? "/mobile" : "/");
+      return window.location.assign(staff ? "/mobile" : "/");
     }
     setBusy(false);
     if (r.status === 410) setBad(r.error!);
@@ -67,7 +71,7 @@ function OpenLink() {
   if (phone)
     return bad ? (
       <PhoneAuth title="This link doesn’t work" detail={<span role="alert">{bad}</span>}>
-        <Link href="/access?next=/mobile" className={phoneLink}>Sign in</Link>
+        <Link href={staff ? "/access?next=/mobile" : "/access"} className={phoneLink}>Sign in</Link>
         <Link href="/forgot" className={phoneLink}>Get a new password link</Link>
       </PhoneAuth>
     ) : !link ? (

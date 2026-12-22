@@ -25,6 +25,11 @@ const ES_UNITS = "bolsas?|cajas?|unidad(?:es)?|manojos?|atados?|libras?|kilos?|b
 
 /** In order: longer phrases before the words inside them. */
 const ES: [RegExp, string][] = [
+  // For the manager, and not today.
+  [/\b(?:dile|avisa(?:le)?|avisale)(?: al?| a la)? (?:gerente|jefe|jefa|encargad[oa])(?: que)?/g, "tell the manager"],
+  [/\bque (?:nos )?hace falta/g, "what's left"],
+  [/\b(?:necesitamos|necesito|(?:nos )?hacen? falta|hay que comprar)\b/g, "we need"],
+  [/\b(?:no aplica|hoy no(?: hay que contar)?|no usamos|no se usa)\b/g, "not applicable"],
   // Questions.
   [/\b(?:que tan grande|de que tamano|que tamano|cuanto pesa|cuanto trae|cuanto tiene)(?: (?:es|son|tiene))?/g, "how big is"],
   [/\bcuant[oa]s (?:hay|vienen|trae)?/g, "how many"],
@@ -49,6 +54,7 @@ const ES: [RegExp, string][] = [
   [/\botr[oa]s?\b/g, "another"],
   [/\b(?:agrega|suma|anade)(?:le)?\b/g, "add"],
   [/\bmas (?=\d)/g, "plus "],
+  [/\bmenos (?=\d)/g, "minus "],
   [/\bmas\b/g, "more"],
   [/\b(?:se acabaron|se acabo|ya no hay|no hay|no queda(?:n)?|no tenemos|sin)\b/g, "out of"],
   [/\b(?:ningun[oa]?|nada)\b/g, "none"],
@@ -74,6 +80,9 @@ const ES: [RegExp, string][] = [
   [/\b(?:en (?:el|la) |el |la )?(?:refrigerador|refri|nevera|frigorifico)/g, "in the fridge"],
   [/\b(?:en el |el )?cuarto frio/g, "in the walk-in"],
   [/\b(?:en la |la )?linea/g, "on the line"],
+  [/\b(?:en (?:el|la) |el |la )?(?:(?:estante|repisa) )?(?:principal|main) (?=\d)/g, "on main "],
+  [/\b(?:en la |la )?oficina/g, "in the office"],
+  [/\b(?:esta|estan) vaci[oa]s?\b/g, "is empty"],
   [/\b(?:en (?:el|la) |el |la )?(?:estante|repisa)/g, "on the shelf"],
   // Units and small words.
   [/\bbolsas\b/g, "bags"], [/\bbolsa\b/g, "bag"], [/\bcajas\b/g, "cases"], [/\bcaja\b/g, "case"],
@@ -109,6 +118,7 @@ const TH_N = Object.keys(TH_DIGIT).join("|");
 const TH_UNITS = "ถุง|ลัง|กล่อง|กำ|มัด|ขวด|กระปุก|ก้อน|แพ็ค|แพ็ก|ห่อ|อัน|ชิ้น|หน่วย|กิโลกรัม|กิโล|กรัม|ปอนด์|ออนซ์";
 const TH: [string, string][] = [
   // Questions and the whole count.
+  ["บอกผู้จัดการ", "tell the manager"], ["ต้องการ", "we need"], ["ต้องซื้อ", "we need"], ["ไม่ต้องนับ", "not applicable"], ["วันนี้ไม่ใช้", "not applicable"], ["ลบด้วย", "minus"], ["ว่างเปล่า", "is empty"], ["ออฟฟิศ", "in the office"],
   ["หยุดพูด", "stop talking"], ["เงียบ", "stop talking"], ["วางสาย", "stop"], ["หยุด", "stop"], ["พอแล้ว", "stop"],
   ["อยู่ที่ไหน", "Q:where is"], ["อยู่ตรงไหน", "Q:where is"], ["อยู่ไหน", "Q:where is"],
   ["ใหญ่แค่ไหน", "Q:how big is"], ["ขนาดเท่าไหร่", "Q:how big is"], ["ขนาดเท่าไร", "Q:how big is"], ["หนักเท่าไหร่", "Q:how big is"], ["หนักเท่าไร", "Q:how big is"], ["กี่กรัม", "Q:how big is"], ["กี่ปอนด์", "Q:how big is"],
@@ -174,7 +184,7 @@ const NAMES: Record<string, [string, string]> = {
 const UNITS: Record<string, [string, string]> = {
   bag: ["bolsa", "ถุง"], bags: ["bolsas", "ถุง"], unit: ["unidad", "หน่วย"], units: ["unidades", "หน่วย"], bundle: ["manojo", "กำ"], bundles: ["manojos", "กำ"], case: ["caja", "ลัง"], cases: ["cajas", "ลัง"],
   pounds: ["libras", "ปอนด์"], pound: ["libra", "ปอนด์"], lb: ["libras", "ปอนด์"], kilos: ["kilos", "กิโล"], kilo: ["kilo", "กิโล"], grams: ["gramos", "กรัม"], ounces: ["onzas", "ออนซ์"], liters: ["litros", "ลิตร"], gallons: ["galones", "แกลลอน"],
-  freezer: ["el congelador", "ช่องแช่แข็ง"], refrigerator: ["el refrigerador", "ตู้เย็น"], fridge: ["el refrigerador", "ตู้เย็น"], "walk-in": ["el cuarto frío", "ห้องเย็น"], line: ["la línea", "ในครัว"],
+  freezer: ["el congelador", "ช่องแช่แข็ง"], refrigerator: ["el refrigerador", "ตู้เย็น"], fridge: ["el refrigerador", "ตู้เย็น"], "walk-in": ["el cuarto frío", "ห้องเย็น"], line: ["la línea", "ในครัว"], shelf: ["el estante", "ชั้นวาง"], office: ["la oficina", "ออฟฟิศ"], minimum: ["mínimo", "ขั้นต่ำ"],
 };
 const NAME_RE = new RegExp(`\\b(${Object.keys(NAMES).sort((a, b) => b.length - a.length).join("|")})\\b`, "gi");
 /** Names, units and lists inside a line. */
@@ -183,6 +193,7 @@ const words = (s: string, at: 0 | 1) =>
     .replace(NAME_RE, (n) => NAMES[n.toLowerCase()][at])
     .replace(new RegExp(`\\b(${Object.keys(UNITS).sort((a, b) => b.length - a.length).join("|")})\\b`, "g"), (u) => UNITS[u][at])
     .replace(/\bthe other (\d+)/g, at ? "อีก $1 รายการ" : "los otros $1")
+    .replace(/\ball (\d+)(?: items)?/g, at ? "ทั้ง $1 รายการ" : "los $1 productos")
     .replace(/\bthe rest\b/g, at ? "ที่เหลือ" : "el resto")
     .replace(/\ba few more\b/g, at ? "อีกบางรายการ" : "algunos más")
     .replace(/\bof\b ?/g, at ? "" : "de ")
@@ -201,13 +212,14 @@ const LINES: [RegExp, string, string][] = [
   [/^Tell me what you have, in any order\.$/, "Dime lo que tienes, en cualquier orden.", "บอกได้เลยว่ามีอะไรบ้าง เรียงยังไงก็ได้"],
   [/^Tell me the rest, in any order\.$/, "Dime el resto, en cualquier orden.", "บอกที่เหลือได้เลย เรียงยังไงก็ได้"],
   [/^I still need (.+)\.$/, "Todavía falta: $1.", "ยังขาด $1"],
-  [/^In (?:the )?(.+), I still need (.+)\.$/, "En $1 todavía falta: $2.", "ใน$1 ยังขาด $2"],
+  [/^(?:In|On) (?:the )?(.+), I still need (.+)\.$/, "En $1 todavía falta: $2.", "ใน$1 ยังขาด $2"],
   [/^(.+), (.+) in all\.$/, "$1: $2 en total.", "$1 รวม $2"],
   [/^(.+) is (.+) already\.$/, "Ya tengo $1: $2.", "$1 มี $2 อยู่แล้ว"],
   [/^Add (.+), or change it to (.+)\?$/, "¿Sumo $1 o lo cambio a $2?", "เพิ่มอีก $1 หรือเปลี่ยนเป็น $2"],
   [/^Changed (.+) to (.+)\.$/, "Cambié $1 a $2.", "เปลี่ยน $1 เป็น $2 แล้ว"],
   [/^Changed it\.$/, "Cambiado.", "เปลี่ยนแล้ว"],
   [/^Moved (.+) to (.+)\.$/, "Pasé $1 a $2.", "ย้าย $1 ไปที่ $2 แล้ว"],
+  [/^Took off the note\.$/, "Quité la nota.", "ลบโน้ตแล้ว"],
   [/^Took off (.+)\.$/, "Quité $1.", "ลบ $1 แล้ว"],
   [/^(.+) is back to (.+)\.$/, "$1 vuelve a $2.", "$1 กลับเป็น $2"],
   [/^There's nothing to undo\.$/, "No hay nada que borrar.", "ไม่มีอะไรให้ลบ"],
@@ -236,6 +248,13 @@ const LINES: [RegExp, string, string][] = [
   [/^Want me to put that down\?$/, "¿Lo anoto?", "ให้จดไว้ไหม"],
   [/^I have (.+) at (.+)\.$/, "Tengo $1: $2.", "จด $1 ไว้ $2"],
   [/^Change it to (.+)\?$/, "¿Lo cambio a $1?", "เปลี่ยนเป็น $1 ไหม"],
+  [/^(.+) isn't on the list, so I noted it for your manager\.$/, "$1 no está en la lista, así que lo anoté para tu gerente.", "$1 ไม่อยู่ในรายการ จดไว้ให้ผู้จัดการแล้ว"],
+  [/^Noted for your manager\.$/, "Anotado para tu gerente.", "จดไว้ให้ผู้จัดการแล้ว"],
+  [/^Put zero for (.+)\?$/, "¿Pongo cero en $1?", "ใส่ศูนย์ให้ $1 ไหม"],
+  [/^Which one, (.+)\?$/, "¿Cuál, $1?", "อันไหน $1"],
+  [/^Low: (.+)\.$/, "Queda poco: $1.", "ใกล้หมด $1"],
+  [/^Nothing is low so far\.$/, "Por ahora no falta nada.", "ตอนนี้ยังไม่มีอะไรใกล้หมด"],
+  [/^The minimum for (.+) is (.+)\.$/, "El mínimo de $1 es $2.", "ขั้นต่ำของ $1 คือ $2"],
   [/^(.+) isn't on the list\.$/, "$1 no está en la lista.", "$1 ไม่อยู่ในรายการ"],
   [/^I don't have (.+) on today's list\.$/, "No tengo $1 en la lista de hoy.", "$1 ไม่อยู่ในรายการวันนี้"],
   [/^Sorry, I didn't catch that\.$/, "Perdón, no te entendí.", "ขอโทษ ฟังไม่ทัน"],
@@ -244,13 +263,12 @@ const LINES: [RegExp, string, string][] = [
   [/^OK, I've saved what you counted\.$/, "Bien, guardé lo que contaste.", "บันทึกที่นับแล้ว"],
   [/^Send me (.+) when you can\.$/, "Mándame $1 cuando puedas.", "ส่ง $1 มาได้เมื่อพร้อม"],
   [/^Thanks, (.+)\.$/, "Gracias, $1.", "ขอบคุณ $1"],
-  [/^The count is done, and your manager gets the order next\.$/, "El conteo está listo y tu gerente recibe el pedido.", "นับเสร็จแล้ว ผู้จัดการจะได้รับใบสั่งของต่อไป"],
   [/^Bye\.$/, "Adiós.", "แล้วเจอกัน"],
   // Answers to questions.
   [/^One (.+?) of (.+) is (.+)\.$/, "1 $1 de $2 son $3.", "$2 1 $1 คือ $3"],
   [/^A case of (.+) is (.+)\.$/, "Una caja de $1 trae $2.", "$1 1 ลัง มี $2"],
   [/^(.+) (?:is|are) in the (.+)\.$/, "$1: en $2.", "$1 อยู่ใน$2"],
-  [/^(.+) (?:is|are) on (?:main )?shelf (\d+)\.$/, "$1: en el estante $2.", "$1 อยู่บนชั้น $2"],
+  [/^(.+) (?:is|are) on (Main \d+)\.$/, "$1: en $2.", "$1 อยู่ที่ $2"],
   [/^([\d.,]+ .+) is ([\d.,]+ .+)\.$/, "$1 son $2.", "$1 เท่ากับ $2"],
   [/^You said (.+)\.$/, "Dijiste $1.", "คุณบอกว่า $1"],
   [/^So far: (.+)\.$/, "Hasta ahora: $1.", "ตอนนี้มี $1"],
@@ -264,9 +282,11 @@ const LINES: [RegExp, string, string][] = [
   [/^Yes, I'm listening\.$/, "Sí, te escucho.", "ฟังอยู่"],
   [/^Not yet\.$/, "Todavía no.", "ยังไม่มี"],
   // The chat's own lines.
-  [/^That's all (\d+) items\.$/, "Son los $1 productos.", "ครบทั้ง $1 รายการ"],
-  [/^Sent\.$/, "Enviado.", "ส่งแล้ว"],
-  [/^Shall I send the count to (.+)\?$/, "¿Le mando el conteo a $1?", "ส่งให้ $1 เลยไหม"],
+  [/^Here[’']s your count\.$/, "Este es tu conteo.", "นี่คือที่นับได้"],
+  [/^If it looks right, can I share it with (.+)\?$/, "Si está bien, ¿lo comparto con $1?", "ถ้าถูกต้อง ส่งให้ $1 เลยไหม"],
+  [/^You counted (\d+) of (\d+)\.$/, "Contaste $1 de $2.", "นับแล้ว $1 จาก $2"],
+  [/^Can I share that with (.+)\?$/, "¿Lo comparto con $1?", "ส่งให้ $1 เลยไหม"],
+  [/^Shared with (.+), and the stock is updated\.$/, "Compartido con $1, y el inventario está actualizado.", "ส่งให้ $1 แล้ว และอัปเดตสต็อกแล้ว"],
   [/^Carry on when you're ready\.$/, "Sigue cuando quieras.", "นับต่อได้เมื่อพร้อม"],
   [/^Did you say ([\d.,]+) (units|bags|bundles) of (.+)\?$/, "¿Dijiste $1 $2 de $3?", "$3 $1 $2 ใช่ไหม"],
   [/^Did you say ([\d.,]+) (.+)\?$/, "¿Dijiste $1 $2?", "$2 $1 ใช่ไหม"],
@@ -275,8 +295,6 @@ const LINES: [RegExp, string, string][] = [
   [/^I didn[’']t find a count in that\.$/, "No encontré un número ahí.", "ไม่เจอจำนวนในข้อความ"],
   [/^Send the item and how many, like “tofu 7”\.$/, "Manda el producto y cuántos hay, como “tofu 7”.", "ส่งชื่อของและจำนวน เช่น “เต้าหู้ 7”"],
   [/^Still to count: (.+)\.$/, "Falta contar: $1.", "ยังไม่ได้นับ $1"],
-  [/^Here[’']s what I heard\.$/, "Esto es lo que escuché.", "นี่คือที่ได้ยิน"],
-  [/^All correct\?$/, "¿Todo correcto?", "ถูกต้องไหม"],
   [/^Here[’']s the list\.$/, "Aquí está la lista.", "นี่คือรายการ"],
   [/^I[’']ve saved what you counted\.$/, "Guardé lo que contaste.", "บันทึกที่นับแล้ว"],
 ];
@@ -306,6 +324,10 @@ export function inLanguage(line: string, lang: Lang): string {
 const SCREEN = {
   title: ["Today’s list", "La lista de hoy", "รายการวันนี้"], counted: ["All counted", "Todo contado", "นับครบแล้ว"], change: ["Tap one to change it", "Toca uno para cambiarlo", "แตะเพื่อแก้ไข"],
   all: ["That’s all", "Eso es todo", "เท่านี้"], finish: ["Finish without the rest", "Terminar sin el resto", "จบโดยไม่นับที่เหลือ"], yes: ["Yes, that’s right", "Sí, está bien", "ใช่ ถูกต้อง"], no: ["No", "No", "ไม่ใช่"],
+  low: ["Low", "Queda poco", "ใกล้หมด"], notes: ["Notes for your manager", "Notas para tu gerente", "ข้อความถึงผู้จัดการ"], shared: ["Shared with your manager", "Compartido con tu gerente", "ส่งให้ผู้จัดการแล้ว"], na: ["Not today", "Hoy no", "วันนี้ไม่นับ"], zero: ["Yes, zero", "Sí, cero", "ใช่ ศูนย์"],
   add: ["Add", "Suma", "เพิ่ม"], changeTo: ["Change to", "Cambia a", "เปลี่ยนเป็น"], listening: ["Listening", "Escuchando", "กำลังฟัง"], offline: ["No signal. Keep counting, it’s saved on this phone.", "Sin señal. Sigue contando, se guarda en este teléfono.", "ไม่มีสัญญาณ นับต่อได้ เก็บไว้ในเครื่องนี้"],
 } as const;
 export const screenWord = (k: keyof typeof SCREEN, lang: Lang) => SCREEN[k][lang === "en" ? 0 : lang === "es" ? 1 : 2];
+
+const ZONES: Record<string, [string, string]> = { Freezer: ["Congelador", "ช่องแช่แข็ง"], Refrigerator: ["Refrigerador", "ตู้เย็น"], Office: ["Oficina", "ออฟฟิศ"] };
+export const zoneName = (zone: string, lang: Lang) => (lang === "en" ? zone : (ZONES[zone]?.[lang === "es" ? 0 : 1] ?? zone));

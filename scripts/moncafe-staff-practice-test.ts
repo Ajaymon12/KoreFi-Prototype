@@ -188,8 +188,8 @@ const done = (name: string, p: ReturnType<typeof phone>) => {
 }
 {
   const p = phone();
-  const item = (name: string, count: number | null, odd: number | null = null) => ({ key: name, name, unit: "", units: "", pack: 1, group: "", count, at: 0, size: "", place: "", odd, said: "", was: null });
-  const say = (r: Partial<CountCallReply>, call = false) => (p.run({ do: "counted", call, reply: { state: "", heard: "", answer: "", sig: "", end: false, checking: false, listing: false, rest: false, asking: "", again: null, lang: "en", loose: false, done: false, outlet: "Hyde Park", person: "Nora Kim", items: [], summary: null, ...r } }), p.wait(), p.last("stock"));
+  const item = (name: string, count: number | null, odd: number | null = null) => ({ key: name, name, unit: "", units: "", pack: 1, group: "", count, at: 0, size: "", place: "", odd, na: false, low: null as number | null, said: "", was: null });
+  const say = (r: Partial<CountCallReply>, call = false) => (p.run({ do: "counted", call, reply: { state: "", heard: "", answer: "", sig: "", end: false, checking: false, listing: false, rest: false, asking: "", empty: false, again: null, lang: "en", loose: false, done: false, outlet: "Hyde Park", person: "Nora Kim", items: [], notes: [], summary: null, ...r } }), p.wait(), p.last("stock"));
   p.moment("count");
   p.run({ do: "text", chat: "stock", text: "20 butter croissants" });
   assert.deepEqual(p.effect, { do: "count", text: "20 butter croissants" });
@@ -197,16 +197,38 @@ const done = (name: string, p: ReturnType<typeof phone>) => {
   p.run({ do: "text", chat: "stock", text: "No, 15" });
   assert.deepEqual(p.effect, { do: "count", text: "No, 15" });
   const all = [item("Avocados", 15)];
-  assert.equal(say({ done: true, checking: true, items: all }), "Here’s what I heard. All correct?");
+  // The count is a card, and the manager gets it only after a yes.
+  const askAll = "Here’s your count. If it looks right, can I share it with Marcus?";
+  const cards = () => p.s.chats.stock.filter((m) => m.card);
+  assert.equal(say({ done: true, checking: true, items: all }), askAll);
   assert.deepEqual(countRows(all), [{ item: "Avocados", value: "15" }]);
-  p.tap("stock", "Change something");
-  assert.deepEqual(p.effect, { do: "see-count" });
-  assert.ok(openAsk(p.s, "stock"), "still waiting to be sent");
-  p.tap("stock", "Yes, send it to Marcus");
-  assert.deepEqual(p.effect, { do: "count", text: "Yes" });
-  assert.equal(say({ done: true, end: true, items: all }), "Sent. Thanks, Nora.");
+  p.tap("stock", "Not yet");
+  assert.equal(p.effect, undefined);
+  p.wait();
+  assert.match(p.last("stock"), /haven’t shared it/);
+  assert.equal(due(p.s)?.id, "count", "still to do");
+  // Changed first: one card, with the new number.
+  assert.equal(say({ done: true, end: true, items: [item("Avocados", 16)] }), askAll);
+  assert.deepEqual(cards().map((m) => [m.card!.items[0].count, m.card!.shared]), [[16, undefined]]);
+  p.run({ do: "text", chat: "stock", text: "yes share it" });
+  assert.deepEqual(p.effect, { do: "share" });
+  // No signal: the question is open again.
+  p.run({ do: "not-shared" });
+  assert.equal(openAsk(p.s, "stock")?.ask, "count");
+  p.tap("stock", "Yes, share it with Marcus");
+  assert.deepEqual(p.effect, { do: "share" });
+  p.run({ do: "shared", look: true });
+  p.wait();
+  assert.equal(p.last("stock"), "Shared with Marcus, and the stock is updated. Thanks, Nora.");
+  assert.ok(cards()[0].card!.shared);
   assert.equal(due(p.s), undefined);
-  assert.equal(say({ done: true, items: all }, true), "That’s all 1 items. Shall I send the count to Marcus?");
+  p.tap("stock", "See what Marcus sees");
+  assert.deepEqual(p.effect, { do: "see-stock" });
+  assert.equal(say({ done: true, end: true, items: all }, true), askAll);
+  assert.equal(cards().length, 2, "the shared one stays");
+  p.run({ do: "shared", look: false });
+  p.wait();
+  assert.equal(openAsk(p.s, "stock"), undefined, "staff aren't offered the manager's side");
   // The list in any order: what was heard, how far, and never the next item.
   const list = (names: string[]) => names.map((x) => item(x, null));
   const long = [{ ...item("Tofu", 55), said: "tofu 55" }, ...list(["Matcha", "Oat milk", "Cilantro", "Avocados", "Thai basil"])];
@@ -218,15 +240,29 @@ const done = (name: string, p: ReturnType<typeof phone>) => {
   assert.equal(say({ listing: true, heard: "3", loose: true, answer: "Which item is that for?", items: long }), "Which item is that for?");
   assert.equal(say({ listing: true, rest: true, heard: "that's all", answer: "I still need a few more. Tell me the rest, in any order.", items: long }), "Still to count: matcha, oat milk, cilantro, avocados and thai basil.");
   {
-    const item = (name: string, count: number | null) => ({ key: name, name, unit: "", units: "", pack: 1, group: "", count, at: -1, size: "", place: "", odd: null, said: "", was: null });
+    const item = (name: string, count: number | null) => ({ key: name, name, unit: "", units: "", pack: 1, group: "", count, at: -1, size: "", place: "", odd: null, na: false, low: null as number | null, said: "", was: null });
     const text = say({ listing: true, heard: "Give me the list", items: [item("Tofu", 5), item("Matcha", null)] });
     assert.equal(text, "Here’s the list. Send me the rest in any order.");
     assert.deepEqual(p.s.chats.stock.at(-1)!.rows, [{ item: "Matcha", value: "Not counted" }, { item: "Tofu", value: "5" }]);
     say({ listing: true, rest: true, answer: "I still need matcha.", items: [item("Tofu", 5), item("Matcha", null)] });
   }
+  // Low once it's over, "not today" isn't missing, and an empty zone is a yes or no.
+  assert.equal(say({ listing: true, heard: "matcha na", items: [{ ...item("Matcha", null), na: true, said: "matcha na" }, ...list(["Tofu"])] }), "Got it. Still to count: tofu.");
+  assert.deepEqual(p.s.chats.stock.at(-1)!.rows, [{ item: "Matcha", value: "Not today" }]);
+  assert.equal(say({ listing: true, empty: true, heard: "nothing in the freezer", answer: "Put zero for ground pork?", items: long }), "Put zero for ground pork?");
+  p.tap("stock", "Yes, zero");
+  assert.deepEqual(p.effect, { do: "count", text: "Yes" });
+  say({ listing: true, rest: true, answer: "I still need matcha.", items: long });
   p.tap("stock", "Finish without the rest");
   assert.deepEqual(p.effect, { do: "count", text: "That’s all" });
-  assert.equal(say({ end: true, heard: "That’s all", items: long }), "I’ve saved what you counted. Send me the rest when you can.");
+  assert.equal(say({ end: true, heard: "That’s all", items: list(["Tofu"]) }), "I’ve saved what you counted. Send me the rest when you can.");
+  // Part of it can be shared too, or carried on.
+  assert.equal(say({ end: true, heard: "That’s all", items: long }, true), "You counted 1 of 6. Can I share that with Marcus?");
+  p.tap("stock", "Carry on the call");
+  assert.deepEqual(p.effect, { do: "call-count" });
+  p.run({ do: "shared", look: false });
+  p.wait();
+  assert.match(p.last("stock"), /Send me the rest when you can\.$/);
   done("The stock count", p);
 }
 {

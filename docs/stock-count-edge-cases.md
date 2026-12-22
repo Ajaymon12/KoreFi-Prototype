@@ -19,7 +19,7 @@ Rules that hold throughout: staff say the list in any order, KoreFi never goes i
 | Marinated chicken | "2 bags marinating" | Leaves it out: it's counted later |
 | Talk with coworkers | "order 5 more tofu", "table 12 needs two waters" | Ignores it |
 | Misheard names | "toe food", "tie basil" | Reads them as tofu and thai basil |
-| Very different from last time | More than 3 times the last count, and at least 5 more | Checks the number; the manager's summary lists big changes |
+| Very different from last time | "tofu 36" after 6 last time | Saves it if it's within the item's limit; the manager's summary lists big changes |
 | Spanish or Thai | "tofu siete" | Understands and answers in that language |
 | No signal in the walk-in | Anything | The phone records it and sends it when there's signal |
 | The phone locks | Nothing | The call pauses and carries on when they're back. After 10 minutes it ends, and the count is kept |
@@ -27,7 +27,6 @@ Rules that hold throughout: staff say the list in any order, KoreFi never goes i
 ## Known limits
 
 - Speech waiting for signal is lost if the app is closed first, and the page needs signal to open.
-- "More than usual" uses guessed limits until there are real ones for each item.
 - Two people counting at once make two separate counts.
 - Spanish and Thai use fixed word lists that no native speaker has checked yet.
 
@@ -40,3 +39,29 @@ Rules that hold throughout: staff say the list in any order, KoreFi never goes i
 - **Stop** ends the call at once and keeps the count. "Stop talking" only makes KoreFi quiet. "That's all" still names what's missing.
 - **OpenAI Live's own words** are checked against the count: an item with no number gets it, and a different number is asked about.
 - **Limit:** the free voice can't hear "stop" while it is speaking.
+
+## Zones, taking away, limits, low stock, notes and "not today" (22 December 2026)
+
+| What happens | What staff say | What KoreFi does |
+|---|---|---|
+| Zones | "main 2, fried shallot 8" | The list is grouped by zone (Main 1, Main 2, Freezer, Refrigerator), with a tick when one is finished. Any order works |
+| A zone is done | "main 2 is done" | Names only what's missing there. Quiet if nothing is |
+| A zone is empty | "nothing in the freezer" | "Put zero for ground pork?" Only a yes saves it |
+| Taking away | "4 cases minus 8", "2 cases, 3 short", "=12*3-2" | Works it out |
+| Not a number to save | "2 less than yesterday", "minus 2 tofu" with no count yet | Asks how many |
+| Far too many | "thai basil fifteen" | Checks it. Each item's limit is a little above the most the kitchen has written down |
+| Low stock | "what's low?" | Lists what is under its minimum. Also shown once at the end |
+| Something is needed | "we need cornstarch", "tell the manager the scale is broken" | Saves a note in their own words |
+| Not on the list, and gone | "out of oyster sauce" | Says it isn't on the list, and notes it |
+| Not here today | "cilantro NA", or the Not today button | Not zero, and not missing |
+
+- The limits and minimums are in `src/lib/moncafe/stockList.ts` ("low under", "check over"). They don't change ordering. The minimums are one outlet's; each outlet needs its own.
+- Waiting for the kitchen's answers: packaging boxes, trays and tubs, and the marinated chicken count.
+
+## Sharing the count with the manager
+
+- When everything has a number (or staff finish without the rest), the chat shows the count as a card: items by zone with pictures, low marks, "Not today" and notes. Tapping a number changes it.
+- KoreFi asks "can I share it with Marcus?". Nothing is shared without a yes. "Not yet" keeps the count as it is.
+- Sharing updates the outlet's stock (`server/stock.ts`, `/api/moncafe/stock`). Items left out of a count keep the number and date they had. Sharing the same count again corrects it.
+- The manager view (`mobile/stockParts.tsx`) checks for a new count every 8 seconds. Signed-in staff can't open it.
+- Not connected: the Inventory agent's orders and the desktop Stock & orders dashboard. The manager isn't messaged.

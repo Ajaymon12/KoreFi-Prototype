@@ -29,6 +29,9 @@ export function savedAccess(m: { role?: unknown; admin?: unknown; outlets?: unkn
   return isRole(role) || role === "viewer" ? accessFor(role, m.admin, m.outlets) : null;
 }
 
+/** Set when a manager on a phone asks for the full workspace; until the browser closes, / no longer opens the phone app. */
+export const FULL_COOKIE = "kf_full";
+
 /** What a route or a button takes. Staff reach only what asks for "staff". */
 const LEVELS = ["staff", "viewer", "editor", "admin"] as const;
 export type Level = (typeof LEVELS)[number];
