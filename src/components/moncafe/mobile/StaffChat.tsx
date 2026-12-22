@@ -9,6 +9,7 @@ import { chatName, typing, type ChatId, type Msg, type StaffState } from "@/lib/
 import { LanguagePicker, langName, ModelPicker, modelName, type ModelKind } from "./countSheets";
 import { css, Notice, RoundButton, Row, Sheet } from "./phoneParts";
 import { Art, clock, length, Picture, ShiftLine, staff, TabIcon } from "./staffParts";
+import { StockCard } from "./stockParts";
 
 const Img = ({ name, w, h }: { name: string; w: number; h: number }) => (
   // eslint-disable-next-line @next/next/no-img-element -- a tiny local icon
@@ -27,11 +28,13 @@ type Props = {
   onCall: () => void;
   onTap: (m: Msg, choice: string) => void;
   onTask: (m: Msg, i: number) => void;
+  /** Changing a number on the count's card. */
+  onFix: (key: string) => void;
   onSend: Send;
 };
 export type Send = { text: (t: string) => void; voice: (b: Blob, seconds: number) => void; photo: (f: Blob) => void };
 
-export function StaffChat({ state, chat, busy, problem, sounds, record, onBack, onCall, onTap, onTask, onSend }: Props) {
+export function StaffChat({ state, chat, busy, problem, sounds, record, onBack, onCall, onTap, onTask, onFix, onSend }: Props) {
   const scroll = useRef<HTMLDivElement>(null);
   const [small, setSmall] = useState(false);
   const msgs = state.chats[chat];
@@ -67,7 +70,7 @@ export function StaffChat({ state, chat, busy, problem, sounds, record, onBack, 
         <div className={staff.thread} aria-live="polite">
           <p className={staff.day}>Practice, today</p>
           {msgs.map((m) => (
-            <Message key={m.id} m={m} team={team} sound={sounds[m.id]} onTap={onTap} onTask={onTask} />
+            <Message key={m.id} m={m} team={team} sound={sounds[m.id]} onTap={onTap} onTask={onTask} onFix={onFix} />
           ))}
           {thinking && (
             <div className={staff.from} role="status" aria-label="KoreFi is typing">
@@ -86,7 +89,7 @@ export function StaffChat({ state, chat, busy, problem, sounds, record, onBack, 
 
 const UsersIcon = () => <span className={staff.tab} style={{ flex: "none" }}><TabIcon name="users" /></span>;
 
-function Message({ m, team, sound, onTap, onTask }: { m: Msg; team: boolean; sound?: string; onTap: Props["onTap"]; onTask: Props["onTask"] }) {
+function Message({ m, team, sound, onTap, onTask, onFix }: { m: Msg; team: boolean; sound?: string; onFix: Props["onFix"]; onTap: Props["onTap"]; onTask: Props["onTask"] }) {
   const you = m.who === "you";
   const time = (
     <span className={staff.time}>
@@ -117,6 +120,7 @@ function Message({ m, team, sound, onTap, onTask }: { m: Msg; team: boolean; sou
     );
   return (
     <>
+      {m.card && <StockCard card={m.card} onFix={m.card.shared ? undefined : onFix} />}
       <div className={you ? staff.mine : `${staff.from} ${m.rows || m.tasks ? staff.wide : ""}`}>
         {team && !you && <p className="mb-0.5 text-[13px] leading-[18px] font-medium text-[#b84a06]">{m.who === "korefi" ? "KoreFi" : m.who}</p>}
         <div className={staff.said}>

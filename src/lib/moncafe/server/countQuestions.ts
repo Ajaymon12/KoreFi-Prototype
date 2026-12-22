@@ -6,7 +6,7 @@ import type { Knowledge } from "../knowledge";
 import { amountText, convert, fmtNum, fromCountUnits, isMeasure, matchName, sizeText, toCountUnits, unitName, type StockItem } from "../inventory";
 import type { Lang } from "../languages";
 import type { ChatModelId } from "../models";
-import { ALIASES, digits, FILLER, fits, placeIn, placeKey, UNIT_RE } from "../spoken";
+import { ALIASES, digits, FILLER, fits, placeIn, placeKey, PLACES, UNIT_RE } from "../spoken";
 import { ask } from "./ai";
 import { askClaude } from "./claude";
 import type { StockCount } from "./inventory";
@@ -15,7 +15,7 @@ const lower = (i: StockItem) => i.name.toLowerCase();
 const cap = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
 const names = (xs: string[]) => (xs.length < 2 ? (xs[0] ?? "") : `${xs.slice(0, -1).join(", ")} and ${xs.at(-1)}`);
 const one = (i: StockItem) => unitName(i, 1) || "one";
-const where = (i: StockItem) => (/shelf/i.test(i.place ?? "") ? `on ${i.place!.toLowerCase()}` : `in the ${i.place!.toLowerCase()}`);
+const where = (i: StockItem) => (/^main|shelf/i.test(i.place ?? "") ? `on ${i.place!}` : `in the ${i.place!.toLowerCase()}`);
 const size = (i: StockItem) => (sizeText(i) ? `One ${one(i)} of ${lower(i)} is ${sizeText(i)}.` : `${cap(lower(i))} is counted in ${unitName(i) || "ones"}.`);
 const pack = (i: StockItem) => (i.pack > 1 ? `A case of ${lower(i)} is ${i.pack} ${unitName(i, i.pack) || "pieces"}.` : `${cap(lower(i))} comes one ${one(i)} at a time, not in cases.`);
 
@@ -35,17 +35,20 @@ const inOthers = (i: StockItem) => {
 };
 
 /** One item in plain words, for a model to answer from. */
-export const itemFacts = (i: StockItem) => [`${i.name}: counted in ${unitName(i) || "ones"}.`, size(i), inOthers(i), pack(i), i.place && `Kept ${where(i)}.`].filter(Boolean).join(" ");
+export const itemFacts = (i: StockItem) => [`${i.name}: counted in ${unitName(i) || "ones"}.`, size(i), inOthers(i), pack(i), i.place && `Kept ${where(i)}.`, i.low != null && `Fewer than ${amountText(i, i.low)} is low.`].filter(Boolean).join(" ");
+
+/** Counted, and under its minimum: "tofu 16 (minimum 20)". */
+export const lowNow = (c: StockCount) => c.items.filter((i) => i.low != null && i.key in c.counts && c.counts[i.key] < i.low).map((i) => `${lower(i)} ${fmtNum(c.counts[i.key])} (minimum ${fmtNum(i.low!)})`);
 
 /** What isn't counted yet: by name when it's a few. More than that are at the top of the list on the screen. */
 export const still = (c: StockCount, place?: string) => {
-  const left = c.items.filter((i) => !(i.key in c.counts) && !(i.key in c.pending) && (!place || keptIn(i, place)));
+  const left = c.items.filter((i) => !(i.key in c.counts) && !(i.key in c.pending) && !(i.key in (c.na ?? {})) && (!place || keptIn(i, place)));
   return left.length > 4 ? "a few more" : names(left.map(lower));
 };
 /** A walk-in is a fridge, as far as the item list knows. */
 export const keptIn = (i: StockItem, place: string) => {
   const own = placeKey((i.place ?? "").toLowerCase());
-  return own === place || (own === "fridge" && place === "walk-in") || (own.startsWith("shelf") && place === "shelf");
+  return own === place || (own === "fridge" && place === "walk-in") || (/^(?:shelf|main)/.test(own) && place === "shelf");
 };
 const SIZE = /\bhow (?:big|much|heavy|large|many)\b|\bsize\b|\bweigh/;
 const HOW = "Say each item and how many, in any order. Half and a quarter are fine, and so are cases, like 2 cases plus 3.";
@@ -89,7 +92,7 @@ function conversion(c: StockCount, t: string, it?: StockItem): { say: string; of
 export function answerFromCount(c: StockCount, asked: string, about?: StockItem): { say: string; item?: StockItem; offer?: { key: string; qty: number } } | null {
   const t = digits(asked).replace(/[?!,]|\.(?!\d)/g, " ").replace(/\s+/g, " ").trim();
   // The item's name, without the words of the question.
-  const words = t.replace(new RegExp(`\\d+(?:\\.\\d+)?\\s*(?:${UNIT_RE})?\\b`, "g"), " ").replace(FILLER, " ").replace(/\b(?:how|what|what's|where|where's|why|when|who|does|big|much|many|heavy|large|size|weigh|weight|unit|each|inside|come|comes|kept|keep|find|find|can't|cannot|don't|know|if|am|supposed|tell|read|list|item|items|missing|remaining|so|far|korefi|hey|hi|hello|everything|anything|done|else|say|convert|into|as|per|whole|same|equal|equals|worth|would|could|please)\b/g, " ").trim();
+  const words = t.replace(PLACES, " ").replace(new RegExp(`\\d+(?:\\.\\d+)?\\s*(?:${UNIT_RE})?\\b`, "g"), " ").replace(FILLER, " ").replace(/\b(?:how|what|what's|where|where's|why|when|who|does|big|much|many|heavy|large|size|weigh|weight|unit|each|inside|come|comes|kept|keep|find|find|can't|cannot|don't|know|if|am|supposed|tell|read|list|item|items|missing|remaining|so|far|korefi|hey|hi|hello|everything|anything|done|else|say|convert|low|minimum|buffer|running|order|reorder|enough|below|under|short|into|as|per|whole|same|equal|equals|worth|would|could|please)\b/g, " ").trim();
   const match = /[a-z]{3,}/.test(words) ? matchName(words, c.items, (i) => i.name, ALIASES) : undefined;
   const fit = match && fits(words, c.items);
   const items = fit ? fit.same : [];
@@ -110,6 +113,10 @@ export function answerFromCount(c: StockCount, asked: string, about?: StockItem)
   if (!match && !other && place && /\b(?:left|missing|remaining|still need|what's|anything)\b/.test(t)) return say(still(c, place) ? `I still need ${still(c, place)}.` : "Nothing. Everything has a number.", undefined);
   if (!match && !other && /\b(?:left|missing|remaining|still need|anything else|that all|that everything|am i done|are we done|haven't)\b/.test(t)) return say(still(c) ? `I still need ${still(c)}.` : "Nothing. Everything has a number.", undefined);
 
+  if (/\b(?:low|minimum|buffer|below|enough|running (?:out|short)|(?:re)?order)\b/.test(t) && !other) {
+    if (match && it?.low != null) return say(`The minimum for ${lower(it)} is ${amountText(it, it.low)}.${it.key in c.counts ? ` You said ${amountText(it, c.counts[it.key])} of ${lower(it)}.` : ""}`);
+    if (!match) return say(lowNow(c).length ? `Low: ${lowNow(c).join(", ")}.` : "Nothing is low so far.", undefined);
+  }
   if (!match && !other && /\b(?:half|0\.5|open|opened|part|partial|not full|quarter)\b/.test(t)) return say("Say half or a quarter for an open one, like half a bag.");
   const turned = items.length > 1 || other ? null : conversion(c, t, it);
   if (turned) {

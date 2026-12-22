@@ -6,7 +6,7 @@
 import { flushSync } from "react-dom";
 import "./staff-moves.css";
 import { useCallback, useEffect, useRef, useState } from "react";
-import type { CountCallReply } from "@/lib/moncafe/countCall";
+import { settled, type CountCallReply } from "@/lib/moncafe/countCall";
 import type { Me } from "@/lib/moncafe/people";
 import { act, chatName, dayOffText, first, hoursText, moment, newDay, openAsk, tick, unread, weekday, withUnit, type Action, type ChatId, type Effect, type MomentId, type StaffState } from "@/lib/moncafe/staffPractice";
 import type { Line } from "./countVoice";
@@ -14,12 +14,13 @@ import { Fix, keepVoice, keptChatModel, keptHearing, keptVoice, VoicePicker, kee
 import { NoSignal } from "./signal";
 import { inLanguage, itemName, screenWord, unitWord } from "@/lib/moncafe/languages";
 import { InstallGuide } from "./InstallGuide";
-import { Button, Card, css, Sheet } from "./phoneParts";
+import { Button, css, Sheet } from "./phoneParts";
 import { alertsText, showAlert, turnOnAlerts } from "./staffAlerts";
 import { CallScreen, CountCard, NoMic, Ringing, useCall } from "./StaffCall";
 import { StaffChat } from "./StaffChat";
 import { StaffFirstRun } from "./StaffFirstRun";
-import { Art, Picture, staff } from "./staffParts";
+import { Art, staff } from "./staffParts";
+import { ManagerStock } from "./stockParts";
 import { AskSheet, Chats, DayOffSheet, PracticeSheet, Shifts, TabBar, Today, You, type TabId } from "./StaffTabs";
 
 type Kept = { email: string; state: StaffState; count: CountCallReply | null };
@@ -96,12 +97,16 @@ function Day({ me }: { me: Me | null }) {
   });
   const [chat, setChat] = useState<{ id: ChatId; record: boolean } | null>(null);
   const [calling, setCalling] = useState<"stock" | "shifts" | "deliveries" | null>(null);
+  /** The manager's side: what they get when a count is shared. Not for staff who are signed in. */
+  const manager = !!me?.gate && me.role === "manager";
+  const [managing, setManaging] = useState(manager);
+  const mayManage = me?.role !== "staff";
   const [ringing, setRinging] = useState(false);
   const [noMic, setNoMic] = useState<"stock" | "shifts" | "deliveries" | null>(null);
   const [busy, setBusy] = useState<ChatId | null>(null);
   const [problem, setProblem] = useState("");
   const [sounds, setSounds] = useState<Record<number, string>>({});
-  const [sheet, setSheet] = useState<"practice" | "day-off" | "voice" | "alerts" | "count" | "ask" | null>(null);
+  const [sheet, setSheet] = useState<"practice" | "day-off" | "voice" | "alerts" | "ask" | null>(null);
   const [fixing, setFixing] = useState<string | null>(null);
   const [banner, setBanner] = useState<{ chat: ChatId; title: string; body: string } | null>(null);
   const [voice, setVoice] = useState(keptVoice);
@@ -226,7 +231,19 @@ function Day({ me }: { me: Me | null }) {
     if (!e) return;
     if (e.do === "guide") void wait(e.chat, () => guide(e.chat, e.text));
     if (e.do === "count") void wait("stock", async () => void apply({ do: "counted", reply: await counting("say", { text: e.text, chat: "1" }) }));
-    if (e.do === "see-count") setSheet("count");
+    if (e.do === "share") {
+      void wait("stock", async () => {
+        try {
+          if (!count?.end) await counting("end");
+          await send("/api/moncafe/stock", { state: sealed.current });
+          apply({ do: "shared", look: mayManage });
+        } catch (e) {
+          apply({ do: "not-shared" });
+          throw e;
+        }
+      });
+    }
+    if (e.do === "see-stock") go("in", () => setManaging(true));
     if (e.do === "call-count") talk("stock");
   };
   const sayIn = (id: ChatId, text: string) => (open(id), follow(apply({ do: "text", chat: id, text })));
@@ -298,10 +315,10 @@ function Day({ me }: { me: Me | null }) {
   // ── Calls ──
   const said = (r: CountCallReply): Line => {
     // Nothing to say while they go down the list: what was just written down is shown, to catch a mistake at a glance.
-    const just = r.items.filter((i) => r.heard && i.count != null && i.said === r.heard).map((i) => `${itemName(i.name, r.lang)}, ${unitWord(withUnit(i, i.count!).replace(/^[\d.,]+ ?/, ""), r.lang) ? `${i.count} ${unitWord(withUnit(i, i.count!).replace(/^[\d.,]+ ?/, ""), r.lang)}` : i.count}`);
+    const just = r.items.filter((i) => r.heard && settled(i) && i.said === r.heard).map((i) => i.na ? `${itemName(i.name, r.lang)}: ${screenWord("na", r.lang).toLowerCase()}` : `${itemName(i.name, r.lang)}, ${unitWord(withUnit(i, i.count!).replace(/^[\d.,]+ ?/, ""), r.lang) ? `${i.count} ${unitWord(withUnit(i, i.count!).replace(/^[\d.,]+ ?/, ""), r.lang)}` : i.count}`);
     if (r.answer || just.length) setLine(inLanguage(r.answer, r.lang) || (just.length > 3 ? `Got ${just.length} items` : just.join("\n")));
     const of = (some: typeof r.items) => some.map((i) => `${i.name.toLowerCase()}${i.count == null ? "" : ` ${withUnit(i, i.count)}`}`).join(", ") || "nothing";
-    const note = `Counted so far: ${of(r.items.filter((i) => i.count != null))}. Not counted yet: ${of(r.items.filter((i) => i.count == null))}.`;
+    const note = `Counted so far: ${of(r.items.filter((i) => i.count != null))}. Not counted yet: ${of(r.items.filter((i) => !settled(i)))}. Not here today: ${of(r.items.filter((i) => i.na))}.`;
     return { answer: inLanguage(r.answer, r.lang), sig: r.lang === "en" ? r.sig : "", lang: r.lang, end: r.end, listing: r.listing, loose: r.loose, note };
   };
   const talk = (id: "stock" | "shifts" | "deliveries") => {
@@ -354,9 +371,9 @@ function Day({ me }: { me: Me | null }) {
   const liveCount = useRef<(r: CountCallReply) => Line>(said);
 
   // ── Changing a number ──
-  const save = (key: string, qty: number, to: string) => {
+  const save = (key: string, qty: number | "na", to: string) => {
     setFixing(null);
-    const fix = () => counting("fix", { key, qty: String(qty), to });
+    const fix = () => counting("fix", qty === "na" ? { key, na: "1" } : { key, qty: String(qty), to });
     if (calling) {
       call.hold(false);
       return call.turn(async () => liveCount.current(await fix()));
@@ -373,11 +390,13 @@ function Day({ me }: { me: Me | null }) {
   const odd = calling === "stock" ? count?.items.find((i) => i.odd != null && (!listing || i.key === count.asking)) : undefined;
 
   const button = (word: Parameters<typeof screenWord>[0], say: string, n?: number) => ({ label: `${screenWord(word, lang)}${n == null ? "" : ` ${n}`}`, say });
-  const stockChoices = !count ? [] : count.again != null ? [button("add", `Add ${count.again}`, count.again), button("changeTo", `Change to ${count.again}`, count.again)] : odd ? [button("yes", `Yes, ${odd.odd}`), button("no", "No")] : listing ? (count.items.some((i) => i.count != null) ? [count.rest ? button("finish", "Finish without the rest") : button("all", "That’s all")] : []) : count.checking ? [button("yes", "Yes, that’s right")] : [];
+  const stockChoices = !count ? [] : count.empty ? [button("zero", "Yes"), button("no", "No")] : count.again != null ? [button("add", `Add ${count.again}`, count.again), button("changeTo", `Change to ${count.again}`, count.again)] : odd ? [button("yes", `Yes, ${odd.odd}`), button("no", "No")] : listing ? (count.items.some(settled) ? [count.rest ? button("finish", "Finish without the rest") : button("all", "That’s all")] : []) : count.checking ? [button("yes", "Yes, that’s right")] : [];
 
   return (
     <>
-      {calling ? (
+      {managing ? (
+        <ManagerStock onBack={() => go("out", () => setManaging(false))} me={manager ? me : null} problem={problem} onSignOut={() => void signOut()} />
+      ) : calling ? (
         <CallScreen
           call={call}
           title={chatName(state, calling)}
@@ -403,6 +422,7 @@ function Day({ me }: { me: Me | null }) {
           onBack={() => go("out", () => (setChat(null), setProblem(""), setTab("chats")))}
           onCall={() => chat.id !== "team" && talk(chat.id)}
           onTap={(m, choice) => follow(apply({ do: "tap", chat: chat.id, msg: m.id, choice }))}
+          onFix={setFixing}
           onTask={(m, i) => void apply({ do: "task", msg: m.id, task: i })}
           onSend={{ text: (t) => sayIn(chat.id, t), voice: (b, n) => sendNote(chat.id, b, n), photo: (f) => sendPhoto(chat.id, f) }}
         />
@@ -426,27 +446,13 @@ function Day({ me }: { me: Me | null }) {
       )}
       {ringing && <Ringing outlet={state.outlet} onDecline={() => (setRinging(false), void apply({ do: "missed" }), open("shifts"))} onAccept={() => (setRinging(false), talk("shifts"))} />}
       {sheet === "ask" && <AskSheet state={state} onSend={{ text: sayTo, voice: (b, n) => sendNote("shifts", b, n) }} onClose={() => setSheet(null)} />}
-      {sheet === "practice" && <PracticeSheet onPick={happens} onRestart={restart} onClose={() => setSheet(null)} />}
+      {sheet === "practice" && <PracticeSheet onManager={mayManage ? () => (setSheet(null), go("in", () => setManaging(true))) : undefined} onPick={happens} onRestart={restart} onClose={() => setSheet(null)} />}
       {sheet === "day-off" && <DayOffSheet from={new Date(Date.parse(state.date) + 86_400_000).toISOString().slice(0, 10)} onPick={(iso) => sayTo(dayOffText(iso))} onClose={() => setSheet(null)} />}
       {sheet === "voice" && <VoicePicker who={voice} onPick={(v) => (setVoice(v), keepVoice(v))} onClose={() => setSheet(null)} />}
       {sheet === "alerts" && (
         <Sheet title="Alerts" detail={alerts === "On" ? "On. KoreFi alerts you when there’s something to do." : alerts === "Off" ? "KoreFi only sends an alert when there’s something for you to do." : alerts} onClose={() => setSheet(null)}>
           <p className="text-[15px] text-[#6f6f6f]">In practice you get them while KoreFi is open.</p>
           {alerts === "Off" ? <Button kind="orange" onClick={() => void turnOnAlerts().finally(() => (setAlerts(alertsText()), setSheet(null)))}>Turn on alerts</Button> : <Button kind="glass" onClick={() => setSheet(null)}>Done</Button>}
-        </Sheet>
-      )}
-      {sheet === "count" && count && !item && (
-        <Sheet title="The count" detail="Tap a number to change it" onClose={() => setSheet(null)}>
-          <Card>
-            {count.items.map((i) => (
-              <button key={i.key} type="button" onClick={() => setFixing(i.key)} className="flex min-h-[52px] w-full items-center gap-3 text-left">
-                <Picture name={i.name} />
-                <span className="flex-1 text-[16px] font-medium">{i.name}</span>
-                <span className="text-[16px]">{i.count == null ? "Not counted" : `${i.count}${i.unit ? ` ${i.count === 1 ? i.unit : i.units}` : ""}`}</span>
-              </button>
-            ))}
-          </Card>
-          <Button kind="dark" onClick={() => setSheet(null)}>Done</Button>
         </Sheet>
       )}
       {item && count && <Fix key={item.key} item={item} items={count.items} onClose={() => (setFixing(null), call.hold(false))} onSave={save} />}

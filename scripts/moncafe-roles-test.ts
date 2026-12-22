@@ -77,6 +77,14 @@ async function main() {
 
   // Pages: staff get the phone app alone; the rest are as before.
   const page = async (who: string, path: string) => (await proxy(await req(who, "GET", undefined, path))).headers.get("location")?.replace("http://localhost", "") ?? "open";
+  // A manager on a phone starts in the phone app, unless they asked for the full workspace. On a computer, and for owners, nothing changes.
+  const onPhone = async (who: string, path: string, full = false) => {
+    const r = await req(who, "GET", undefined, path);
+    r.headers.set("user-agent", "Mozilla/5.0 (iPhone; CPU iPhone OS 19_0 like Mac OS X) Mobile/15E148");
+    if (full) r.cookies.set("kf_full", "1");
+    return (await proxy(r)).headers.get("location")?.replace("http://localhost", "") ?? "open";
+  };
+  assert.deepEqual([await onPhone("mgr@x.test", "/"), await onPhone("mgr@x.test", "/", true), await onPhone("mgr@x.test", "/agents"), await onPhone("owner2@x.test", "/"), await page("mgr@x.test", "/")], ["/mobile", "open", "open", "open", "open"]);
   for (const p of ["/", "/settings", "/mobile/ask", "/connect", "/admin", "/agents"]) assert.equal(await page("staff@x.test", p), "/mobile", p);
   assert.equal(await page("staff@x.test", "/mobile"), "open");
   assert.equal(await page("mgr@x.test", "/"), "open");
@@ -128,6 +136,40 @@ async function main() {
   // Another restaurant's owner can't have staff yet, or touch Mon' Cafe's people.
   assert.equal(await add("cust@other.test", { ...nora, email: "s@other.test", outlets: [] }), 400);
   assert.equal(await patch("cust@other.test", "mgr@x.test", { reset: true }), 404);
+  // Sharing a stock count: staff can, only managers see it, and it updates the numbers it has.
+  {
+    const stock = await import("../src/app/api/moncafe/stock/route.api");
+    const { seal } = await import("../src/lib/moncafe/server/seal");
+    const { COUNT_ITEMS } = await import("../src/lib/moncafe/stockList");
+    const share = async (who: string, id: string, counts: Record<string, number>, more: object = {}, change = (x: string) => x) => {
+      const f = new FormData();
+      f.set("state", change(seal("count", { id, outlet: "Hyde Park", person: "Someone", items: COUNT_ITEMS, counts, ...more }, 60_000)));
+      const h = (await req(who)).headers;
+      return (await stock.POST(new Request("http://localhost/api/moncafe/stock", { method: "POST", headers: { host: "localhost", cookie: h.get("cookie")! }, body: f }))).status;
+    };
+    type Seen = { outlets: { outlet: string; by: string; counted: number; notes: string[]; items: { key: string; count: number | null; was: number | null }[] }[] };
+    const see = async (who: string) => (await (await stock.GET(await req(who))).json()) as Seen;
+    const tofu = async () => { const i = (await see("mgr@x.test")).outlets[0].items.find((x) => x.key === "tofu")!; return [i.count, i.was]; };
+    assert.equal((await stock.GET(await req("staff@x.test"))).status, 403);
+    assert.deepEqual((await see("mgr@x.test")).outlets, []);
+    assert.equal(await share("staff@x.test", "a", { tofu: 6 }, { notes: ["Needs cornstarch"] }), 200);
+    const [first] = (await see("mgr@x.test")).outlets;
+    assert.deepEqual([first.by, first.counted, first.notes], ["staff", 1, ["Needs cornstarch"]]);
+    assert.deepEqual(await tofu(), [6, null]);
+    await share("staff@x.test", "b", { tofu: 36, cilantro: 3 });
+    assert.deepEqual(await tofu(), [36, 6]);
+    await share("staff@x.test", "b", { tofu: 35, cilantro: 3 });
+    assert.deepEqual(await tofu(), [35, 6], "a correction, not a new count");
+    await share("staff@x.test", "c", { cilantro: 2 });
+    assert.deepEqual(await tofu(), [35, 6], "left out: keeps its number");
+    // Edited on the phone, empty, another outlet, another restaurant.
+    assert.equal(await share("staff@x.test", "d", { tofu: 1 }, {}, (x) => `A${x}`), 404);
+    assert.equal(await share("staff@x.test", "d", {}), 400);
+    assert.equal(await share("staff@x.test", "d", { tofu: 1 }, { outlet: "Elsewhere" }), 403);
+    assert.equal(await share("boss@x.test", "e", { tofu: 9 }, { outlet: "Elsewhere" }), 200);
+    assert.deepEqual([(await see("mgr@x.test")).outlets.length, (await see("boss@x.test")).outlets.length], [1, 2]);
+    assert.equal((await stock.GET(await req("cust@other.test"))).status, 403);
+  }
   console.log(`✓ roles (${tried} routes refuse staff)`);
 }
 main().then(() => process.exit(0), (e) => (console.error(e), process.exit(1)));

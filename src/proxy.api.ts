@@ -1,6 +1,7 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { GATE_COOKIE, gateEnabled } from "@/lib/gate";
 import { DEMO_ORG } from "@/lib/moncafe/server/org";
+import { FULL_COOKIE } from "@/lib/moncafe/people";
 import { personOf } from "@/lib/moncafe/server/people";
 
 // Site gate: with DEMO_USERS set (Vercel), every page and API route needs the kf_gate session cookie from /access.
@@ -23,6 +24,8 @@ export default async function proxy(req: NextRequest) {
   if (me) {
     // Staff only have the phone app. Each API route checks for itself, and none is open to them unless it says so.
     if (me.role === "staff" && pathname !== "/mobile" && !pathname.startsWith("/api/")) return NextResponse.redirect(new URL("/mobile", req.url));
+    // A manager on a phone starts in the phone app too, from an invite, signing in or a bookmark. It links to the full workspace.
+    if (me.role === "manager" && me.org.id === DEMO_ORG.id && pathname === "/" && /iPhone|Android.+Mobile/.test(req.headers.get("user-agent") ?? "") && !req.cookies.has(FULL_COOKIE)) return NextResponse.redirect(new URL("/mobile", req.url));
     // The demo's own are under Agents.
     if (me.org.id === DEMO_ORG.id && pathname.startsWith("/workflows")) return NextResponse.redirect(new URL("/agents", req.url));
     if (me.team || pathname.startsWith("/api/")) return NextResponse.next();

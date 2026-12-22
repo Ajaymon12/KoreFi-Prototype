@@ -119,6 +119,7 @@ export function Today({ state: s, onOpen, onCall, onPractice, onAsk }: { state: 
   const done = s.tasks.filter((t) => t.done);
   const when = weekday(next.date);
   const tomorrow = new Date(`${s.date}T00:00:00Z`).getTime() + 86_400_000 === new Date(`${next.date}T00:00:00Z`).getTime();
+  const toShare = now?.id === "count" && openAsk(s, "stock")?.ask === "count";
   const a = now && about(s, now, milkLate);
   const place = s.day === "new" ? `Barista, ${s.outlet}` : s.day === "on" ? `On shift until ${s.today.to}, ${s.outlet}` : s.outlet;
   return (
@@ -128,8 +129,8 @@ export function Today({ state: s, onOpen, onCall, onPractice, onAsk }: { state: 
           <section className={`${staff.now} flex flex-col gap-4`}>
             {now && a ? (
               <>
-                <NowText now title={a.title} detail={a.detail} day={now.id === "count" ? dailyCount(s.date) : undefined} art={<Art name={a.art} size={96} />} />
-                {now.id === "count" ? (
+                <NowText now title={toShare ? "Share your count" : a.title} detail={toShare ? "Your manager can’t see it yet" : a.detail} day={now.id === "count" ? dailyCount(s.date) : undefined} art={<Art name={a.art} size={96} />} />
+                {now.id === "count" && !toShare ? (
                   <>
                     <div className="flex justify-between" aria-hidden>{STOCK_NAMES.slice(0, 6).map((i) => <span key={i} className={`${staff.tile} size-10`}><Picture name={i} /></span>)}<span className={`${staff.tile} size-10 text-[14px] font-medium`}>+{STOCK_NAMES.length - 6}</span></div>
                     <div className="flex flex-col gap-2">
@@ -138,7 +139,7 @@ export function Today({ state: s, onOpen, onCall, onPractice, onAsk }: { state: 
                     </div>
                   </>
                 ) : (
-                  <Button kind="orange" onClick={() => onOpen(a.chat)}>{a.go}</Button>
+                  <Button kind="orange" onClick={() => onOpen(a.chat)}>{toShare ? "See the count" : a.go}</Button>
                 )}
               </>
             ) : s.day === "over" ? (
@@ -196,11 +197,12 @@ export function Today({ state: s, onOpen, onCall, onPractice, onAsk }: { state: 
 }
 
 /** Starts the things that happen in a real day, one at a time. */
-export function PracticeSheet({ onPick, onRestart, onClose }: { onPick: (m: MomentId) => void; onRestart: () => void; onClose: () => void }) {
+export function PracticeSheet({ onManager, onPick, onRestart, onClose }: { onManager?: () => void; onPick: (m: MomentId) => void; onRestart: () => void; onClose: () => void }) {
   return (
-    <Sheet title="Practice" detail="Pick what happens next. Nothing is saved to the restaurant, and nobody else is messaged." onClose={onClose}>
+    <Sheet title="Practice" detail="Pick what happens next. Only a stock count you share is saved, for the manager view. Nobody is messaged." onClose={onClose}>
       <div className={css.rows}>
         {MOMENTS.map((m) => <Row key={m.id} title={m.title} detail={m.detail} onClick={() => onPick(m.id)} />)}
+        {onManager && <Row title="Manager view" detail="The stock, once a count is shared" onClick={onManager} />}
       </div>
       <Button kind="glass" onClick={onRestart}>Start again from the first day</Button>
     </Sheet>

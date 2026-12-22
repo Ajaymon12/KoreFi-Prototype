@@ -1,0 +1,41 @@
+import { allows } from "@/lib/moncafe/people";
+import { fail } from "@/lib/moncafe/server/http";
+import type { StockCount } from "@/lib/moncafe/server/inventory";
+import { withOrg } from "@/lib/moncafe/server/org";
+import { whoIs } from "@/lib/moncafe/server/people";
+import { practiceGuard } from "@/lib/moncafe/server/practice";
+import { unseal } from "@/lib/moncafe/server/seal";
+import { shareCount, stockNow } from "@/lib/moncafe/server/stock";
+
+export const dynamic = "force-dynamic";
+
+/** The stock at the outlets this manager works with. Not for staff. */
+export async function GET(req: Request) {
+  const blocked = await practiceGuard(req);
+  if (blocked) return blocked;
+  try {
+    const me = (await whoIs(req))!;
+    if (!allows(me, "viewer")) return Response.json({ error: "Only managers can see the stock." }, { status: 403 });
+    return Response.json({ outlets: await withOrg(me.org, () => stockNow(me.outlets)) });
+  } catch (e) {
+    return fail(e);
+  }
+}
+
+/** Shares a count with the manager and updates the stock. A form with `state`: the count, sealed by count-call, so its numbers are the ones KoreFi wrote down. */
+export async function POST(req: Request) {
+  const blocked = await practiceGuard(req);
+  if (blocked) return blocked;
+  try {
+    const me = (await whoIs(req))!;
+    const c = unseal<StockCount>("count", String((await req.formData()).get("state") ?? ""));
+    if (!c) return Response.json({ error: "That count has ended. Start a new one.", over: true }, { status: 404 });
+    if (me.outlets.length && !me.outlets.includes(c.outlet)) return Response.json({ error: `You don't work at ${c.outlet}.` }, { status: 403 });
+    if (!c.items.some((i) => i.key in c.counts || i.key in (c.na ?? {}))) return Response.json({ error: "Nothing is counted yet." }, { status: 400 });
+    // A staff member's own name. Anyone else is practising as the person in the count.
+    const { at } = await withOrg(me.org, () => shareCount(c, me.role === "staff" ? me.name : c.person, new Date()));
+    return Response.json({ at });
+  } catch (e) {
+    return fail(e);
+  }
+}

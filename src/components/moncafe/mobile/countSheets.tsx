@@ -81,7 +81,7 @@ function Stepper({ label, value, onChange, big }: { label: string; value: string
 }
 
 /** Set one number: cases and singles together, halves and quarters, and which item it was for. */
-export function Fix({ item, items, onClose, onSave }: { item: CountCallItem; items: CountCallItem[]; onClose: () => void; onSave: (key: string, qty: number, to: string) => void }) {
+export function Fix({ item, items, onClose, onSave }: { item: CountCallItem; items: CountCallItem[]; onClose: () => void; onSave: (key: string, qty: number | "na", to: string) => void }) {
   const now = item.count ?? item.odd ?? 0;
   const [to, setTo] = useState(item.key);
   const target = items.find((i) => i.key === to)!;
@@ -102,7 +102,7 @@ export function Fix({ item, items, onClose, onSave }: { item: CountCallItem; ite
   const good = Number.isFinite(qty) && num(n) >= 0 && (!packed || num(cases) >= 0);
   const units = target.units || "each";
   const singles = units[0].toUpperCase() + units.slice(1);
-  const about = [target.place, target.size && `1 ${target.unit || "each"} = ${target.size}`, item.said && `KoreFi heard “${item.said}”`].filter(Boolean).join(". ");
+  const about = [target.place, target.size && `1 ${target.unit || "each"} = ${target.size}`, target.low != null && `Minimum ${target.low}`, item.said && `KoreFi heard “${item.said}”`].filter(Boolean).join(". ");
   return (
     <Sheet title={target.name} detail={about || undefined} onClose={onClose}>
       {packed && <Stepper label={`Cases of ${target.pack}`} value={cases} onChange={setCases} />}
@@ -117,6 +117,7 @@ export function Fix({ item, items, onClose, onSave }: { item: CountCallItem; ite
       {packed && good && <p className="text-center text-[15px] text-[#6f6f6f]">{qty} {target.units} in all</p>}
       {alike.length > 1 && <Choices label="Which item?" options={alike.map((i) => [i.name, to === i.key, () => pick(i)])} />}
       <Button kind="dark" disabled={!good} onClick={() => onSave(item.key, qty, to)}>Save</Button>
+      {!item.na && <Button kind="glass" onClick={() => onSave(item.key, "na", item.key)}>Not today</Button>}
     </Sheet>
   );
 }

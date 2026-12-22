@@ -5,7 +5,7 @@
 import type { Knowledge } from "./knowledge";
 
 /** One counted item. `per`: how much of the base unit one count unit holds (fl oz for volume, grams for weight, 1 for each). */
-export type StockItem = { key: string; name: string; unit: string; kind: "vol" | "wt" | "each"; per: number; pack: number; keep: number; shelf: number | null; supplier: string; price: number | null; /** Where it's kept. */ place?: string };
+export type StockItem = { key: string; name: string; unit: string; kind: "vol" | "wt" | "each"; per: number; pack: number; keep: number; shelf: number | null; supplier: string; price: number | null; /** Where it's kept. */ place?: string; /** Fewer than this is low. */ low?: number; /** More than this is checked when it's counted. */ high?: number };
 /** `lead`: days from ordering to delivery. `cutoff`: order by, minutes from midnight. `orderDays`: null = every day. */
 export type SupplierRule = { name: string; lead: number; cutoff: number | null; orderDays: number[] | null; note: string };
 /** One menu item and the stock it uses, in each item's count unit. */
@@ -120,6 +120,8 @@ export function stockItemsOf(k: Pick<Knowledge, "stockItems">): StockItem[] {
       let m: RegExpExecArray | null;
       if ((m = /^(?:case|pack|box|crate) of (\d+)/i.exec(part))) item.pack = Number(m[1]);
       else if ((m = /^(?:keep|buffer|par|min(?:imum)?)\s*(?:at least\s*)?(\d+(?:\.\d+)?)/i.exec(part))) item.keep = Number(m[1]);
+      else if ((m = /^low (?:under|below)\s*(\d+(?:\.\d+)?)/i.exec(part))) item.low = Number(m[1]);
+      else if ((m = /^check (?:over|above)\s*(\d+(?:\.\d+)?)/i.exec(part))) item.high = Number(m[1]);
       else if ((m = /^shelf(?: max| space)?\s*(\d+)/i.exec(part))) item.shelf = Number(m[1]);
       else if ((m = /\$\s*(\d+(?:\.\d+)?)/.exec(part))) item.price = Number(m[1]);
       else if (/^single$/i.test(part)) item.pack = 1;

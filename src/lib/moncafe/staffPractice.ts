@@ -7,7 +7,7 @@
 
 import { inLanguage } from "./languages";
 import { STOCK_NAMES } from "./stockList";
-import type { CountCallItem, CountCallReply } from "./countCall";
+import { settled, type CountCallItem, type CountCallReply } from "./countCall";
 import { dayIn, localDay, parseStaff } from "./server/phrases";
 import { DAY, isoDay, weekLabel } from "./time";
 
@@ -19,6 +19,8 @@ const MANAGER = "Marcus";
 export type Shift = { date: string; from: string; to: string; hours: number; state: "asked" | "on" | "finding" | "covered"; by?: string };
 export type Choice = { id: string; label: string };
 /** `chat`: the item's picture is picked from its name. */
+/** The count as a card, shown before it goes to the manager. `shared`: when it did. */
+export type CountCard = { outlet: string; lang: CountCallReply["lang"]; items: CountCallItem[]; notes: string[]; shared?: number };
 export type Row = { shift: Shift; detail: string } | { item: string; value: string };
 /** `ask` + `choices`: a question, answered once `picked` is set. `tasks`: the opening checklist. */
 export type Msg = {
@@ -27,6 +29,7 @@ export type Msg = {
   at: number;
   text?: string;
   rows?: Row[];
+  card?: CountCard;
   tasks?: { text: string; done: boolean }[];
   ask?: string;
   about?: string;
@@ -64,7 +67,7 @@ export type StaffState = {
 };
 
 /** What the app has to fetch: the staff guide's answer, or the next line of the count. */
-export type Effect = { do: "guide"; chat: ChatId; text: string } | { do: "count"; text: string } | { do: "see-count" } | { do: "call-count" };
+export type Effect = { do: "guide"; chat: ChatId; text: string } | { do: "count"; text: string } | { do: "share" } | { do: "see-stock" } | { do: "call-count" };
 export type Result = { state: StaffState; effect?: Effect };
 
 // ───────── Days and times ─────────
@@ -245,7 +248,7 @@ export function moment(was: StaffState, id: Exclude<MomentId, "call">, now: Date
       put(s, "shifts", { who: "korefi", text: `Good morning, ${name}. You’re opening today. Tick these off as you go.`, tasks: OPENING.map((text) => ({ text, done: false })), ask: "opening", choices: [{ id: "yes", label: "All done" }] }, t);
       return done({ chat: "shifts", title: "You’re opening today", body: `${OPENING.length} things to tick off.` });
     case "count":
-      close("stock", "count", "odd", "again", "rest", "carry-on");
+      close("stock", "count", "odd", "empty", "again", "rest", "carry-on");
       begin(s, "count");
       put(s, "stock", { who: "korefi", text: `${now.getHours() < 12 ? "Morning" : "Hi"} ${name}. ${dailyCount(s.date)}: tell me what you have, in any order. Type it, send a voice note, or call.` }, t);
       return done({ chat: "stock", title: "Time to count", body: `${dailyCount(s.date)}, ${STOCK_NAMES.length} items.` });
@@ -315,6 +318,10 @@ export type Action =
   | { do: "called"; chat: ChatId; seconds: number }
   | { do: "missed" }
   | { do: "counted"; reply: CountCallReply; /** After a call, not in the chat. */ call?: boolean }
+  /** The manager has the count. `look`: whoever this is may see the manager's side. */
+  | { do: "shared"; look: boolean }
+  /** It didn't go through: ask again. */
+  | { do: "not-shared" }
   | { do: "read"; chat: ChatId };
 
 export function act(was: StaffState, a: Action, now: Date): Result {
@@ -371,6 +378,22 @@ export function act(was: StaffState, a: Action, now: Date): Result {
     case "counted":
       counted(s, a.reply, t, !!a.call);
       return { state: s };
+    case "shared": {
+      const m = s.chats.stock.findLast((x) => x.card);
+      if (!m) return { state: was };
+      const all = m.card!.items.every(settled);
+      m.card!.shared = t;
+      m.picked ??= "yes";
+      if (all) finish(s, "count", `Shared with ${MANAGER}`);
+      const text = `Shared with ${MANAGER}, and the stock is updated. Thanks, ${name}.${all ? "" : " Send me the rest when you can."}`;
+      reply(s, "stock", inLanguage(text, m.card!.lang), t, a.look ? { ask: "look", choices: [{ id: "look", label: `See what ${MANAGER} sees` }] } : {});
+      return { state: s };
+    }
+    case "not-shared": {
+      const m = s.chats.stock.findLast((x) => x.ask === "count");
+      if (m) m.picked = undefined;
+      return { state: s };
+    }
     case "tap": {
       const m = s.chats[a.chat].find((x) => x.id === a.msg);
       const c = !m?.picked && m?.choices?.find((x) => x.id === a.choice);
@@ -404,7 +427,7 @@ function match(text: string, m: Msg): Choice | undefined {
   const exact = m.choices!.find((c) => plain(c.label) === t);
   if (exact) return exact;
   if (m.ask === "how-many") return by(/^(?:none|zero|0)\b/.test(t) ? "0" : (/\b(\d+)\b/.exec(t)?.[1] ?? "-"));
-  if (m.ask === "count" && /\b(?:send|yes|yep|yeah|correct|right|all good)\b/.test(t) && !/\b(?:no|not|wrong)\b/.test(t)) return by("yes");
+  if (m.ask === "count" && /\b(?:send|share|yes|yep|yeah|correct|right|all good)\b/.test(t) && !/\b(?:no|not|wrong)\b/.test(t)) return by("yes");
   if (m.ask === "bought" && /\b(?:shelf|bought|got it|done)\b/.test(t)) return by("yes");
   if (/^(?:yes|yeah|yep|yup|sure|ok|okay|of course|no problem|all done|done|i can)\b/.test(t)) return by("yes");
   // "No, 15" is a new number, not only a no.
@@ -498,11 +521,19 @@ function answer(s: StaffState, chat: ChatId, m: Msg, c: Choice, t: number): Effe
       finish(s, "buy", "1 bag, on the shelf");
       return reply(s, chat, `Great. I’ve told ${MANAGER}.`, t);
     case "count":
-      if (yes) return { do: "count", text: "Yes" };
-      m.picked = undefined; // Looking at the list or changing a number: still not sent.
+      if (yes) return { do: "share" };
+      if (c.id === "call") {
+        s.chats.stock.pop();
+        m.picked = undefined;
+        return { do: "call-count" };
+      }
+      return reply(s, "stock", `OK, I haven’t shared it. Change a number on the card, or share it when you’re ready.`, t, { ask: "count", choices: [{ id: "yes", label: "Share it now" }] });
+    case "look":
       s.chats.stock.pop();
-      return { do: "see-count" };
+      m.picked = undefined; // It can be looked at again.
+      return { do: "see-stock" };
     case "odd":
+    case "empty":
       return { do: "count", text: yes ? "Yes" : "No" };
     case "again":
       return { do: "count", text: yes ? "Add it" : "Change it" };
@@ -610,7 +641,7 @@ export const dayOffText = (iso: string) => `Can I have ${fullDay(iso)} off?`;
 // ───────── The stock count ─────────
 
 export const withUnit = (i: CountCallItem, n: number) => `${n}${i.unit ? ` ${n === 1 ? i.unit : i.units}` : ""}`;
-export const countRows = (items: CountCallItem[]): Row[] => items.map((i) => ({ item: i.name, value: i.count == null ? "Not counted" : withUnit(i, i.count) }));
+export const countRows = (items: CountCallItem[]): Row[] => items.map((i) => ({ item: i.name, value: i.na ? "Not today" : i.count == null ? "Not counted" : withUnit(i, i.count) }));
 
 /** "Give me the list", "what's left?" */
 const LIST = /^(?!.*\b(?:on|isn.t) the list\b)(?:.*\blist\b|.*\b(?:what|which)\b.*\b(?:left|missing|items|remaining)\b)/i;
@@ -622,14 +653,23 @@ function counted(s: StaffState, r: CountCallReply, t: number, call: boolean) {
   const reply: typeof inEnglish = (st, chat, text, ...more) => inEnglish(st, chat, r.lang === "en" ? text : inLanguage(text.replace(/’/g, "'"), r.lang), ...more);
   s.chats.stock.forEach((m) => m.choices && !m.picked && (m.picked = "-"));
   const n = r.items.length;
-  const got = r.items.filter((i) => i.count != null).length;
+  const got = r.items.filter(settled).length;
   const odd = r.items.find((i) => i.odd != null);
-  if (r.end && r.done) {
-    finish(s, "count", `All ${n} items`);
-    return reply(s, "stock", `${call ? `That’s all ${n} items. ` : ""}Sent. Thanks, ${first(s)}.`, t);
+  // The count as a card, and nothing goes to the manager without a yes. Also for part of it, once they've finished without the rest.
+  if (r.done || r.checking || (r.end && got)) {
+    // Changed since: the new card takes the place of the one that wasn't shared.
+    const old = (m: Msg) => m.card && !m.card.shared;
+    s.read.stock -= s.chats.stock.slice(0, s.read.stock).filter(old).length;
+    s.chats.stock = s.chats.stock.filter((m) => !old(m));
+    s.later = s.later.filter((l) => !(l.chat === "stock" && l.msg?.card));
+    const all = got === n;
+    const text = all ? `Here’s your count. If it looks right, can I share it with ${MANAGER}?` : `You counted ${got} of ${n}. Can I share that with ${MANAGER}?`;
+    return reply(s, "stock", text, t, {
+      card: { outlet: r.outlet, lang: r.lang, items: r.items, notes: r.notes },
+      ask: "count",
+      choices: [{ id: "yes", label: `Yes, share it with ${MANAGER}` }, ...(all || !call ? [] : [{ id: "call", label: "Carry on the call" }]), { id: "no", label: "Not yet" }],
+    });
   }
-  if (r.done && call) return reply(s, "stock", `That’s all ${n} items. Shall I send the count to ${MANAGER}?`, t, { ask: "count", choices: [{ id: "yes", label: "Yes, send it" }, { id: "no", label: "See the count" }] });
-  if (r.done || r.checking) return reply(s, "stock", "Here’s what I heard. All correct?", t, { rows: countRows(r.items), ask: "count", choices: [{ id: "yes", label: `Yes, send it to ${MANAGER}` }, { id: "no", label: "Change something" }] });
   if (odd && !call) {
     const most = /usually have up to ([\d.,]*\d)/.exec(r.answer)?.[1];
     const things = odd.unit ? `${odd.units} of ${odd.name.toLowerCase()}` : odd.name.toLowerCase();
@@ -640,8 +680,8 @@ function counted(s: StaffState, r: CountCallReply, t: number, call: boolean) {
   if (!r.listing) return reply(s, "stock", r.answer, t);
   // They send the list in any order, a few or all at once. What was just heard is shown, to catch a mistake.
   const heard = r.heard.trim();
-  const rows = countRows(r.items.filter((i) => heard && i.count != null && i.said === heard));
-  const left = r.items.filter((i) => i.count == null);
+  const rows = countRows(r.items.filter((i) => heard && settled(i) && i.said === heard));
+  const left = r.items.filter((i) => !settled(i));
   const names = left.map((i) => i.name.toLowerCase());
   const still = `Still to count: ${names.length > 1 ? `${names.slice(0, -1).join(", ")} and ${names.at(-1)}` : names[0]}.`;
   // They said that's all.
@@ -650,7 +690,8 @@ function counted(s: StaffState, r: CountCallReply, t: number, call: boolean) {
   const ask = waiting && `How many ${waiting.units ? `${waiting.units} of ` : ""}${waiting.name.toLowerCase()}?`;
   const next = ask ?? (left.length > 4 ? "" : still);
   const more = rows.length ? { rows } : {};
-  if (!rows.length && LIST.test(heard)) return reply(s, "stock", `Here’s the list. Send me ${got ? "the rest" : "the numbers"} in any order.`, t, { rows: countRows([...left, ...r.items.filter((i) => i.count != null)]) });
+  if (!rows.length && LIST.test(heard)) return reply(s, "stock", `Here’s the list. Send me ${got ? "the rest" : "the numbers"} in any order.`, t, { rows: countRows([...left, ...r.items.filter(settled)]) });
+  if (r.empty) return reply(s, "stock", r.answer, t, { ...more, ask: "empty", choices: [{ id: "yes", label: "Yes, zero" }, { id: "no", label: "No" }] });
   // Counted already: more of it, or a different number?
   if (r.again != null) return reply(s, "stock", r.answer, t, { ...more, ask: "again", choices: [{ id: "yes", label: `Add ${r.again}` }, { id: "no", label: `Change to ${r.again}` }] });
   // A question from KoreFi, or an answer to theirs. "I still need…" is only the way back to the list after an odd number.
