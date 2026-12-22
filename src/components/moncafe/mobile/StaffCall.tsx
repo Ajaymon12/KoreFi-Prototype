@@ -94,7 +94,7 @@ export function CallScreen({ call, title, art, line, choices = [], small, childr
     </div>
   );
   return (
-    <div className={`${staff.screen} ${staff.chat}`} style={{ backgroundImage: `url(${asset("/phone/chat-background.svg")})`, paddingTop: "env(safe-area-inset-top)" }}>
+    <div className={`${staff.screen} ${staff.chat} ${staff.rise}`} style={{ backgroundImage: `url(${asset("/phone/chat-background.svg")})`, paddingTop: "env(safe-area-inset-top)" }}>
       <header className="grid grid-cols-[44px_1fr_44px] items-center px-4 pt-2">
         <RoundButton aria-label="End the call and go to the chat" onClick={call.hangUp}>
           <ChevronLeft size={22} />
@@ -176,7 +176,7 @@ export function Ringing({ outlet, onDecline, onAccept }: { outlet: string; onDec
     // eslint-disable-next-line react-hooks/exhaustive-deps -- rings once
   }, []);
   return (
-    <div role="dialog" aria-label="KoreFi is calling" className={`${staff.screen} ${staff.ringing} z-10 items-center justify-between`} style={{ paddingTop: "max(env(safe-area-inset-top), 40px)", paddingBottom: "max(env(safe-area-inset-bottom), 60px)" }}>
+    <div role="dialog" aria-label="KoreFi is calling" className={`${staff.screen} ${staff.ringing} ${staff.rise} z-10 items-center justify-between`} style={{ paddingTop: "max(env(safe-area-inset-top), 40px)", paddingBottom: "max(env(safe-area-inset-bottom), 60px)" }}>
       <div className="pt-14 text-center">
         <h1 className="text-[36px] leading-[44px] font-medium">KoreFi</h1>
         <p className="mt-1.5 text-[18px] leading-6">Mon’ Cafe, {outlet}</p>

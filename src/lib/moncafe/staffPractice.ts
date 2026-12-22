@@ -77,6 +77,8 @@ export const dayOfMonth = (iso: string) => String(utc(iso).getUTCDate());
 const fullDay = (iso: string) => say(iso, { weekday: "long", month: "long", day: "numeric" });
 export const mondayOf = (iso: string) => add(iso, -((utc(iso).getUTCDay() + 6) % 7));
 export const weekOf = (iso: string) => weekLabel(utc(mondayOf(iso)).getTime());
+/** Stock is counted every day: "Daily count for Dec 22". */
+export const dailyCount = (iso: string) => `Daily count for ${say(iso, { month: "short", day: "numeric" })}`;
 /** "6:30 AM–2 PM", "2–7 PM" */
 export const hoursText = (s: Pick<Shift, "from" | "to">) => (s.from.slice(-2) === s.to.slice(-2) ? `${s.from.slice(0, -3)}–${s.to}` : `${s.from}–${s.to}`);
 /** Adds minutes to "6:30 AM". */
@@ -244,8 +246,8 @@ export function moment(was: StaffState, id: Exclude<MomentId, "call">, now: Date
     case "count":
       close("stock", "count", "odd", "rest", "carry-on");
       begin(s, "count");
-      put(s, "stock", { who: "korefi", text: `${now.getHours() < 12 ? "Morning" : "Hi"} ${name}. Tell me what you have, in any order. Type it, send a voice note, or call.` }, t);
-      return done({ chat: "stock", title: `Count time, ${s.outlet}`, body: `${STOCK_NAMES.length} items.` });
+      put(s, "stock", { who: "korefi", text: `${now.getHours() < 12 ? "Morning" : "Hi"} ${name}. ${dailyCount(s.date)}: tell me what you have, in any order. Type it, send a voice note, or call.` }, t);
+      return done({ chat: "stock", title: `Count time, ${s.outlet}`, body: `${dailyCount(s.date)}, ${STOCK_NAMES.length} items.` });
     case "delivery":
       close("deliveries", "delivery", "short", "how-many", "seen");
       begin(s, "delivery");

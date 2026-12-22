@@ -3,6 +3,8 @@
 // them. It's a practice day for now: what KoreFi says comes from lib/moncafe/staffPractice, and the state stays on this
 // phone. The stock count, the staff guide and reading a photo are the real ones. Design: Figma "Staff" 884:30144.
 
+import { flushSync } from "react-dom";
+import "./staff-moves.css";
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { CountCallReply } from "@/lib/moncafe/countCall";
 import type { Me } from "@/lib/moncafe/people";
@@ -16,11 +18,24 @@ import { CallScreen, CountCard, NoMic, Ringing, useCall } from "./StaffCall";
 import { StaffChat } from "./StaffChat";
 import { StaffFirstRun } from "./StaffFirstRun";
 import { Art, Picture, staff } from "./staffParts";
-import { Chats, DayOffSheet, PracticeSheet, Shifts, TabBar, Today, You, type TabId } from "./StaffTabs";
+import { AskSheet, Chats, DayOffSheet, PracticeSheet, Shifts, TabBar, Today, You, type TabId } from "./StaffTabs";
 
 type Kept = { email: string; state: StaffState; count: CountCallReply | null };
 const KEY = "kf-staff-practice";
 const WHERE = "kf-staff-tab";
+/** Changes the screen with a slide: "in" to a chat, "out" of it. Older phones, and people who turn motion off, just get the change. */
+function go(way: "in" | "out", change: () => void) {
+  if (!document.startViewTransition || matchMedia("(prefers-reduced-motion: reduce)").matches) return change();
+  const root = document.documentElement;
+  const move = document.startViewTransition(() => {
+    root.dataset.go = way;
+    flushSync(change);
+  });
+  const mine = (moving = move);
+  void move.ready.catch(() => {}); // Skipped by a newer one, or the app is in the background.
+  void move.finished.catch(() => {}).then(() => mine === moving && delete root.dataset.go);
+}
+let moving: ViewTransition | undefined;
 const signIn = () => window.location.assign(new URL("/access?next=/mobile", window.location.href));
 
 function kept(email: string): Kept | null {
@@ -48,7 +63,7 @@ export function StaffApp() {
   }, []);
   return (
     <main className={`${css.app} fixed inset-0 flex justify-center`}>
-      <div className="relative h-full w-full max-w-[430px] overflow-hidden">
+      <div data-staff-app className="relative h-full w-full max-w-[430px] overflow-hidden">
         {me !== undefined && (
           <StaffFirstRun>
             <Day me={me} />
@@ -84,7 +99,7 @@ function Day({ me }: { me: Me | null }) {
   const [busy, setBusy] = useState<ChatId | null>(null);
   const [problem, setProblem] = useState("");
   const [sounds, setSounds] = useState<Record<number, string>>({});
-  const [sheet, setSheet] = useState<"practice" | "day-off" | "voice" | "alerts" | "count" | null>(null);
+  const [sheet, setSheet] = useState<"practice" | "day-off" | "voice" | "alerts" | "count" | "ask" | null>(null);
   const [fixing, setFixing] = useState<string | null>(null);
   const [banner, setBanner] = useState<{ chat: ChatId; title: string; body: string } | null>(null);
   const [voice, setVoice] = useState(keptVoice);
@@ -125,11 +140,17 @@ function Day({ me }: { me: Me | null }) {
     return () => clearTimeout(t);
   }, [banner]);
 
-  const open = useCallback((id: ChatId, record = false) => {
+  const showing = useRef<ChatId | null>(null);
+  useEffect(() => {
+    showing.current = shown ?? null;
+  }, [shown]);
+  const open = useCallback((id: ChatId, record = false, slide = true) => {
     setBanner(null);
     setSheet(null);
     setProblem("");
-    setChat({ id, record });
+    // Sending a message opens the chat too: no slide when it's already there.
+    if (slide && showing.current !== id) go("in", () => setChat({ id, record }));
+    else setChat({ id, record });
   }, [setBanner, setSheet, setProblem, setChat]);
   // Tapping an alert: opened from it, or already open.
   useEffect(() => {
@@ -279,7 +300,7 @@ function Day({ me }: { me: Me | null }) {
       setCalling(null);
       setFixing(null);
       if (why === "mic") return setNoMic(id);
-      open(id);
+      open(id, false, false);
       apply({ do: "called", chat: id, seconds });
       if (id === "stock" && last) apply({ do: "counted", call: true, reply: last });
       if (why === "lost") setProblem(`The call dropped. ${message ?? "What you said is saved."}`);
@@ -357,7 +378,7 @@ function Day({ me }: { me: Me | null }) {
           problem={problem}
           sounds={sounds}
           record={chat.record}
-          onBack={() => (setChat(null), setProblem(""), setTab("chats"))}
+          onBack={() => go("out", () => (setChat(null), setProblem(""), setTab("chats")))}
           onCall={() => chat.id !== "team" && talk(chat.id)}
           onTap={(m, choice) => follow(apply({ do: "tap", chat: chat.id, msg: m.id, choice }))}
           onTask={(m, i) => void apply({ do: "task", msg: m.id, task: i })}
@@ -365,11 +386,11 @@ function Day({ me }: { me: Me | null }) {
         />
       ) : (
         <div className={staff.screen}>
-          {tab === "today" && <Today state={state} onOpen={open} onCall={() => talk("stock")} onPractice={() => setSheet("practice")} onAsk={sayTo} onSend={{ text: sayTo, voice: (b, n) => sendNote("shifts", b, n), photo: (f) => sendPhoto("shifts", f) }} />}
+          {tab === "today" && <Today state={state} onOpen={open} onCall={() => talk("stock")} onPractice={() => setSheet("practice")} onAsk={sayTo} />}
           {tab === "shifts" && <Shifts state={state} onSay={sayTo} onDayOff={() => setSheet("day-off")} />}
           {tab === "chats" && <Chats state={state} onOpen={open} />}
           {tab === "you" && <You state={state} me={me} alerts={alerts} voice={voice} problem={problem} install={<InstallGuide />} onAlerts={() => setSheet("alerts")} onShifts={() => setTab("shifts")} onHelp={() => open("shifts")} onVoice={() => setSheet("voice")} onPractice={() => setSheet("practice")} onSignOut={() => void signOut()} />}
-          <TabBar tab={tab} count={total} onTab={(t) => (setTab(t), setProblem(""))} />
+          <TabBar tab={tab} count={total} onTab={(t) => (setTab(t), setProblem(""))} onAsk={() => setSheet("ask")} />
         </div>
       )}
       {banner && !calling && !ringing && (
@@ -382,6 +403,7 @@ function Day({ me }: { me: Me | null }) {
         </button>
       )}
       {ringing && <Ringing outlet={state.outlet} onDecline={() => (setRinging(false), void apply({ do: "missed" }), open("shifts"))} onAccept={() => (setRinging(false), talk("shifts"))} />}
+      {sheet === "ask" && <AskSheet state={state} onSend={{ text: sayTo, voice: (b, n) => sendNote("shifts", b, n) }} onClose={() => setSheet(null)} />}
       {sheet === "practice" && <PracticeSheet onPick={happens} onRestart={restart} onClose={() => setSheet(null)} />}
       {sheet === "day-off" && <DayOffSheet from={new Date(Date.parse(state.date) + 86_400_000).toISOString().slice(0, 10)} onPick={(iso) => sayTo(dayOffText(iso))} onClose={() => setSheet(null)} />}
       {sheet === "voice" && <VoicePicker who={voice} onPick={(v) => (setVoice(v), keepVoice(v))} onClose={() => setSheet(null)} />}

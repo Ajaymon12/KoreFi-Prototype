@@ -11,10 +11,18 @@
 .date { display: flex; width: 40px; height: 40px; flex: none; flex-direction: column; align-items: center; justify-content: center; border: 1px solid #e9e5e2; border-radius: 8px; background: linear-gradient(180deg, #fff, rgb(248 244 241 / 0.9)); box-shadow: 0 2px 6px rgb(74 52 42 / 0.06), inset 0 -2px 5px rgb(168 154 144 / 0.16); }
 
 /* The floating tab bar. Lists scroll behind it. */
-.tabs { position: absolute; inset: auto 0 0; z-index: 5; padding: 4px 16px max(25px, env(safe-area-inset-bottom)); }
-.pill { display: flex; height: 64px; border: 1px solid rgb(120 90 70 / 0.2); border-radius: 999px; padding: 5px; background: rgb(255 255 255 / 0.64); -webkit-backdrop-filter: blur(20px) saturate(1.6); backdrop-filter: blur(20px) saturate(1.6); box-shadow: 0 8px 24px rgb(74 52 42 / 0.14), inset 0 1px 1px rgb(255 255 255 / 0.95); }
+.tabs { display: flex; gap: 8px; position: absolute; inset: auto 0 0; z-index: 5; padding: 4px 16px max(25px, env(safe-area-inset-bottom)); }
+.pill { position: relative; display: flex; min-width: 0; flex: 1; padding: 5px; }
+.ask { display: flex; width: 64px; flex: none; flex-direction: column; align-items: center; justify-content: center; font-size: 12px; font-weight: 500; line-height: normal; }
+.pill, .ask { height: 64px; border: 1px solid rgb(120 90 70 / 0.2); border-radius: 999px; background: rgb(255 255 255 / 0.64); -webkit-backdrop-filter: blur(20px) saturate(1.6); backdrop-filter: blur(20px) saturate(1.6); box-shadow: 0 8px 24px rgb(74 52 42 / 0.14), inset 0 1px 1px rgb(255 255 255 / 0.95); }
 .tab { position: relative; display: flex; flex: 1; flex-direction: column; align-items: center; justify-content: center; gap: 2px; border-radius: 999px; font-size: 12px; font-weight: 500; line-height: normal; }
-.tab[aria-current="page"] { background: rgb(170 115 60 / 0.14); color: #b84a06; }
+.tab[aria-current="page"] { color: #b84a06; }
+/* The highlight, which glides to the tab you pick. */
+.glide { position: absolute; inset: 5px auto 5px 5px; width: calc((100% - 10px) / 4); border-radius: 999px; background: rgb(170 115 60 / 0.14); transition: transform 280ms cubic-bezier(0.22, 0.8, 0.24, 1); }
+.page { animation: page var(--page-time, 200ms) ease-out; }
+@keyframes page { from { opacity: 0; transform: translateY(8px); } }
+.rise { animation: rise 280ms cubic-bezier(0.22, 0.8, 0.24, 1); }
+@keyframes rise { from { opacity: 0; transform: translateY(48px); } }
 .tab i { width: 22px; height: 22px; background: currentColor; -webkit-mask: var(--icon) center / contain no-repeat; mask: var(--icon) center / contain no-repeat; }
 .badge { display: grid; min-width: 22px; height: 20px; flex: none; place-items: center; border-radius: 11px; padding: 0 6px; background: #b84a06; color: #fff; font-size: 13px; font-weight: 500; }
 .tab .badge { position: absolute; top: 2px; left: calc(50% + 5px); min-width: 16px; height: 16px; padding: 0 4px; font-size: 11px; }
@@ -22,12 +30,19 @@
 
 /* A chat */
 .chat { background-color: #f4eee8; background-position: top center; }
-.head { position: absolute; inset: 0 0 auto; z-index: 3; display: flex; align-items: flex-start; padding: calc(env(safe-area-inset-top) + 8px) 16px 8px; background: linear-gradient(180deg, #f4eee8, rgb(244 238 232 / 0.97) 86%, rgb(244 238 232 / 0)); }
-.head .face { display: grid; place-items: center; height: 88px; transition: height 200ms ease-out; }
-.head .face img { height: 100%; width: auto; }
-.head h1 { font-size: 16px; transition: font-size 200ms ease-out; }
+.head { position: absolute; inset: 0 0 auto; z-index: 3; display: flex; align-items: flex-start; padding: calc(env(safe-area-inset-top) + 8px) 16px 8px; pointer-events: none; }
+/* No bar: messages go all the way up behind the character, and fade as they near the top. */
+.head::before { content: ""; position: absolute; inset: 0 0 auto; z-index: -1; height: calc(env(safe-area-inset-top) + 84px); background: linear-gradient(180deg, #f4eee8 10%, rgb(244 238 232 / 0.72) 55%, rgb(244 238 232 / 0)); -webkit-backdrop-filter: blur(3px); backdrop-filter: blur(3px); -webkit-mask-image: linear-gradient(180deg, #000 50%, transparent); mask-image: linear-gradient(180deg, #000 50%, transparent); }
+.head button { pointer-events: auto; }
+.head button, .head h1 { border: 1px solid rgb(120 90 70 / 0.14); background: rgb(255 255 255 / 0.64); -webkit-backdrop-filter: blur(20px) saturate(1.6); backdrop-filter: blur(20px) saturate(1.6); box-shadow: 0 2px 8px rgb(74 52 42 / 0.1), inset 0 1px 1px rgb(255 255 255 / 0.95); }
+/* The row is pinned to the height: an auto row grows to the picture, so it never shrinks. */
+.head .face { display: grid; grid-template-rows: 100%; place-items: center; height: 88px; transition: height 200ms ease-out; }
+/* The drawing is slightly see-through, so it sits on a solid circle. */
+.head .face img { aspect-ratio: 1; object-fit: contain; border-radius: 999px; padding: 10px; background: #fff; box-shadow: 0 4px 14px rgb(74 52 42 / 0.12); transition: padding 200ms ease-out; }
+.head h1 { max-width: 100%; margin-top: 2px; border-radius: 999px; padding: 2px 12px; font-size: 15px; transition: font-size 200ms ease-out; }
 .head[data-small] .face { height: 44px; }
-.head[data-small] h1 { font-size: 14px; }
+.head[data-small] .face img { padding: 5px; }
+.head[data-small] h1 { font-size: 13px; }
 .thread { display: flex; min-height: 100%; flex-direction: column; justify-content: flex-end; gap: 8px; padding: calc(env(safe-area-inset-top) + 136px) 16px 12px; }
 .from, .mine { position: relative; max-width: 330px; padding: 10px 12px; font-size: 17px; line-height: 22px; overflow-wrap: anywhere; white-space: pre-line; }
 .from { align-self: flex-start; border-radius: 18px 18px 18px 4px; background: #fff; }
@@ -89,6 +104,7 @@
 .screen button:not(:disabled):active, .auth button:not(:disabled):active, .banner:active { filter: brightness(0.93); }
 .screen :focus-visible, .auth :is(a, button):focus-visible, .banner:focus-visible { outline: 2px solid #bd4b00; outline-offset: 2px; }
 @media (prefers-reduced-motion: reduce) {
-  .head .face, .head h1 { transition: none; }
-  .dots i, .banner { animation: none; }
+  .head .face, .head .face img, .head h1 { transition: none; }
+  .glide { transition: none; }
+  .dots i, .banner, .page, .rise { animation: none; }
 }
