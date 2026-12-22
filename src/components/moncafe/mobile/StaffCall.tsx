@@ -6,8 +6,11 @@ import { useEffect, useRef, useState, type ReactNode } from "react";
 import { ChevronLeft, Keyboard, Mic, MicOff, Phone, X } from "lucide-react";
 import { asset } from "@/lib/asset";
 import type { CountCallReply } from "@/lib/moncafe/countCall";
+import { itemName, screenWord, unitWord, type Lang } from "@/lib/moncafe/languages";
+import { countsIn } from "@/lib/moncafe/spoken";
+import { COUNT_ITEMS } from "@/lib/moncafe/stockList";
 import { CountVoice, type Line, type Said, type VoicePhase } from "./countVoice";
-import { keptHearing, keptVoice } from "./countSheets";
+import { keptHearing, keptLang, keptVoice } from "./countSheets";
 import { LiveVoice } from "./liveVoice";
 import { Button, css, RoundButton, Wave } from "./phoneParts";
 import { Art, length, Picture, staff, type ArtName } from "./staffParts";
@@ -21,6 +24,8 @@ export function useCall() {
   const [phase, setPhase] = useState<VoicePhase>("thinking");
   const [muted, setMuted] = useState(false);
   const [hearing, setHearing] = useState("");
+  const [spoken, setSpoken] = useState("");
+  const [signal, setSignal] = useState(true);
   const [seconds, setSeconds] = useState(0);
   const voice = useRef<CountVoice | LiveVoice | null>(null);
   const over = useRef<(why: Parameters<Ended>[0], message?: string) => void>(() => {});
@@ -30,11 +35,13 @@ export function useCall() {
     const t = setInterval(() => setSeconds((s) => s + 1), 1000);
     return () => clearInterval(t);
   }, [on]);
-  const start = (first: () => Promise<Line>, say: (said: Said) => Promise<Line>, ended: Ended) => {
+  const start = (first: () => Promise<Line>, say: (said: Said) => Promise<Line>, ended: Ended, outlet = "") => {
     voice.current?.stop();
     setMuted(false);
     setHearing("");
+    setSpoken("");
     setSeconds(0);
+    setSignal(true);
     setPhase("thinking");
     setOn(true);
     const began = Date.now();
@@ -43,14 +50,19 @@ export function useCall() {
         setPhase(p);
         if (p === "listening") setHearing("");
       },
-      hearing: setHearing,
+      hearing: (t) => {
+        setHearing(t);
+        setSpoken(""); // Their turn: KoreFi's last answer goes.
+      },
+      saying: setSpoken,
+      signal: setSignal,
       voice: () => {},
       waited: () => {},
       stopped: (why, message) => over.current(why, message),
     };
     const model = keptHearing();
-    const recorded = (m: typeof model) => new CountVoice(events, say, keptVoice(), m);
-    const v: CountVoice | LiveVoice = model === "live" ? new LiveVoice(events, say, () => recorded("free")) : recorded(model);
+    const recorded = (m: typeof model) => new CountVoice(events, say, keptVoice(), m, keptLang());
+    const v: CountVoice | LiveVoice = model === "live" ? new LiveVoice(events, say, () => recorded("free"), outlet) : recorded(model);
     voice.current = v;
     over.current = (why, message) => {
       if (voice.current !== v) return;
@@ -70,12 +82,15 @@ export function useCall() {
     phase,
     muted,
     hearing,
+    spoken,
+    signal,
     seconds,
     start,
     mute,
     hangUp: () => over.current("you"),
     interrupt: () => voice.current?.interrupt(),
-    say: (t: string) => (setHearing(t), void voice.current?.say(t)),
+    /** `shown`: the button's own words, in their language. */
+    say: (t: string, shown = t) => (setHearing(shown), void voice.current?.say(t)),
     turn: (ask: () => Promise<Line>) => void voice.current?.turn(ask),
     /** While a pop-up is open. */
     hold: (held: boolean) => voice.current?.setMuted(held || muted),
@@ -83,18 +98,19 @@ export function useCall() {
 }
 type Live = ReturnType<typeof useCall>;
 
-export function CallScreen({ call, title, art, line, choices = [], small, children }: { call: Live; title: string; art: ArtName; line: string; choices?: string[]; /** More room for the list below. */ small?: boolean; children?: ReactNode }) {
+export function CallScreen({ call, title, art, line, choices = [], small, lang = "en", children }: { call: Live; title: string; art: ArtName; line: string; choices?: (string | { label: string; say: string })[]; lang?: Lang; /** More room for the list below. */ small?: boolean; children?: ReactNode }) {
+  const shown = call.spoken || line;
   const now = call.muted && call.phase === "listening" ? "off" : call.phase;
-  const status = { off: "Microphone off", listening: "Listening", thinking: line ? "One moment" : "Connecting", speaking: "" }[now];
+  const status = { off: "Microphone off", listening: screenWord("listening", lang), thinking: line ? "One moment" : "Connecting", speaking: "" }[now];
   const answers = !!choices.length && call.phase !== "thinking" && (
-    <div className={`${staff.choices} mx-auto`}>
-      {choices.map((c) => (
-        <button key={c} type="button" className={staff.choice} onClick={() => call.say(c)}><span>{c}</span></button>
+    <div className={`${staff.choices} mx-auto ${choices.length === 2 && small ? staff.pair : ""}`}>
+      {choices.map((c) => (typeof c === "string" ? { label: c, say: c } : c)).map((c) => (
+        <button key={c.label} type="button" className={staff.choice} onClick={() => call.say(c.say, c.label)}><span>{c.label}</span></button>
       ))}
     </div>
   );
   return (
-    <div className={`${staff.screen} ${staff.chat} ${staff.rise}`} style={{ backgroundImage: `url(${asset("/phone/chat-background.svg")})`, paddingTop: "env(safe-area-inset-top)" }}>
+    <div lang={lang} className={`${staff.screen} ${staff.chat} ${staff.rise} ${small ? staff.short : ""}`} style={{ backgroundImage: `url(${asset("/phone/chat-background.svg")})`, paddingTop: "env(safe-area-inset-top)" }}>
       <header className="grid grid-cols-[44px_1fr_44px] items-center px-4 pt-2">
         <RoundButton aria-label="End the call and go to the chat" onClick={call.hangUp}>
           <ChevronLeft size={22} />
@@ -106,11 +122,12 @@ export function CallScreen({ call, title, art, line, choices = [], small, childr
       </header>
       <div className={`${small ? "min-h-0 flex-1" : `${staff.scroll} pb-3`} flex flex-col gap-3 px-4 pt-2`}>
         <div className="flex shrink-0 flex-col items-center gap-2 px-2 text-center">
-          <button type="button" aria-label="Skip to my turn" disabled={call.phase !== "speaking"} onClick={call.interrupt}>
+          <button type="button" data-art aria-label="Skip to my turn" disabled={call.phase !== "speaking"} onClick={call.interrupt}>
             <Art name={art} size={small ? 84 : children ? 140 : 164} />
           </button>
           <Wave phase={now} />
-          <p aria-live="polite" className="min-h-8 text-[26px] leading-8 font-medium text-balance">{line}</p>
+          {!call.signal && <p role="status" className="rounded-[12px] bg-[#fff3d6] px-3 py-1.5 text-[14px] leading-5 text-[#6b4a00]">{screenWord("offline", lang)}</p>}
+          <p aria-live="polite" data-line className="min-h-8 text-[26px] leading-8 font-medium text-balance whitespace-pre-line">{shown}</p>
           <div className="flex min-h-10 items-center">{call.hearing ? <p className="rounded-[18px_18px_4px_18px] border border-[#ffd6b8] bg-[#ffe8d6] px-3.5 py-[9px] text-[16px] leading-5">{call.hearing}</p> : <p role="status" className="text-[14px] text-[#6f6f6f]">{status}</p>}</div>
         </div>
         {!small && answers}
@@ -132,17 +149,21 @@ export function CallScreen({ call, title, art, line, choices = [], small, childr
   );
 }
 
-/** Every item, with its number once it's counted. The one being asked about is outlined. */
-export function CountCard({ reply, onOpen }: { reply: CountCallReply; onOpen: (key: string) => void }) {
-  const { items } = reply;
+/** Every item, with its number once it's counted. The one being asked about is outlined. `hearing`: numbers show while they're still being said. */
+export function CountCard({ reply, hearing, onOpen }: { reply: CountCallReply; hearing: string; onOpen: (key: string) => void }) {
+  const { lang } = reply;
+  // A second number for something counted may be more of it, so that one waits for the server.
+  // The server's number takes over once it has these words.
+  const soon = hearing && hearing.trim() !== reply.heard ? countsIn(hearing, COUNT_ITEMS, reply.asking, reply.lang) : {};
+  const items = reply.items.map((i) => (i.key in soon && i.count == null ? { ...i, count: soon[i.key], odd: null } : i));
   const left = items.filter((i) => i.count == null);
   // The item in KoreFi's question. "Milk" is also in "oat milk", so the longest name wins.
   const asked = items.find((i) => i.key === reply.asking) ?? (reply.listing ? undefined : [...left].sort((a, b) => b.name.length - a.name.length).find((i) => reply.answer.toLowerCase().includes(i.name.toLowerCase())));
   return (
     <section className={staff.counted}>
       <div className="mb-3.5 flex items-baseline justify-between">
-        <h2 className="text-[17px] leading-[22px] font-medium">{items.length - left.length} of {items.length} counted</h2>
-        <span className="text-[15px] text-[#6f6f6f]">{left.length ? `${left.length} to go` : "Tap one to change it"}</span>
+        <h2 className="text-[17px] leading-[22px] font-medium">{screenWord(left.length ? "title" : "counted", lang)}</h2>
+        {!left.length && <span className="text-[15px] text-[#6f6f6f]">{screenWord("change", lang)}</span>}
       </div>
       <div className="grid grid-cols-4 gap-x-2 gap-y-3">
         {/* Once they've said that's all, what's left comes first. */}
@@ -155,8 +176,8 @@ export function CountCard({ reply, onOpen }: { reply: CountCallReply; onOpen: (k
                 <Picture name={i.name} size={42} />
                 {n != null && <span className={staff.number} data-odd={i.odd != null || undefined}>{n}</span>}
               </span>
-              <span className={`text-center text-[13px] leading-[18px] ${now ? "font-medium text-[#b84a06]" : n == null && !reply.listing ? "text-[#6f6f6f]" : ""}`}>{i.name}</span>
-              {(i.units || i.size) && <span className="-mt-0.5 text-center text-[12px] leading-4 text-[#6f6f6f]">{i.size ? `${i.unit || "each"}, ${i.size}` : i.units}</span>}
+              <span className={`text-center text-[13px] leading-[18px] ${now ? "font-medium text-[#b84a06]" : n == null && !reply.listing ? "text-[#6f6f6f]" : ""}`}>{itemName(i.name, lang)}</span>
+              {(i.units || i.size) && <span className="-mt-0.5 text-center text-[12px] leading-4 text-[#6f6f6f]">{i.size ? `${unitWord(i.unit || "each", lang)}, ${i.size}` : unitWord(i.units, lang)}</span>}
             </button>
           );
         })}

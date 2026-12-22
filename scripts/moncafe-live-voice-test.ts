@@ -7,6 +7,7 @@ const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
 let loud = 0;
 let available = true;
 let mics = 0;
+const onPage: Record<string, () => void> = {};
 type Sent = { type: string; content?: string; delegation_id?: string | null };
 class Channel {
   readyState = "open";
@@ -47,7 +48,7 @@ class Peer {
 const put = (o: Record<string, unknown>) => Object.entries(o).forEach(([k, value]) => Object.defineProperty(globalThis, k, { value, configurable: true, writable: true }));
 put({
   window: {},
-  document: { hidden: false, addEventListener() {}, removeEventListener() {} },
+  document: { hidden: false, addEventListener: (k: string, f: () => void) => void (onPage[k] = f), removeEventListener() {} },
   navigator: { mediaDevices: { getUserMedia: async () => (mics++, { getAudioTracks: () => [{}], getTracks: () => [{ stop: () => mics-- }] }) } },
   AudioContext: class {
     state = "running";
@@ -69,12 +70,14 @@ async function call(reply: (text: string) => Partial<Line>, first: Partial<Line>
   const { LiveVoice } = await import("../src/components/moncafe/mobile/liveVoice");
   const got: string[] = [];
   const phases: string[] = [];
+  const captions: string[] = [];
   const free: string[] = [];
   let busy = 0;
   const line = (l: Partial<Line>): Line => ({ answer: "", sig: "", end: false, ...l });
   const v = new LiveVoice(
-    { phase: (p) => phases.push(p), hearing() {}, voice() {}, waited() {}, stopped: (why) => phases.push(`stopped ${why}`) },
+    { phase: (p) => phases.push(p), hearing() {}, saying: (t) => captions.push(t), voice() {}, waited() {}, stopped: (why) => phases.push(`stopped ${why}`) },
     async (s: Said) => {
+      if ("ask" in s) return line({ answer: `Answer to ${s.text}` });
       assert.equal(++busy, 1, "one request at a time");
       await wait(100);
       busy--;
@@ -91,7 +94,7 @@ async function call(reply: (text: string) => Partial<Line>, first: Partial<Line>
   const said = () => channel.sent.filter((m) => m.type === "session.commentary.append").map((m) => m.content);
   const hears = (...words: string[]) => words.forEach((delta) => channel.says({ type: "session.input_transcript.delta", delta }));
   const speaks = async (ms: number) => ((loud = 0.2), await wait(ms), (loud = 0), await wait(1000));
-  return { v, got, phases, free, channel, said, hears, speaks, peer: Peer.last };
+  return { v, got, phases, captions, free, channel, said, hears, speaks, peer: Peer.last };
 }
 
 const tests = [
@@ -102,7 +105,7 @@ const tests = [
     assert.deepEqual(c.phases, ["thinking", "speaking", "listening"]);
     // Pieces of one sentence go together, and a saved count is met with silence.
     c.hears("whole", " milk", " 6");
-    await wait(400);
+    await wait(300);
     c.hears(", oat milk 4");
     await wait(1400);
     assert.deepEqual(c.got, ["whole milk 6, oat milk 4"]);
@@ -110,6 +113,16 @@ const tests = [
     // OpenAI wants to look something up: it's told, silently, not to announce it.
     c.channel.says({ type: "session.delegation.created", delegation: { id: "d1" } });
     assert.deepEqual(c.channel.sent.at(-1), { type: "session.thinking.append", delegation_id: "d1", content: "" });
+    // If what they said was a question, OpenAI gets the answer to say.
+    c.hears(" how big is a bag of pork?");
+    c.channel.says({ type: "session.delegation.created", delegation: { id: "d2" } });
+    await wait(20);
+    assert.deepEqual(c.channel.sent.at(-1), { type: "session.commentary.append", delegation_id: "d2", content: "Answer to how big is a bag of pork?" });
+    await wait(1200);
+    c.got.pop();
+    // Its own answers are on the screen as they're said.
+    for (const delta of ["Ten", " pounds."]) c.channel.says({ type: "session.output_transcript.delta", delta });
+    assert.deepEqual(c.captions.slice(-2), ["Ten", "Ten pounds."]);
     // Muted: nothing is taken down.
     c.v.setMuted(true);
     c.hears("a private chat");
@@ -118,7 +131,7 @@ const tests = [
     c.v.setMuted(false);
     c.hears("six");
     await wait(1400);
-    assert.deepEqual(c.said(), ["Hi Nora.", "Which item is that for?"]);
+    assert.equal(c.said().at(-1), "Which item is that for?");
     // Hanging up closes the session, which is what stops the bill.
     c.v.stop();
     assert.equal(c.channel.sent.at(-1)!.type, "session.close");
@@ -147,10 +160,46 @@ const tests = [
     assert.deepEqual(c.free, ["start", "stop"]);
     available = true;
   },
+  async function notes() {
+    // What's counted goes to OpenAI quietly, once for each change.
+    const c = await call(() => ({ listing: true, note: "Counted so far: tofu 7." }));
+    c.hears("tofu 7");
+    await wait(900);
+    c.hears("behind you");
+    await wait(900);
+    assert.deepEqual(c.channel.sent.filter((m) => m.type === "session.thinking.append").map((m) => m.content), ["Counted so far: tofu 7."]);
+    c.v.stop();
+  },
   async function dropped() {
     const c = await call(() => ({}));
     c.channel.says({ type: "session.closed" });
-    assert.equal(c.phases.at(-1), "stopped lost");
+    assert.deepEqual(c.free, ["start"], "the free voice carries on");
+    assert.ok(!c.phases.join().includes("stopped"));
+    c.v.stop();
+  },
+  async function locked() {
+    // The phone locks: the paid connection closes at once, and opens again when they're back.
+    const c = await call(() => ({ listing: true }));
+    c.hears("tofu 7");
+    const page = document as unknown as { hidden: boolean };
+    const clock = c.v as unknown as { began: number; opened: number };
+    const { began, opened } = clock;
+    assert.ok(began > 0);
+    page.hidden = true;
+    onPage.visibilitychange();
+    assert.equal(c.channel.sent.at(-1)!.type, "session.close");
+    await wait(200);
+    assert.deepEqual(c.got, ["tofu 7"], "what they had said is saved");
+    page.hidden = false;
+    onPage.visibilitychange();
+    await wait(200);
+    assert.notEqual(Peer.last, c.peer);
+    assert.equal(clock.began, began, "the ten-minute limit is for the whole call");
+    assert.ok(clock.opened > opened, "the cost is for each connection");
+    assert.ok(!c.phases.join().includes("stopped"));
+    assert.deepEqual(c.free, []);
+    c.v.stop();
+    await wait(50);
   },
   async function forgotten() {
     const real = performance.now.bind(performance);

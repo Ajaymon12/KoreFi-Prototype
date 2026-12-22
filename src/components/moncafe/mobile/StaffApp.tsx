@@ -8,9 +8,11 @@ import "./staff-moves.css";
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { CountCallReply } from "@/lib/moncafe/countCall";
 import type { Me } from "@/lib/moncafe/people";
-import { act, chatName, dayOffText, first, hoursText, moment, newDay, openAsk, tick, unread, weekday, type Action, type ChatId, type Effect, type MomentId, type StaffState } from "@/lib/moncafe/staffPractice";
+import { act, chatName, dayOffText, first, hoursText, moment, newDay, openAsk, tick, unread, weekday, withUnit, type Action, type ChatId, type Effect, type MomentId, type StaffState } from "@/lib/moncafe/staffPractice";
 import type { Line } from "./countVoice";
-import { Fix, keepVoice, keptChatModel, keptHearing, keptVoice, VoicePicker } from "./countSheets";
+import { Fix, keepVoice, keptChatModel, keptHearing, keptVoice, VoicePicker, keepLastCount, keptLang, lastCount } from "./countSheets";
+import { NoSignal } from "./signal";
+import { inLanguage, itemName, screenWord, unitWord } from "@/lib/moncafe/languages";
 import { InstallGuide } from "./InstallGuide";
 import { Button, Card, css, Sheet } from "./phoneParts";
 import { alertsText, showAlert, turnOnAlerts } from "./staffAlerts";
@@ -172,7 +174,7 @@ function Day({ me }: { me: Me | null }) {
     for (const [k, v] of Object.entries(fields)) form.set(k, v);
     if (fields.audio) form.set("model", keptHearing());
     const res = await fetch(url, { method: "POST", body: form, signal: AbortSignal.timeout(30_000) }).catch(() => null);
-    if (!res) throw new Error("Check your connection, then try again.");
+    if (!res) throw new NoSignal("Check your connection, then try again.");
     const r = (await res.json().catch(() => null)) as (T & { error?: string; over?: boolean }) | null;
     if (res.status === 401) signIn();
     if (r?.over) sealed.current = "";
@@ -180,12 +182,23 @@ function Day({ me }: { me: Me | null }) {
     return r;
   }
   const ask = <T,>(fields: Record<string, string | Blob>) => send<T>("/api/moncafe/staff-ask", fields);
-  const counting = async (what: "start" | "say" | "fix" | "end", more: Record<string, string | Blob> = {}): Promise<CountCallReply> => {
-    if (what !== "start" && !sealed.current) await counting("start");
-    const r = await send<CountCallReply>("/api/moncafe/count-call", { do: what, state: sealed.current, person: now.current.person, outlet: now.current.outlet, ...more });
-    sealed.current = r.state;
-    setCount(r);
-    return r;
+  const queue = useRef<Promise<unknown>>(Promise.resolve());
+  /** One at a time, also between a call that's catching up and the chat: each carries the count the last one sent back. */
+  const counting = (what: "start" | "say" | "ask" | "fix" | "end", more: Record<string, string | Blob> = {}): Promise<CountCallReply> => {
+    const run = async (what: string, more: Record<string, string | Blob>): Promise<CountCallReply> => {
+      const { person, outlet } = now.current;
+      if (what !== "start" && !sealed.current) await run("start", {});
+      const r = await send<CountCallReply>("/api/moncafe/count-call", { do: what, state: sealed.current, person, outlet, chatModel: keptChatModel(), ...(what === "start" && { prev: lastCount(outlet), lang: keptLang() }), ...more });
+      // Only an answer: the count hasn't changed.
+      if (what === "ask") return r;
+      sealed.current = r.state;
+      setCount(r);
+      if (r.end && r.done) keepLastCount(outlet, r.items);
+      return r;
+    };
+    const p = queue.current.then(() => run(what, more));
+    queue.current = p.catch(() => {});
+    return p;
   };
   /** Shows KoreFi thinking in a chat while something is fetched, and says so there if it fails. */
   const wait = async (id: ChatId, work: () => Promise<void>) => {
@@ -284,9 +297,12 @@ function Day({ me }: { me: Me | null }) {
 
   // ── Calls ──
   const said = (r: CountCallReply): Line => {
-    // Nothing to say while they go down the list: a question they've answered goes, and the rest is on the card.
-    setLine(r.answer || (r.listing ? "Tell me the rest, in any order." : ""));
-    return { answer: r.answer, sig: r.sig, end: r.end, listing: r.listing, loose: r.loose };
+    // Nothing to say while they go down the list: what was just written down is shown, to catch a mistake at a glance.
+    const just = r.items.filter((i) => r.heard && i.count != null && i.said === r.heard).map((i) => `${itemName(i.name, r.lang)}, ${unitWord(withUnit(i, i.count!).replace(/^[\d.,]+ ?/, ""), r.lang) ? `${i.count} ${unitWord(withUnit(i, i.count!).replace(/^[\d.,]+ ?/, ""), r.lang)}` : i.count}`);
+    if (r.answer || just.length) setLine(inLanguage(r.answer, r.lang) || (just.length > 3 ? `Got ${just.length} items` : just.join("\n")));
+    const of = (some: typeof r.items) => some.map((i) => `${i.name.toLowerCase()}${i.count == null ? "" : ` ${withUnit(i, i.count)}`}`).join(", ") || "nothing";
+    const note = `Counted so far: ${of(r.items.filter((i) => i.count != null))}. Not counted yet: ${of(r.items.filter((i) => i.count == null))}.`;
+    return { answer: inLanguage(r.answer, r.lang), sig: r.lang === "en" ? r.sig : "", lang: r.lang, end: r.end, listing: r.listing, loose: r.loose, note };
   };
   const talk = (id: "stock" | "shifts" | "deliveries") => {
     setNoMic(null);
@@ -307,7 +323,7 @@ function Day({ me }: { me: Me | null }) {
     };
     if (id === "stock") {
       liveCount.current = remember;
-      return call.start(async () => remember(await counting("start")), async (s) => remember(await counting("say", { ...s })), over);
+      return call.start(async () => remember(await counting("start")), async (s) => ("ask" in s && s.ask ? { answer: (await counting("ask", { text: s.text })).answer, sig: "", end: false } : remember(await counting("say", { ...s } as Record<string, string | Blob>))), over, now.current.outlet);
     }
     call.start(
       async () => {
@@ -352,7 +368,11 @@ function Day({ me }: { me: Me | null }) {
   const total = (Object.keys(state.chats) as ChatId[]).reduce((n, c) => n + unread(state, c), 0);
   const sayTo = (text: string) => sayIn("shifts", text);
   const listing = calling === "stock" && !!count?.listing;
-  const odd = calling === "stock" && !listing ? count?.items.find((i) => i.odd != null) : undefined;
+  const lang = count?.lang ?? "en";
+  const odd = calling === "stock" ? count?.items.find((i) => i.odd != null && (!listing || i.key === count.asking)) : undefined;
+
+  const button = (word: Parameters<typeof screenWord>[0], say: string, n?: number) => ({ label: `${screenWord(word, lang)}${n == null ? "" : ` ${n}`}`, say });
+  const stockChoices = !count ? [] : count.again != null ? [button("add", `Add ${count.again}`, count.again), button("changeTo", `Change to ${count.again}`, count.again)] : odd ? [button("yes", `Yes, ${odd.odd}`), button("no", "No")] : listing ? (count.items.some((i) => i.count != null) ? [count.rest ? button("finish", "Finish without the rest") : button("all", "That’s all")] : []) : count.checking ? [button("yes", "Yes, that’s right")] : [];
 
   return (
     <>
@@ -363,9 +383,10 @@ function Day({ me }: { me: Me | null }) {
           art={calling === "shifts" ? "shifts-full" : "inventory-full"}
           line={line}
           small={calling === "stock"}
-          choices={calling === "stock" ? (listing ? (count!.items.some((i) => i.count != null) ? [count!.rest ? "Finish without the rest" : "That’s all"] : []) : odd ? [`Yes, ${odd.odd}`, "No"] : count?.checking ? ["Yes, that’s right"] : []) : openAsk(state, calling)?.choices?.map((c) => c.label)}
+          lang={calling === "stock" ? lang : "en"}
+          choices={calling === "stock" ? stockChoices : openAsk(state, calling)?.choices?.map((c) => c.label)}
         >
-          {calling === "stock" && count && <CountCard reply={count} onOpen={(k) => (call.hold(true), setFixing(k))} />}
+          {calling === "stock" && count && <CountCard reply={count} hearing={call.hearing} onOpen={(k) => (call.hold(true), setFixing(k))} />}
         </CallScreen>
       ) : noMic ? (
         <NoMic onRetry={() => talk(noMic)} onType={() => (setNoMic(null), open(noMic))} />

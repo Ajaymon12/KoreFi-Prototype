@@ -11,7 +11,8 @@
 // like the other ordering nodes. Server only.
 
 import { MENU } from "../menu";
-import { amountText, bigOrdersOf, DAY_SHORT, fmtNum, keyOf, matchName, stockItemsOf, supplierOf, suppliersOf, toCountUnits, unitName, usageOf, type BigOrder, type StockItem, type SupplierRule, type Usage } from "../inventory";
+import { amountText, bigOrdersOf, DAY_SHORT, fmtNum, keyOf, matchName, stockItemsOf, supplierOf, suppliersOf, unitName, usageOf, type BigOrder, type StockItem, type SupplierRule, type Usage } from "../inventory";
+import { ALIASES, inCountUnits, UNIT_RE, type Said } from "../spoken";
 import { DAY, isoDay } from "../time";
 import { list, mine, tag, type Ctx, type Job, type Store } from "./cover";
 import { dayFor } from "./data";
@@ -62,6 +63,8 @@ export type StockCount = {
   note?: string;
   items: StockItem[];
   counts: Record<string, number>;
+  /** The numbers of the last finished count, to notice a big change. */
+  prev?: Record<string, number>;
   /** Odd numbers waiting to be confirmed or corrected. */
   pending: Record<string, number>;
   heard: number;
@@ -87,7 +90,7 @@ export type StockCount = {
 /** `asking`: the item just asked about. `confirm`: the item whose odd number needs a yes. `checking`: everything is counted, and they were asked if it's right.
  *  `listing`: they're saying the whole list and KoreFi only listens. `live`: they say the list, so nothing is asked item by item. `chat`: by message, not on a call. `rest`: what's left has been named once. `loose`: a number still without its item.
  *  `said`: the words each number came from. `was`: the number it replaced. Both by item key. */
-export type CountCall = { startedAt: number; lastAt: number; endedAt?: number; asking?: string; confirm?: string; skipped: string[]; checking?: boolean; listing?: boolean; live?: boolean; chat?: boolean; rest?: boolean; loose?: { qty: number; unit: string; loose?: number }; said?: Record<string, string>; was?: Record<string, number> };
+export type CountCall = { startedAt: number; lastAt: number; endedAt?: number; asking?: string; confirm?: string; skipped: string[]; checking?: boolean; listing?: boolean; live?: boolean; chat?: boolean; rest?: boolean; /** The last number written down. */ last?: string; loose?: { qty: number; unit: string; loose?: number; how?: "add" | "set"; place?: string }; said?: Record<string, string>; was?: Record<string, number>; /** What was counted in each place, for an item kept in more than one. */ places?: Record<string, Record<string, number>>; /** They said a second number for something already counted: add it, or change to it? */ again?: { key: string; qty: number; place?: string }; /** The place they said they're in. */ here?: string; /** The count before each of the last few changes, to take one back. */ undo?: { counts: Record<string, number>; pending: Record<string, number>; places: Record<string, Record<string, number>>; last?: string }[]; lang?: "en" | "es" | "th" };
 
 export type CountJob = "count-reply";
 export const isCountJob = (j: Job) => j.do === "count-reply";
@@ -817,11 +820,7 @@ export function inventoryWaitOver(key: string, input: Record<string, unknown>, s
 // ───────── What staff say ─────────
 
 const NUMBER_WORDS: Record<string, number> = { zero: 0, none: 0, one: 1, two: 2, three: 3, four: 4, five: 5, six: 6, seven: 7, eight: 8, nine: 9, ten: 10, eleven: 11, twelve: 12, thirteen: 13, fourteen: 14, fifteen: 15, sixteen: 16, seventeen: 17, eighteen: 18, nineteen: 19, twenty: 20, thirty: 30, forty: 40, fifty: 50, sixty: 60, half: 0.5 };
-export const UNIT_RE = "cases?|boxe?s?|packs?|gallons?|gal|cartons?|bags?|tins?|liters?|litres?|lbs?|pounds?|kgs?|kilos?|oz|ounces?|quarts?|units?|bundles?|bunch(?:es)?|each|pieces?|pcs?";
-export const ALIASES: Record<string, string> = { coffee: "espresso", bean: "espresso", avo: "avocado", coriander: "cilantro", chili: "chilli", chile: "chilli", chillie: "chilli", chilie: "chilli" };
-
-/** `loose`: singles on top of the cases ("4 cases plus 7"). */
-export type Said = { item: StockItem; qty: number; unit: string; keep: boolean; loose?: number };
+export { ALIASES, UNIT_RE, type Said };
 
 /** Counts in a message: "whole milk 6, oat milk four", "6 gallons of whole milk", "keep almond croissants 60", or bare numbers. */
 export function readCount(text: string, items: StockItem[]): { said: Said[]; bare: number[] } {
@@ -854,26 +853,20 @@ const QUESTION = /\?\s*$|^(?:what|which|how|why|where|when|who|do|does|is|are|ca
 /** Waiting on this person for today's count: their next message may be it. */
 export const countingNow = (store: Store, name: string, now = new Date()) => (store.inventory ?? []).some((c) => c.person === name && c.date === localDay(now) && (c.state === "asked" || c.state === "counted"));
 
-/** What happened to one number: saved (`note`: how it was said, " (2 cases)"), odd and held for a yes, or in a unit that doesn't fit. */
-export type Applied = { item: StockItem } & ({ is: "saved"; qty: number; note: string; changed: boolean } | { is: "odd"; qty: number; limit: number } | { is: "unit"; said: number; unit: string });
+/** What happened to one number: saved (`note`: how it was said, " (2 cases)"; `from`: another size it was said in, "300 g"), odd and held for a yes, or in a unit that doesn't fit. */
+export type Applied = { item: StockItem } & ({ is: "saved"; qty: number; note: string; from?: string; changed: boolean } | { is: "odd"; qty: number; limit: number } | { is: "unit"; said: number; unit: string });
 
-/** Saves the numbers someone gave for their count: cases and units worked out, odd ones held in `pending`. For messages and calls alike. */
-export function applyCounts(c: StockCount, all: Said[]): Applied[] {
+/** Saves the numbers someone gave for their count: cases and units worked out, odd ones held in `pending`. For messages and calls alike. `most`: too many, for an item with no usual amount. */
+export function applyCounts(c: StockCount, all: Said[], most?: (i: StockItem) => number): Applied[] {
   return all.map((s): Applied => {
     const it = s.item;
-    let qty = s.qty;
-    let note = "";
     const u = s.unit;
-    if (/^(?:case|box|pack)/.test(u) && it.pack > 1) {
-      qty = Math.round((s.qty * it.pack + (s.loose ?? 0)) * 100) / 100;
-      note = ` (${plural(s.qty, "case")}${s.loose ? ` and ${fmtNum(s.loose)}` : ""})`;
-    } else if (u && !/^(?:each|piece|pc)/.test(u)) {
-      const conv = toCountUnits(it, s.qty, u);
-      if (conv == null) return { item: it, is: "unit", said: s.qty, unit: u };
-      if (Math.abs(conv - s.qty) > 1e-9) note = ` (${fmtNum(s.qty)} ${u})`;
-      qty = Math.round(conv * 100) / 100;
-    }
-    const limit = Math.max(it.shelf ?? 0, it.keep * 4);
+    const qty = inCountUnits(s);
+    if (qty == null) return { item: it, is: "unit", said: s.qty, unit: u };
+    const cases = /^(?:case|box|pack)/.test(u) && it.pack > 1;
+    const from = !cases && Math.abs(qty - s.qty) > 1e-9 ? `${fmtNum(s.qty)} ${u}` : undefined;
+    const note = cases ? ` (${plural(s.qty, "case")}${s.loose ? ` and ${fmtNum(s.loose)}` : ""})` : from ? ` (${from})` : "";
+    const limit = Math.max(it.shelf ?? 0, it.keep * 4) || (most?.(it) ?? 0);
     if (limit && qty > limit && !s.keep && c.pending[it.key] !== qty) {
       c.pending[it.key] = qty;
       c.odd++;
@@ -883,7 +876,7 @@ export function applyCounts(c: StockCount, all: Said[]): Applied[] {
     const changed = it.key in c.counts && c.counts[it.key] !== qty;
     if (changed) c.fixed++;
     c.counts[it.key] = qty;
-    return { item: it, is: "saved", qty, note, changed };
+    return { item: it, is: "saved", qty, note, from, changed };
   });
 }
 

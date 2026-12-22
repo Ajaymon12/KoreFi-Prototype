@@ -6,6 +6,9 @@ import type { Line, Said } from "../src/components/moncafe/mobile/countVoice";
 
 const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
 const open: Socket[] = [];
+const onPage: Record<string, () => void> = {};
+const heardBy: Record<string, Set<() => void>> = {};
+const tell = (k: string) => [...(heardBy[k] ?? [])].forEach((f) => f());
 let mic: { onmessage?: (e: { data: { pcm: Int16Array; rms: number } }) => void } = {};
 class Socket {
   static OPEN = 1;
@@ -24,8 +27,8 @@ class Socket {
 const nothing = () => ({ connect() {}, port: {} });
 const put = (o: Record<string, unknown>) => Object.entries(o).forEach(([k, value]) => Object.defineProperty(globalThis, k, { value, configurable: true, writable: true }));
 put({
-  window: {},
-  document: { hidden: false, addEventListener() {}, removeEventListener() {} },
+  window: { addEventListener: (k: string, f: () => void) => void (heardBy[k] ??= new Set()).add(f), removeEventListener: (k: string, f: () => void) => void heardBy[k]?.delete(f) },
+  document: { hidden: false, addEventListener: (k: string, f: () => void) => void (onPage[k] = f), removeEventListener() {} },
   navigator: { mediaDevices: { getUserMedia: async () => ({ getAudioTracks: () => [{}], getTracks: () => [] }) } },
   AudioContext: class {
     currentTime = 0;
@@ -60,8 +63,9 @@ async function call(reply: (text: string) => Partial<Line>, slow: number, first:
       await wait(slow);
       busy--;
       const text = "text" in s ? s.text : `clip ${s.audio.type}`;
+      const r = reply(text); // Throws when there's no signal.
       got.push(text);
-      return line(reply(text));
+      return line(r);
     },
     "aoede",
     model,
@@ -130,6 +134,44 @@ void (async () => {
     assert.deepEqual(got, ["clip audio/wav", "clip audio/wav"]);
     assert.deepEqual(phases, [], "still listening");
     assert.equal(open.length, before, "no live connection");
+    v.stop();
+  }
+  // No signal: they carry on, and all of it is sent in order once there is.
+  {
+    const { NoSignal } = await import("../src/components/moncafe/mobile/signal");
+    let up = true;
+    const { v, got, phases } = await call(() => { if (!up) throw new NoSignal(); return { listing: true }; }, 20);
+    hears("tofu 7");
+    await wait(100);
+    up = false;
+    tell("offline");
+    const sound = (n: number, rms: number) => Array.from({ length: n }).forEach(() => mic.onmessage!({ data: { pcm: new Int16Array(640), rms } }));
+    for (let i = 0; i < 2; i++) {
+      sound(20, 0.1);
+      sound(30, 0);
+    }
+    await wait(100);
+    up = true;
+    const before = open.length;
+    tell("online");
+    await wait(3600);
+    assert.deepEqual(got, ["tofu 7", "clip audio/wav", "clip audio/wav"]);
+    assert.ok(!phases.join().includes("stopped"), "the call goes on");
+    assert.equal(open.length, before + 1, "listening live again");
+    hears("cilantro 3");
+    await wait(100);
+    assert.equal(got.at(-1), "cilantro 3");
+    // The phone locks, and they come back.
+    const page = document as unknown as { hidden: boolean };
+    page.hidden = true;
+    onPage.visibilitychange();
+    page.hidden = false;
+    onPage.visibilitychange();
+    await wait(200);
+    hears("ground pork 2");
+    await wait(100);
+    assert.equal(got.at(-1), "ground pork 2");
+    assert.ok(!phases.join().includes("stopped"));
     v.stop();
   }
   console.log("✓ the count call's microphone");

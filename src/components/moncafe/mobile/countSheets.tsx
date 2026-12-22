@@ -5,6 +5,7 @@ import { useEffect, useRef, useState } from "react";
 import { Check, Minus, Plus } from "lucide-react";
 import type { CountCallItem } from "@/lib/moncafe/countCall";
 import { DEFAULT_VOICE, VOICES, type VoiceId } from "@/lib/moncafe/countVoices";
+import { langId, LANGS, type Lang } from "@/lib/moncafe/languages";
 import { CHAT_MODELS, chatModelId, HEARINGS, hearingId, type Model } from "@/lib/moncafe/models";
 import { Button, css, Notice, RoundButton, Sheet } from "./phoneParts";
 import { loadBank, playLines } from "./voiceBank";
@@ -36,6 +37,24 @@ const MODELS = {
 export type ModelKind = keyof typeof MODELS;
 export const keptHearing = () => kept(MODELS.voice.key, hearingId);
 export const keptChatModel = () => kept(MODELS.chat.key, chatModelId);
+const LANG_KEY = "kf-count-language";
+export const keptLang = (): Lang => kept(LANG_KEY, langId);
+export const langName = () => LANGS.find((l) => l.id === keptLang())!.name;
+const LAST_KEY = "kf-last-count";
+/** The last finished count at this outlet, so a big change is noticed. */
+export const lastCount = (outlet: string): string => {
+  try {
+    const l = JSON.parse(localStorage.getItem(LAST_KEY) ?? "null") as { outlet: string; counts: Record<string, number> } | null;
+    return l?.outlet === outlet ? JSON.stringify(l.counts) : "";
+  } catch {
+    return "";
+  }
+};
+export const keepLastCount = (outlet: string, items: CountCallItem[]) => {
+  try {
+    localStorage.setItem(LAST_KEY, JSON.stringify({ outlet, counts: Object.fromEntries(items.flatMap((i) => (i.count == null ? [] : [[i.key, i.count]]))) }));
+  } catch {} // Private browsing: the next count has nothing to compare with.
+};
 const keptModel = (kind: ModelKind): string => (kind === "voice" ? keptHearing() : keptChatModel());
 export const modelName = (kind: ModelKind) => MODELS[kind].list.find((m) => m.id === keptModel(kind))!.name;
 export const voiceName = (id: VoiceId) => VOICES.find((v) => v.id === id)!.name;
@@ -127,7 +146,7 @@ export function VoicePicker({ who, onPick, onClose }: { who: VoiceId; onPick: (i
     void c.resume();
     try {
       const bank = await loadBank(c, id);
-      if (latest.current === id) sounds.current = playLines(c, bank, ["Hi Nora.", "Let's count Hyde Park.", "How many gallons of whole milk?"]).sounds;
+      if (latest.current === id) sounds.current = playLines(c, bank, ["Hi Nora.", "Tell me what you have, in any order."]).sounds;
     } catch {
       if (latest.current === id) setFailed(true);
     }
@@ -146,6 +165,33 @@ export function VoicePicker({ who, onPick, onClose }: { who: VoiceId; onPick: (i
         ))}
       </div>
       {failed && <Notice title="That voice didn’t play" detail="Check your connection, then tap it again" />}
+      <Button kind="dark" onClick={onClose}>Done</Button>
+    </Sheet>
+  );
+}
+
+/** The language KoreFi starts a count in. It changes by itself when they speak another one of these. */
+export function LanguagePicker({ onClose }: { onClose: () => void }) {
+  const [lang, setLang] = useState(keptLang);
+  const pick = (id: Lang) => {
+    setLang(id);
+    try {
+      localStorage.setItem(LANG_KEY, id);
+    } catch {} // Private browsing: English stays.
+  };
+  return (
+    <Sheet title="Count language" detail="KoreFi also follows you if you switch while counting" onClose={onClose}>
+      <div role="group" aria-label="Count language" className={css.rows}>
+        {LANGS.map((l) => (
+          <button key={l.id} type="button" lang={l.id} aria-pressed={lang === l.id} onClick={() => pick(l.id)} className="flex min-h-[60px] w-full items-center gap-3 py-2.5 text-left">
+            <span className="flex flex-1 flex-col gap-0.5">
+              <span className="text-[15px] leading-[1.4] font-medium">{l.name}</span>
+              {l.name !== l.detail && <span className="text-[13px] leading-[1.4] text-[#6f6f6f]">{l.detail}</span>}
+            </span>
+            {lang === l.id && <Check size={18} className="shrink-0 text-[#f76808]" aria-hidden />}
+          </button>
+        ))}
+      </div>
       <Button kind="dark" onClick={onClose}>Done</Button>
     </Sheet>
   );

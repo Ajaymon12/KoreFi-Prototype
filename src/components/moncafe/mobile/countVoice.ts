@@ -5,6 +5,8 @@
 
 import type { HearingId } from "@/lib/moncafe/models";
 import { spokenLines, type VoiceId } from "@/lib/moncafe/countVoices";
+import { LANGS, type Lang } from "@/lib/moncafe/languages";
+import { untilSent } from "./signal";
 import { loadBank, playLines, type Bank } from "./voiceBank";
 
 export type VoicePhase = "thinking" | "listening" | "speaking";
@@ -12,8 +14,9 @@ export type VoicePhase = "thinking" | "listening" | "speaking";
  * `listing`: they're saying a whole list, so the microphone stays open and an empty answer is normal.
  * `loose`: a number is waiting for its item.
  */
-export type Line = { answer: string; sig: string; end: boolean; listing?: boolean; loose?: boolean };
-export type Said = { text: string } | { audio: Blob };
+export type Line = { answer: string; sig: string; end: boolean; listing?: boolean; loose?: boolean; /** Spanish and Thai are read by the phone's own voice: the recordings are English. */ lang?: Lang; /** What's counted and what isn't, for the live voice to answer from. */ note?: string };
+/** `own`: the live voice answers questions itself. `ask`: it couldn't, so the server does. */
+export type Said = { text: string; own?: "1"; ask?: true } | { audio: Blob };
 type Events = {
   phase: (p: VoicePhase) => void;
   /** Words so far, while they're being said. */
@@ -22,6 +25,10 @@ type Events = {
   stopped: (why: "mic" | "lost" | "end", message?: string) => void;
   /** Which voice read a line: the recordings, or a backup. */
   voice: (whose: "recorded" | "deepgram" | "phone") => void;
+  /** What KoreFi is saying in its own words, as it says it (the live voice). Empty: back to our line. */
+  saying?: (text: string) => void;
+  /** False: no signal, so what's said waits on the phone. */
+  signal?: (on: boolean) => void;
   /** Seconds from the end of what was said to KoreFi's voice. */
   waited: (seconds: number) => void;
 };
@@ -30,6 +37,8 @@ const RATE = 16_000;
 const VOICE_RATE = 24_000;
 const LOUD = 0.02;
 const VOICE_URL = "/api/moncafe/count-call/voice";
+/** Away longer than this (locked, or another app), and the call is over. */
+export const AWAY = 10 * 60_000;
 const wait = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
 
 // 40 ms at a time, as 16-bit sound at 16,000 samples a second, whatever the phone records at.
@@ -110,6 +119,11 @@ export class CountVoice {
   private sending = 0;
   /** Something to say once they pause. */
   private toSay: Line | null = null;
+  private node: AudioWorkletNode | null = null;
+  private offline = false;
+  /** The last ten seconds, in case the signal went while they were saying it. */
+  private recent: { pcm: Int16Array; loud: boolean }[] = [];
+  private away = 0;
   private bank: Promise<Bank | null> = Promise.resolve(null);
 
   constructor(
@@ -117,6 +131,7 @@ export class CountVoice {
     private post: (said: Said) => Promise<Line>,
     private who: VoiceId,
     private model: HearingId = "free",
+    private lang: Lang = "en",
   ) {}
 
   /** From a tap (phones only let a page speak or listen after one). `first`: KoreFi's opening line. */
@@ -127,22 +142,12 @@ export class CountVoice {
     void ctx.resume();
     this.bank = loadBank(ctx, this.who).catch(() => null);
     if ("speechSynthesis" in window) speechSynthesis.speak(new SpeechSynthesisUtterance(""));
-    try {
-      this.mic = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true } });
-    } catch {
-      return this.finish("mic");
-    }
+    if (!(await this.openMic())) return this.finish("mic");
     if (!this.on) return this.close();
     document.addEventListener("visibilitychange", this.hidden);
-    // A phone call or another app took the microphone.
-    this.mic.getAudioTracks()[0].onended = () => this.finish("lost");
-    void navigator.wakeLock?.request("screen").then(
-      (l) => {
-        if (this.on) this.lock = l;
-        else void l.release();
-      },
-      () => {},
-    );
+    window.addEventListener?.("offline", this.lostSignal);
+    window.addEventListener?.("online", this.gotSignal);
+    this.stayAwake();
     if (this.model === "free") void this.connect();
     else this.recording = true;
     try {
@@ -150,9 +155,9 @@ export class CountVoice {
       await ctx.audioWorklet.addModule(url);
       URL.revokeObjectURL(url);
       if (!this.on) return;
-      const node = new AudioWorkletNode(ctx, "mic", { numberOfOutputs: 0 });
+      const node = (this.node = new AudioWorkletNode(ctx, "mic", { numberOfOutputs: 0 }));
       node.port.onmessage = (e: MessageEvent<{ pcm: Int16Array; rms: number }>) => this.frame(e.data.pcm, e.data.rms);
-      ctx.createMediaStreamSource(this.mic).connect(node);
+      ctx.createMediaStreamSource(this.mic!).connect(node);
     } catch {
       return this.finish("mic");
     }
@@ -203,9 +208,86 @@ export class CountVoice {
 
   // ── Internals ──
 
+  private async openMic() {
+    try {
+      this.mic = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true } });
+    } catch {
+      return false;
+    }
+    // A phone call or another app took the microphone. While the phone is locked, that's expected: see `hidden`.
+    this.mic.getAudioTracks()[0].onended = () => !document.hidden && !this.away && this.finish("lost");
+    return true;
+  }
+  /** The screen stays on during a call. The phone lets go of this whenever the page is hidden. */
+  private stayAwake() {
+    void navigator.wakeLock?.request("screen").then(
+      (l) => {
+        if (this.on) this.lock = l;
+        else void l.release();
+      },
+      () => {},
+    );
+  }
+  /** Phones cut the microphone when the screen locks or another app opens. The call waits, and carries on when they're back. */
   private hidden = () => {
-    // Phones cut the microphone when the screen locks or another app opens.
-    if (document.hidden) this.finish("lost");
+    if (document.hidden) {
+      this.away = performance.now();
+      this.hush?.();
+      const said = this.words;
+      this.reset();
+      this.recent = [];
+      if (said) void this.more({ text: said });
+      const { ws } = this;
+      this.ws = null;
+      this.live = false;
+      ws?.close();
+    } else if (this.away) void this.back();
+  };
+  private async back() {
+    const long = performance.now() - this.away > AWAY;
+    if (long) return this.finish("lost");
+    void this.ctx?.resume();
+    if (this.mic?.getAudioTracks()[0]?.readyState === "ended") {
+      if (!(await this.openMic())) return this.finish("mic");
+      if (this.on && this.node && this.ctx) this.ctx.createMediaStreamSource(this.mic!).connect(this.node);
+    }
+    this.away = 0;
+    if (!this.on) return this.close();
+    this.stayAwake();
+    this.tries = 0;
+    if (this.model === "free" && !this.offline) {
+      this.recording = false;
+      void this.connect();
+    }
+    if (this.phase === "listening") this.listen();
+  }
+  /** No signal: what they say is recorded on the phone, and sent when there's signal again. */
+  private lostSignal = () => {
+    if (!this.on) return;
+    // A tap waits for the signal, but they can keep talking.
+    if (this.offline) return this.phase === "thinking" ? this.enter("listening") : undefined;
+    this.offline = this.recording = true;
+    const { ws } = this;
+    this.ws = null;
+    this.live = false;
+    ws?.close();
+    clearTimeout(this.unfinished);
+    this.words = "";
+    this.queue = this.recent.map((f) => f.pcm);
+    this.spoke = this.recent.some((f) => f.loud);
+    this.recent = [];
+    this.quiet = 0;
+    this.events.signal?.(false);
+    if (this.phase === "thinking") this.enter("listening");
+  };
+  private gotSignal = () => {
+    if (!this.offline || !this.on) return;
+    this.offline = false;
+    this.tries = 0;
+    this.events.signal?.(true);
+    if (this.model !== "free") return;
+    this.recording = false;
+    void this.connect();
   };
   private finish(why: "mic" | "lost" | "end", message?: string) {
     if (!this.on) return;
@@ -216,6 +298,8 @@ export class CountVoice {
     this.hush?.();
     clearTimeout(this.unfinished);
     document.removeEventListener("visibilitychange", this.hidden);
+    window.removeEventListener?.("offline", this.lostSignal);
+    window.removeEventListener?.("online", this.gotSignal);
     this.ws?.close();
     this.ws = null;
     this.mic?.getTracks().forEach((t) => t.stop());
@@ -240,7 +324,8 @@ export class CountVoice {
   }
 
   private inOrder(ask: () => Promise<Line>): Promise<Line> {
-    const p = this.chain.then(ask);
+    // What they said is still sent if they hang up before there's signal.
+    const p = this.chain.then(() => untilSent(ask, this.lostSignal, this.gotSignal));
     this.chain = p.catch(() => {});
     return p;
   }
@@ -264,7 +349,7 @@ export class CountVoice {
     if (!this.toSay) return;
     // Not over their next words. A loud kitchen can't hold it up for more than three seconds.
     const since = performance.now();
-    while (this.on && mine === this.turns && (this.sending || this.words || (performance.now() - this.lastLoud < 600 && performance.now() - since < 3000))) await wait(50);
+    while (this.on && mine === this.turns && (this.sending || this.words || (performance.now() - this.lastLoud < 450 && performance.now() - since < 3000))) await wait(50);
     const say = this.toSay;
     if (this.on && mine === this.turns && say) void this.turn(async () => say);
   }
@@ -272,7 +357,7 @@ export class CountVoice {
   private async connect() {
     this.live = false;
     try {
-      const res = await fetch(VOICE_URL, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ hear: true }), signal: AbortSignal.timeout(6000) });
+      const res = await fetch(VOICE_URL, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ hear: true, lang: this.lang }), signal: AbortSignal.timeout(6000) });
       if (!res.ok) throw new Error();
       const { url, setup } = (await res.json()) as { url: string; setup: object };
       if (!this.on) return;
@@ -295,9 +380,9 @@ export class CountVoice {
         if (!soFar) return;
         this.words = soFar;
         this.events.hearing(soFar);
-        // Google sometimes never says it's finished. Two and a half seconds without a new word is.
+        // Google sometimes never says it's finished. This long without a new word is; sooner in a list, where a name waits for its number anyway.
         clearTimeout(this.unfinished);
-        this.unfinished = setTimeout(() => this.phase === "listening" && this.words && this.heard(this.words), 2500);
+        this.unfinished = setTimeout(() => this.phase === "listening" && this.words && this.heard(this.words), this.line?.listing ? 1300 : 2500);
       };
       ws.onclose = () => {
         clearTimeout(slow);
@@ -316,6 +401,7 @@ export class CountVoice {
   }
   private heard(text: string) {
     this.events.hearing(text);
+    this.recent = [];
     if (this.line?.listing) {
       clearTimeout(this.unfinished);
       this.words = "";
@@ -331,7 +417,12 @@ export class CountVoice {
     const open = this.phase === "listening" && !this.muted;
     if (open && rms > LOUD) this.lastLoud = performance.now();
     // Silence while KoreFi speaks, so it doesn't hear itself and the connection stays open.
-    if (this.live) return this.send(open ? pcm : new Int16Array(pcm.length));
+    if (this.live) {
+      if (open && this.recent.push({ pcm, loud: rms > LOUD }) > 250) this.recent.shift();
+      // The words aren't leaving the phone: three seconds of sound are waiting.
+      if ((this.ws?.bufferedAmount ?? 0) > 130_000) return this.lostSignal();
+      return this.send(open ? pcm : new Int16Array(pcm.length));
+    }
     if (!open) return;
     this.queue.push(pcm);
     if (!this.recording) {
@@ -345,7 +436,7 @@ export class CountVoice {
     else if (this.queue.length > 12) this.queue.shift(); // keep half a second from before they speak
     if (this.spoke && (this.quiet > 25 || this.queue.length > 500)) {
       const audio = wav(this.queue);
-      if (this.line?.listing) {
+      if (this.line?.listing || this.offline) {
         this.queue = [];
         this.spoke = false;
         this.quiet = 0;
@@ -355,7 +446,7 @@ export class CountVoice {
     }
   }
 
-  private async speak({ answer, sig }: Line, started: () => void) {
+  private async speak({ answer, sig, lang = "en" }: Line, started: () => void) {
     const ctx = this.ctx!;
     const playing = new Set<AudioBufferSourceNode>();
     const abort = new AbortController();
@@ -433,6 +524,13 @@ export class CountVoice {
         clearTimeout(slow);
       }
     };
+    if (lang !== "en") {
+      this.events.voice("phone");
+      started();
+      await Promise.race([this.phoneVoice(answer, lang), cut]);
+      if (this.hush === mine) this.hush = null;
+      return;
+    }
     if ((await Promise.race([recorded(), cut])) || stopped) {
       if (this.hush === mine) this.hush = null;
       return;
@@ -447,13 +545,16 @@ export class CountVoice {
     }
     if (this.hush === mine) this.hush = null;
   }
-  private phoneVoice(text: string) {
+  private phoneVoice(text: string, lang: Lang = "en") {
     if (!("speechSynthesis" in window)) return Promise.resolve();
     const said = new Promise<void>((resolve) => {
       const u = new SpeechSynthesisUtterance(text);
-      u.lang = "en-US";
-      const voices = speechSynthesis.getVoices().filter((v) => v.lang.startsWith("en"));
-      u.voice = [/premium|enhanced|natural/i, /google us|samantha/i].map((re) => voices.find((v) => re.test(v.name))).find(Boolean) ?? null;
+      u.lang = LANGS.find((l) => l.id === lang)!.speech;
+      const all = speechSynthesis.getVoices();
+      const voices = all.filter((v) => v.lang.startsWith(lang));
+      // An English voice can't read Thai. The line is on the screen.
+      if (lang !== "en" && all.length && !voices.length) return resolve();
+      u.voice = [/premium|enhanced|natural/i, /google us|samantha/i].map((re) => voices.find((v) => re.test(v.name))).find(Boolean) ?? (lang === "en" ? null : (voices[0] ?? null));
       u.onend = u.onerror = () => resolve();
       speechSynthesis.speak(u);
     });
