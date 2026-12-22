@@ -1,6 +1,8 @@
 // Telegram Bot API, the calls the engine needs. https://core.telegram.org/bots/api
 // The token never leaves the server; errors are reworded so they never echo it.
 
+import { apiFetch } from "./apiCalls";
+
 export type TgUser = { id: number; is_bot: boolean; first_name: string; username?: string };
 export type TgChat = { id: number; type: string; title?: string; first_name?: string; last_name?: string; username?: string };
 export type TgVoice = { file_id: string; file_unique_id: string; duration: number; mime_type?: string; file_size?: number };
@@ -16,10 +18,13 @@ export type Button = { text: string; data: string };
 
 export class TelegramError extends Error {}
 
+/** Names for the API monitor. */
+const OPS: Record<string, string> = { getMe: "Check the bot", sendMessage: "Send a message", editMessageText: "Edit a message", answerCallbackQuery: "Answer a button", getUpdates: "Check for messages", getFile: "Find a file", sendChatAction: "Show typing" };
+
 async function call<T>(token: string, method: string, body?: Record<string, unknown>): Promise<T> {
   let res: Response;
   try {
-    res = await fetch(`https://api.telegram.org/bot${token}/${method}`, {
+    res = await apiFetch({ service: "telegram", op: OPS[method] ?? method, routine: method === "getUpdates" }, `https://api.telegram.org/bot${token}/${method}`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify(body ?? {}),
@@ -78,7 +83,7 @@ export const getUpdates = (token: string, offset?: number, timeout = 0) =>
 export async function downloadFile(token: string, fileId: string): Promise<{ bytes: Buffer; path: string }> {
   const f = await call<{ file_path?: string; file_size?: number }>(token, "getFile", { file_id: fileId });
   if (!f.file_path) throw new TelegramError("Telegram didn't return that file (it may be over 20 MB).");
-  const res = await fetch(`https://api.telegram.org/file/bot${token}/${f.file_path}`, { cache: "no-store" });
+  const res = await apiFetch({ service: "telegram", op: "Download a file" }, `https://api.telegram.org/file/bot${token}/${f.file_path}`, { cache: "no-store" });
   if (!res.ok) throw new TelegramError(`Couldn't download that file (${res.status}).`);
   return { bytes: Buffer.from(await res.arrayBuffer()), path: f.file_path };
 }

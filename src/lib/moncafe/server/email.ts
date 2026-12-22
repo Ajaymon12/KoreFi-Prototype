@@ -6,6 +6,7 @@
 //   ORDER_EMAIL_FROM         optional, e.g. "Mon' Cafe orders <orders@yourdomain.com>" once a domain is verified.
 //                            Without it Resend's test sender is used, which only delivers to the Resend account's own email.
 
+import { apiFetch } from "./apiCalls";
 import { isDemoOrg, restaurantName } from "./org";
 
 export const emailConfigured = () => isDemoOrg() && !!process.env.RESEND_API_KEY?.trim() && !!orderInbox();
@@ -17,7 +18,7 @@ export async function sendEmail(m: { to: string; subject: string; text: string; 
   const key = process.env.RESEND_API_KEY?.trim();
   if (!key) throw new Error("Email isn't set up: add RESEND_API_KEY to .env.local.");
   const from = process.env.ORDER_EMAIL_FROM?.trim() || `${m.fromName ?? `${restaurantName()} orders`} <onboarding@resend.dev>`;
-  const res = await fetch("https://api.resend.com/emails", {
+  const res = await apiFetch({ service: "resend", op: "Send a supplier order" }, "https://api.resend.com/emails", {
     method: "POST",
     cache: "no-store",
     headers: { "Content-Type": "application/json", Authorization: `Bearer ${key}` },

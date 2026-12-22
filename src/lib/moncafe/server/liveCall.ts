@@ -1,7 +1,9 @@
 // A call on OpenAI's gpt-live-1.2. The phone's sound goes straight to OpenAI over WebRTC, but only our server can start
 // the call, so the key and the instructions stay here. The model is KoreFi's ears and voice: what was said comes back to
 // count-call as words, and our code decides the numbers and the reply. Server only.
+import { addCost, apiFetch } from "./apiCalls";
 import { dailyLimit, openaiKey } from "./paid";
+import { liveCallCost } from "./prices";
 
 /** $0.05 a minute, and the phone hangs up after ten minutes: about $6 a day at the very most, for each copy of the server. */
 const allowed = dailyLimit(12);
@@ -17,6 +19,15 @@ Do not delegate and do not say you are checking something.
 
 Words you may hear: ${words.join(", ")}.`;
 
+const START = "Start a live call";
+/** The phone hangs up after ten minutes. */
+const LONGEST = 10 * 60;
+
+/** A call ended. The sound never passes through here, so only the phone knows how long it was. For the cost estimate. */
+export function liveCallEnded(seconds: number) {
+  if (openaiKey() && Number.isFinite(seconds)) addCost("openai", START, liveCallCost(Math.min(Math.max(seconds, 0), LONGEST)));
+}
+
 /** The phone's offer in, OpenAI's answer out. Null: use the free voice instead. */
 export async function startLiveCall(sdp: string, words: string[]): Promise<string | null> {
   const key = openaiKey();
@@ -24,7 +35,7 @@ export async function startLiveCall(sdp: string, words: string[]): Promise<strin
   if (!key || !sdp.startsWith("v=0") || sdp.length > 30_000 || /^m=video/m.test(sdp)) return null;
   if (!allowed(1)) return console.warn("[live call] the daily limit is reached: using the free voice"), null;
   try {
-    const res = await fetch("https://api.openai.com/v1/live/sessions", {
+    const res = await apiFetch({ service: "openai", op: START, readError: false }, "https://api.openai.com/v1/live/sessions", {
       method: "POST",
       cache: "no-store",
       headers: { "Content-Type": "application/json", Authorization: `Bearer ${key}` },

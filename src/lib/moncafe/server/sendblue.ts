@@ -1,3 +1,4 @@
+import { apiFetch } from "./apiCalls";
 import { db, everyOrg } from "./db";
 import { currentOrg, isDemoOrg, restaurantName } from "./org";
 
@@ -31,7 +32,7 @@ export const sendblueNumber = async () => (await config())?.from ?? null;
 export const sendbluePhone = async () => (isDemoOrg() ? undefined : Number(((await row())?.meta as { phone?: string } | undefined)?.phone?.replace(/\D/g, "")) || undefined);
 
 async function call<T>(c: Config, path: string, body?: Record<string, string>): Promise<T> {
-  const res = await fetch(`https://api.sendblue.com/api/${path}`, {
+  const res = await apiFetch({ service: "sendblue", op: body ? "Send a text" : "Check for replies", routine: !body }, `https://api.sendblue.com/api/${path}`, {
     method: body ? "POST" : "GET",
     headers: { "sb-api-key-id": c.id, "sb-api-secret-key": c.secret, ...(body && { "Content-Type": "application/json" }) },
     body: body && JSON.stringify(body),

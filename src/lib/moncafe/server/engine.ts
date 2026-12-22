@@ -2,6 +2,7 @@
 // earlier outputs ({{…}} references, as in Activepieces), runs the piece, and records the run in Supabase.
 // Server only.
 
+import { apiFetch } from "./apiCalls";
 import { newInsights, type Insight } from "./insights";
 import { db } from "./db";
 import { ask, transcribe } from "./ai";
@@ -305,7 +306,7 @@ async function runAction(piece: string, op: string, input: Record<string, unknow
         const r = await publicRequest(asText(input.url), method, method === "GET" ? undefined : asText(input.body) || undefined);
         return { status: r.status, body: asJson(r.text) };
       }
-      const res = await fetch(asText(input.url), { method, cache: "no-store", headers: { "Content-Type": "application/json" }, body: method === "GET" ? undefined : asText(input.body) || undefined });
+      const res = await apiFetch({ service: "web", op: hostOf(asText(input.url)), readError: false }, asText(input.url), { method, cache: "no-store", headers: { "Content-Type": "application/json" }, body: method === "GET" ? undefined : asText(input.body) || undefined });
       const raw = await res.text();
       return { status: res.status, body: asJson(raw) };
     }
@@ -320,6 +321,15 @@ async function runAction(piece: string, op: string, input: Record<string, unknow
 export type TriggerKind = "manual" | "schedule" | "telegram" | "settings" | "file" | "threshold" | "webhook";
 
 /** Sample trigger output for a manual run, so a Telegram-triggered flow can be tested from the editor. */
+/** The site a web request goes to, for the API monitor: the rest of the address may hold a key. */
+function hostOf(url: string): string {
+  try {
+    return new URL(url).hostname;
+  } catch {
+    return "Not a web address";
+  }
+}
+
 function sampleTrigger(def: FlowDefinition, chatId?: unknown) {
   const s = def.trigger.settings;
   if (s.pieceName === "telegram-bot") return { message: { message_id: 0, date: Math.floor(Date.now() / 1000), text: "How did we do yesterday?", chat: { id: chatId ?? 0, type: "private" }, from: { first_name: "Test" } }, sample: true };

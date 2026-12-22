@@ -1,5 +1,6 @@
 // Tiny Supabase (PostgREST) client for the engine. Server only: it uses the service-role key.
 // Plain fetch, no SDK. Tables are in supabase/moncafe.sql and supabase/orgs.sql.
+import { apiFetch } from "./apiCalls";
 import { currentOrg } from "./org";
 
 /** The project URL. Accepts the REST endpoint Supabase also shows (…supabase.co/rest/v1/) and trims it back. */
@@ -8,18 +9,23 @@ const key = () => process.env.SUPABASE_SERVICE_ROLE_KEY;
 
 export const dbConfigured = () => !!(url() && key());
 
+const VERB: Record<string, string> = { GET: "Read", POST: "Add to", PATCH: "Update", DELETE: "Delete from" };
+
 export class DbError extends Error {}
 
-async function rest<T>(path: string, init: RequestInit & { prefer?: string } = {}): Promise<T> {
+async function rest<T>(path: string, init: RequestInit & { prefer?: string; uncounted?: boolean } = {}): Promise<T> {
   if (!dbConfigured()) throw new DbError("Supabase isn't set up: add SUPABASE_URL and SUPABASE_SERVICE_ROLE_KEY to .env.local.");
-  const res = await fetch(`${url()}/rest/v1/${path}`, {
-    ...init,
+  // The API monitor's own reads and saves aren't counted, or each save would call for another.
+  const { prefer, uncounted, ...options } = init;
+  const send = uncounted ? fetch : (u: string, i: RequestInit) => apiFetch({ service: "supabase", op: `${VERB[init.method ?? "GET"] ?? init.method} ${path.split("?")[0]}`, routine: true }, u, i);
+  const res = await send(`${url()}/rest/v1/${path}`, {
+    ...options,
     cache: "no-store",
     headers: {
       apikey: key()!,
       Authorization: `Bearer ${key()}`,
       "Content-Type": "application/json",
-      ...(init.prefer ? { Prefer: init.prefer } : {}),
+      ...(prefer ? { Prefer: prefer } : {}),
       ...init.headers,
     },
   });
@@ -73,4 +79,14 @@ export const orgTable = {
  */
 export const everyOrg = {
   select: <T>(table: OrgTable | "mc_orgs", params: Record<string, string>) => rest<T[]>(`${table}?${q({ select: "*", ...params })}`),
+};
+
+/** The API monitor's own table (supabase/api-monitor.sql). It counts calls for the whole server, not one org's. */
+const CALLS = "mc_api_calls";
+export const callsTable = {
+  read: <T>(params: Record<string, string>) => rest<T[]>(`${CALLS}?${q(params)}`, { uncounted: true }),
+  /** Adds the row, or replaces the one with its id. */
+  keep: (row: Values & { id: string }) => rest<void>(`${CALLS}?on_conflict=id`, { method: "POST", body: JSON.stringify(row), prefer: "resolution=merge-duplicates,return=minimal", uncounted: true }),
+  /** Deletes the hours before this one. */
+  prune: (before: string) => rest<void>(`${CALLS}?${q({ hour: `lt.${before}` })}`, { method: "DELETE", uncounted: true }),
 };

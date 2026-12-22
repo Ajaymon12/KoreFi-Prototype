@@ -1,11 +1,13 @@
 // Feature requests as Linear issues. LINEAR_API_KEY is a personal or workspace key (Linear → Settings → Security &
 // access); LINEAR_TEAM is the team's short key, like KOR, and can be left out when there's only one team. Server only.
 
+import { apiFetch, errorIn } from "./apiCalls";
+
 export class LinearError extends Error {}
 export const linearConfigured = () => !!process.env.LINEAR_API_KEY?.trim();
 
 async function gql<T>(query: string, variables: Record<string, unknown>): Promise<T> {
-  const res = await fetch("https://api.linear.app/graphql", {
+  const res = await apiFetch({ service: "linear", op: query.startsWith("mutation") ? "Create an issue" : "Find the team", check: (b) => errorIn(b) || null }, "https://api.linear.app/graphql", {
     method: "POST",
     cache: "no-store",
     signal: AbortSignal.timeout(15_000),

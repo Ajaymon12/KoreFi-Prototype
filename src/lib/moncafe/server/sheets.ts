@@ -2,6 +2,8 @@
 // export — the same data a browser gets from File → Download → CSV. No API key or sign-in.
 import { isDemoOrg } from "./org";
 
+import { apiFetch } from "./apiCalls";
+
 export class SheetError extends Error {}
 
 export function sheetId(url: string): string {
@@ -54,7 +56,7 @@ export function parseCsv(text: string): string[][] {
 
 /** Reads a public sheet's rows, the first row as column names. Throws SheetError with a friendly message if it can't. */
 export async function fetchSheetRows(sheetUrl: string, sheetName?: string): Promise<Record<string, string>[]> {
-  const res = await fetch(exportUrl(sheetUrl, sheetName), { cache: "no-store" });
+  const res = await apiFetch({ service: "sheets", op: "Read a sheet", check: (b) => (/^\s*<(!DOCTYPE )?html/i.test(b) ? "Google sent a web page, not the sheet: it may not be shared" : null) }, exportUrl(sheetUrl, sheetName), { cache: "no-store" });
   const text = await res.text();
   if (!res.ok || /^\s*<!DOCTYPE html|^\s*<html/i.test(text)) throw new SheetError('Couldn\'t read that sheet. Share it as "Anyone with the link can view", then try again.');
   const [header, ...body] = parseCsv(text);
@@ -113,12 +115,22 @@ export type SheetCell = string | number;
  */
 export type TabWrite = { tab: string; rows: SheetCell[][]; index?: number; widths?: (number | null)[]; title?: number[]; header?: number[]; bold?: number[]; highlight?: number[]; wrap?: boolean };
 
+/** The writer always answers 200; whether it worked is inside. */
+function writerError(body: string): string | null {
+  try {
+    const out = JSON.parse(body) as { ok?: boolean; error?: string };
+    return out.ok ? null : out.error || "The writer couldn't write the tabs";
+  } catch {
+    return "The writer didn't answer with JSON";
+  }
+}
+
 /** Rewrites tabs of a sheet in one call to the Sheets writer. */
 export async function writeSheetTabs(sheetUrl: string, tabs: TabWrite[]): Promise<{ tabs: string[]; rows: number }> {
   if (!isDemoOrg()) throw new SheetError("Writing to Google Sheets isn't set up for this restaurant yet.");
   const hook = process.env.MONCAFE_SHEETS_WEBHOOK?.trim();
   if (!hook) throw new SheetError("The Sheets writer isn't set up (MONCAFE_SHEETS_WEBHOOK).");
-  const res = await fetch(hook, {
+  const res = await apiFetch({ service: "sheets", op: "Write to a sheet", check: writerError }, hook, {
     method: "POST",
     headers: { "Content-Type": "text/plain;charset=utf-8" },
     body: JSON.stringify({ token: process.env.MONCAFE_SHEETS_TOKEN ?? "", id: sheetId(sheetUrl), tabs }),

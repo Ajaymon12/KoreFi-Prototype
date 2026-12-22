@@ -1,7 +1,7 @@
 "use client";
 import { useCallback, useMemo, useState } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
-import { Download, LayoutDashboard, Store, Mail, Plus, Users, X } from "lucide-react";
+import { Activity, Download, LayoutDashboard, Store, Mail, Plus, Users, X } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { ChipButton } from "@/components/ui/FilterChip";
 import { Button } from "@/components/ui/Button";
@@ -12,19 +12,21 @@ import { StatRow } from "@/components/mvp2/parts";
 import { ProviderLogo } from "./ProviderLogo";
 import { Customers } from "./Customers";
 import { OpsOverview } from "./OpsOverview";
+import { ApiMonitor } from "./ApiMonitor";
 import { useQueues } from "@/lib/admin/queue";
 import { DATA_META, STATUS_META, STEPS, activeWithin, ago, daysAgo, stepLabel, type Account } from "@/lib/admin/accounts";
 import { provider } from "@/lib/admin/data";
 import { selectClient } from "@/lib/admin/client";
 import { useAccounts } from "@/lib/admin/store";
 
-// Ops Dashboard (/admin), where every session starts. No sidebar; three tabs on top:
+// Ops Dashboard (/admin), where every session starts. No sidebar; four tabs on top:
 //   Overview — the ops person's daily briefing (OpsOverview): today's list, suggestions, recent work;
 //   Users — laid out like MVP 2's report pages: a StatRow of the numbers across users, then every
 //   user in a ReportTable (search, Status / Data / Onboarding filters, sort, pages). Opening a user
 //   enters their workspace (components/admin/Workspace). Rows can be ticked for bulk actions in a bar
 //   at the bottom. Dummy data;
-//   Customers — the real restaurants (components/admin/Customers). "Invite someone" adds one, or invites to one already there.
+//   Customers — the real restaurants (components/admin/Customers). "Invite someone" adds one, or invites to one already there;
+//   API monitor (?tab=api) — the outside services KoreFi calls (ApiMonitor). Real data.
 
 const plural = (n: number, w: string) => `${n} ${w}${n === 1 ? "" : "s"}`;
 const pending = (a: Account) => a.status === "invited" || a.status === "onboarding" || a.status === "stalled";
@@ -35,7 +37,7 @@ export function ClientsHome() {
   const ACCOUNTS = useAccounts();
   const queues = useQueues();
   const [adding, setAdding] = useState(false);
-  const [tab, setTab] = useState<"overview" | "users" | "customers">(() => (params.get("tab") === "users" ? "users" : params.get("tab") === "customers" ? "customers" : "overview"));
+  const [tab, setTab] = useState<"overview" | "users" | "customers" | "api">(() => (params.get("tab") === "users" ? "users" : params.get("tab") === "customers" ? "customers" : params.get("tab") === "api" ? "api" : "overview"));
   const [picked, setPicked] = useState<Set<string>>(() => new Set());
   const [toast, setToast] = useState<string | null>(null);
   const dismissToast = useCallback(() => setToast(null), []);
@@ -83,12 +85,13 @@ export function ClientsHome() {
   return (
     <div className="flex min-h-0 flex-1 flex-col">
       <div className="flex shrink-0 items-center justify-between gap-3 border-b border-(--color-border-default) bg-(--color-background-secondary) px-4 sm:px-6">
-        <div role="tablist" aria-label="Dashboard" className="flex gap-5">
+        <div role="tablist" aria-label="Dashboard" className="flex min-w-0 gap-5 overflow-x-auto">
           {(
             [
               ["overview", "Overview", LayoutDashboard, undefined],
               ["users", "Sample users", Users, ACCOUNTS.length],
               ["customers", "Customers", Store, undefined],
+              ["api", "API monitor", Activity, undefined],
             ] as const
           ).map(([k, label, Icon, n]) => (
             <button
@@ -98,7 +101,7 @@ export function ClientsHome() {
               aria-selected={tab === k}
               onClick={() => setTab(k)}
               className={cn(
-                "-mb-px flex h-11 items-center gap-1.5 border-b-2 text-menu-md outline-none focus-visible:outline-2 focus-visible:outline-(--color-focus-primary)",
+                "-mb-px flex h-11 items-center gap-1.5 border-b-2 text-menu-md whitespace-nowrap outline-none focus-visible:outline-2 focus-visible:outline-(--color-focus-primary)",
                 tab === k ? "border-(--color-text-primary) text-(--color-text-primary)" : "border-transparent text-(--color-text-secondary) hover:text-(--color-text-primary)",
               )}
             >
@@ -108,13 +111,17 @@ export function ClientsHome() {
             </button>
           ))}
         </div>
-        <Button type="primary" size="tiny" onClick={() => (setTab("customers"), setAdding(true))} iconLeft={<Plus aria-hidden />}>
-          Invite someone
-        </Button>
+        {tab !== "api" && (
+          <Button type="primary" size="tiny" onClick={() => (setTab("customers"), setAdding(true))} iconLeft={<Plus aria-hidden />}>
+            Invite someone
+          </Button>
+        )}
       </div>
 
       <div className="min-h-0 flex-1 overflow-y-auto">
-        {tab === "overview" ? (
+        {tab === "api" ? (
+          <ApiMonitor />
+        ) : tab === "overview" ? (
           <div className="px-4 pt-4 sm:px-6">
             <OpsOverview onOpen={open} />
           </div>

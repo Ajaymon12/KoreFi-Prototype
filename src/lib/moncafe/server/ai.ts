@@ -3,18 +3,32 @@
 //  - OpenCode Zen: AI_BASE_URL=https://opencode.ai/zen/v1
 // AI_* wins; the older OPENCODE_* names still work.
 
+import { addCost, apiFetch } from "./apiCalls";
+import { readAloudCost, tokenCost } from "./prices";
+
 const env = (k: string) => process.env[`AI_${k}`] || process.env[`OPENCODE_${k}`] || "";
 export const aiConfigured = () => !!env("API_KEY");
 const base = () => (env("BASE_URL") || "https://opencode.ai/zen/v1").replace(/\/+$/, "");
 export const aiModel = () => env("MODEL") || "big-pickle";
 const provider = () => (base().includes("googleapis.com") ? "Gemini" : base().includes("opencode.ai") ? "OpenCode" : "AI");
 
+/** For the API monitor. */
+export const aiName = () => (provider() === "AI" ? "AI model" : provider());
+
+/** What an answer used, in either of Gemini's shapes. Everything past the prompt is billed as output, its thinking too. */
+type Used = { usage?: { prompt_tokens?: number; total_tokens?: number }; usageMetadata?: { promptTokenCount?: number; totalTokenCount?: number } };
+function charge(op: string, model: string, r: Used) {
+  const sent = r.usage?.prompt_tokens ?? r.usageMetadata?.promptTokenCount ?? 0;
+  const all = r.usage?.total_tokens ?? r.usageMetadata?.totalTokenCount ?? sent;
+  addCost("ai", op, tokenCost(model, sent, Math.max(0, all - sent)));
+}
+
 export class AiError extends Error {}
 
 export async function ask({ prompt, instructions, model }: { prompt: string; instructions?: string; model?: string }): Promise<{ text: string; model: string }> {
   if (!aiConfigured()) throw new AiError("The AI step needs AI_API_KEY (and AI_BASE_URL, AI_MODEL) in .env.local.");
   const m = model || aiModel();
-  const res = await fetch(`${base()}/chat/completions`, {
+  const res = await apiFetch({ service: "ai", op: "Answer a prompt" }, `${base()}/chat/completions`, {
     method: "POST",
     cache: "no-store",
     headers: { "Content-Type": "application/json", Authorization: `Bearer ${env("API_KEY")}` },
@@ -35,7 +49,8 @@ export async function ask({ prompt, instructions, model }: { prompt: string; ins
             : "";
     throw new AiError(`${provider()} ${res.status}.${hint} ${body.slice(0, 200)}`.trim());
   }
-  const data = JSON.parse(body) as { choices?: { message?: { content?: string } }[] };
+  const data = JSON.parse(body) as Used & { choices?: { message?: { content?: string } }[] };
+  charge("Answer a prompt", m, data);
   const text = data.choices?.[0]?.message?.content?.trim();
   if (!text) throw new AiError(`${provider()} returned an empty answer.`);
   return { text, model: m };
@@ -54,7 +69,7 @@ export type ToolSpec = { name: string; description: string; parameters: Record<s
 export async function chatWithTools({ messages, tools, model }: { messages: ChatMessage[]; tools: ToolSpec[]; model?: string }): Promise<{ content: string; toolCalls: ToolCall[]; model: string }> {
   if (!aiConfigured()) throw new AiError("The AI agent needs AI_API_KEY (and AI_BASE_URL, AI_MODEL) in .env.local.");
   const m = model || aiModel();
-  const res = await fetch(`${base()}/chat/completions`, {
+  const res = await apiFetch({ service: "ai", op: "Agent chat" }, `${base()}/chat/completions`, {
     method: "POST",
     cache: "no-store",
     headers: { "Content-Type": "application/json", Authorization: `Bearer ${env("API_KEY")}` },
@@ -62,7 +77,8 @@ export async function chatWithTools({ messages, tools, model }: { messages: Chat
   });
   const body = await res.text();
   if (!res.ok) throw new AiError(`${provider()} ${res.status}.${res.status === 429 ? " Rate limit hit; wait a minute and run again." : ""} ${body.slice(0, 200)}`.trim());
-  const data = JSON.parse(body) as { choices?: { message?: { content?: string | null; tool_calls?: ToolCall[] } }[] };
+  const data = JSON.parse(body) as Used & { choices?: { message?: { content?: string | null; tool_calls?: ToolCall[] } }[] };
+  charge("Agent chat", m, data);
   const msg = data.choices?.[0]?.message;
   // Some providers leave out the call id or type; the next round needs both. Anything else on the call is kept as it
   // came: Gemini's thinking models add a thought signature (extra_content) that must be sent back with the call.
@@ -78,7 +94,7 @@ export async function chatWithTools({ messages, tools, model }: { messages: Chat
 export async function askWithFile({ prompt, instructions, bytes, mimeType }: { prompt: string; instructions?: string; bytes: Buffer; mimeType: string }): Promise<string> {
   if (!aiConfigured()) throw new AiError("Reading photos and PDFs needs AI_API_KEY (a Gemini key) in .env.local.");
   if (provider() !== "Gemini") throw new AiError("Reading photos and PDFs needs Gemini: set AI_BASE_URL to Gemini's and use a Gemini key.");
-  const res = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${aiModel()}:generateContent`, {
+  const res = await apiFetch({ service: "ai", op: "Read a photo or PDF" }, `https://generativelanguage.googleapis.com/v1beta/models/${aiModel()}:generateContent`, {
     method: "POST",
     cache: "no-store",
     headers: { "Content-Type": "application/json", "x-goog-api-key": env("API_KEY") },
@@ -89,14 +105,15 @@ export async function askWithFile({ prompt, instructions, bytes, mimeType }: { p
   });
   const body = await res.text();
   if (!res.ok) throw new AiError(`Gemini ${res.status} while reading the file. ${body.slice(0, 200)}`);
-  const data = JSON.parse(body) as { candidates?: { content?: { parts?: { text?: string }[] } }[] };
+  const data = JSON.parse(body) as Used & { candidates?: { content?: { parts?: { text?: string }[] } }[] };
+  charge("Read a photo or PDF", aiModel(), data);
   return (data.candidates?.[0]?.content?.parts?.map((p) => p.text ?? "").join("") ?? "").trim();
 }
 
 export async function transcribe(audio: Buffer, mimeType: string): Promise<string> {
   if (!aiConfigured()) throw new AiError("Voice needs AI_API_KEY (a Gemini key) in .env.local.");
   if (provider() !== "Gemini") throw new AiError("Voice messages need Gemini: set AI_BASE_URL to Gemini's and use a Gemini key.");
-  const res = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${aiModel()}:generateContent`, {
+  const res = await apiFetch({ service: "ai", op: "Transcribe voice" }, `https://generativelanguage.googleapis.com/v1beta/models/${aiModel()}:generateContent`, {
     method: "POST",
     cache: "no-store",
     headers: { "Content-Type": "application/json", "x-goog-api-key": env("API_KEY") },
@@ -106,7 +123,8 @@ export async function transcribe(audio: Buffer, mimeType: string): Promise<strin
   });
   const body = await res.text();
   if (!res.ok) throw new AiError(`Gemini ${res.status} while transcribing. ${body.slice(0, 200)}`);
-  const data = JSON.parse(body) as { candidates?: { content?: { parts?: { text?: string }[] } }[] };
+  const data = JSON.parse(body) as Used & { candidates?: { content?: { parts?: { text?: string }[] } }[] };
+  charge("Transcribe voice", aiModel(), data);
   return (data.candidates?.[0]?.content?.parts?.map((p) => p.text ?? "").join("") ?? "").trim();
 }
 
@@ -127,7 +145,7 @@ export async function liveHearing(words: string[]): Promise<{ url: string; setup
   needGemini();
   const setup = { model: HEARING, generationConfig: { responseModalities: ["TEXT"] }, inputAudioTranscription: { customVocabulary: words } };
   const inMs = (ms: number) => new Date(Date.now() + ms).toISOString();
-  const res = await fetch(`https://${GOOGLE}/auth_tokens`, {
+  const res = await apiFetch({ service: "ai", op: "Start live hearing" }, `https://${GOOGLE}/auth_tokens`, {
     method: "POST",
     cache: "no-store",
     headers: { "Content-Type": "application/json", "x-goog-api-key": env("API_KEY") },
@@ -146,7 +164,7 @@ export async function liveHearing(words: string[]): Promise<{ url: string; setup
 export async function readAloud(text: string, signal?: AbortSignal): Promise<ReadableStream<Uint8Array>> {
   const key = process.env.DEEPGRAM_API_KEY;
   if (!key) throw new AiError("KoreFi's voice needs DEEPGRAM_API_KEY in .env.local.");
-  const res = await fetch(`https://api.deepgram.com/v1/speak?model=${VOICE}&encoding=linear16&sample_rate=24000&container=none`, {
+  const res = await apiFetch({ service: "deepgram", op: "Read a line aloud" }, `https://api.deepgram.com/v1/speak?model=${VOICE}&encoding=linear16&sample_rate=24000&container=none`, {
     method: "POST",
     cache: "no-store",
     signal,
@@ -154,5 +172,6 @@ export async function readAloud(text: string, signal?: AbortSignal): Promise<Rea
     body: JSON.stringify({ text }),
   });
   if (!res.ok || !res.body) throw new AiError(`Deepgram ${res.status} while reading aloud. ${(await res.text()).slice(0, 200)}`);
+  addCost("deepgram", "Read a line aloud", readAloudCost(text));
   return res.body;
 }

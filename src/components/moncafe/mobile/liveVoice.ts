@@ -122,6 +122,9 @@ export class LiveVoice {
     this.events.stopped(why, message);
   }
   private close() {
+    // For the cost in the API monitor. A beacon still goes out when the page is closing.
+    if (this.began) navigator.sendBeacon?.(LIVE_URL, new Blob([JSON.stringify({ ended: Math.round((performance.now() - this.began) / 1000) })], { type: "application/json" }));
+    this.began = 0;
     clearTimeout(this.pause);
     clearInterval(this.meter);
     document.removeEventListener("visibilitychange", this.hidden);

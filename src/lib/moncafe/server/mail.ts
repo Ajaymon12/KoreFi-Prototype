@@ -6,6 +6,8 @@
 //                      emailed and the person inviting gets the link to send themselves.
 //   APP_URL            the site's address, e.g. https://app.yourdomain.com, for the links
 
+import { apiFetch } from "./apiCalls";
+
 const key = () => process.env.RESEND_API_KEY?.trim();
 const from = () => process.env.KOREFI_EMAIL_FROM?.trim();
 export const mailConfigured = () => !!key() && !!from();
@@ -29,7 +31,7 @@ export async function sendLinkEmail(m: { to: string; subject: string; title: str
   if (!mailConfigured()) throw new Error("KoreFi's email isn't set up yet.");
   const p = "margin:0 0 20px;font-size:15px;line-height:22px;color:#4a4a4a";
   const html = `<!doctype html><html><body style="margin:0;padding:32px 16px;background:#f6f5f3;font-family:Arial,Helvetica,sans-serif"><div style="max-width:480px;margin:0 auto;padding:32px;background:#ffffff;border-radius:12px"><p style="margin:0 0 24px;font-size:17px;font-weight:bold;color:#1a1a1a">KoreFi</p><h1 style="margin:0 0 12px;font-size:22px;line-height:28px;color:#1a1a1a">${esc(m.title)}</h1><p style="${p}">${esc(m.text)}</p><p style="margin:0 0 24px"><a href="${esc(m.url)}" style="display:inline-block;padding:12px 20px;background:#1a1a1a;color:#ffffff;border-radius:8px;font-size:15px;text-decoration:none">${esc(m.button)}</a></p><p style="margin:0;font-size:13px;line-height:19px;color:#767676">${esc(m.foot)}</p></div></body></html>`;
-  const res = await fetch("https://api.resend.com/emails", {
+  const res = await apiFetch({ service: "resend", op: "Send an invite or password link" }, "https://api.resend.com/emails", {
     method: "POST",
     cache: "no-store",
     signal: AbortSignal.timeout(15_000),

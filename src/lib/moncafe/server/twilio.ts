@@ -1,3 +1,4 @@
+import { apiFetch } from "./apiCalls";
 import { isDemoOrg } from "./org";
 
 // Twilio's WhatsApp Sandbox (free trial), from TWILIO_* in .env.local. Server only. Replies are read by polling the
@@ -13,7 +14,7 @@ export const whatsappConfigured = () => !!config();
 async function call<T>(path: string, body?: Record<string, string>): Promise<T> {
   const c = config();
   if (!c) throw new Error(isDemoOrg() ? "Add the TWILIO_ settings to .env.local." : "WhatsApp isn't set up for this restaurant yet.");
-  const res = await fetch(`https://api.twilio.com/2010-04-01/Accounts/${c.sid}/${path}`, {
+  const res = await apiFetch({ service: "twilio", op: body ? "Send WhatsApp" : "Check for replies", routine: !body }, `https://api.twilio.com/2010-04-01/Accounts/${c.sid}/${path}`, {
     method: body ? "POST" : "GET",
     headers: { Authorization: `Basic ${Buffer.from(`${c.sid}:${c.token}`).toString("base64")}` },
     body: body && new URLSearchParams(body),
@@ -66,7 +67,7 @@ export async function placeCall(phone: string | null | undefined, say: string): 
   if (!sid || !token || !from) throw new Error("Add TWILIO_VOICE_FROM (a Twilio number that can make calls) to .env.local to make real calls.");
   const to = callTarget(phone);
   if (!to) throw new Error("There's no phone number to call.");
-  const res = await fetch(`https://api.twilio.com/2010-04-01/Accounts/${sid}/Calls.json`, {
+  const res = await apiFetch({ service: "twilio", op: "Place a phone call" }, `https://api.twilio.com/2010-04-01/Accounts/${sid}/Calls.json`, {
     method: "POST",
     headers: { Authorization: `Basic ${Buffer.from(`${sid}:${token}`).toString("base64")}` },
     body: new URLSearchParams({ To: to, From: from, Twiml: callTwiml(say) }),
