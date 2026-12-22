@@ -10,27 +10,28 @@ import { voiceName } from "./countSheets";
 import type { VoiceId } from "@/lib/moncafe/countVoices";
 import { Button, css, Notice, Row, Sheet } from "./phoneParts";
 import { Composer, type Send } from "./StaffChat";
-import { Art, clock, Picture, ShiftLine, staff, TabIcon } from "./staffParts";
+import { Art, type ArtName, clock, Picture, ShiftLine, staff, TabIcon } from "./staffParts";
 
 export type TabId = "today" | "shifts" | "chats" | "you";
-const TABS = [
-  { id: "today", label: "Today", icon: "home" },
-  { id: "shifts", label: "Shifts", icon: "shifts" },
-  { id: "chats", label: "Chats", icon: "chat" },
-  { id: "you", label: "You", icon: "user" },
-] as const;
+type Tab<T extends string> = { id: T; label: string; icon: ReactNode };
+export const STAFF_TABS: Tab<TabId>[] = [
+  { id: "today", label: "Today", icon: <TabIcon name="home" /> },
+  { id: "shifts", label: "Shifts", icon: <TabIcon name="shifts" /> },
+  { id: "chats", label: "Chats", icon: <TabIcon name="chat" /> },
+  { id: "you", label: "You", icon: <TabIcon name="user" /> },
+];
 
 /** The sections, and KoreFi beside them: asking is one tap away on every tab. */
-export function TabBar({ tab, count, onTab, onAsk }: { tab: TabId; /** Unread messages. */ count: number; onTab: (t: TabId) => void; onAsk: () => void }) {
+export function TabBar<T extends string>({ tabs, tab, badges, onTab, onAsk }: { /** Four: the highlight is a quarter wide. */ tabs: Tab<T>[]; tab: T; /** What's waiting: unread messages, or things to do. */ badges: Partial<Record<T, number>>; onTab: (t: T) => void; onAsk: () => void }) {
   return (
     <nav className={staff.tabs} aria-label="Sections">
       <div className={staff.pill}>
-        <span aria-hidden className={staff.glide} style={{ transform: `translateX(${TABS.findIndex((t) => t.id === tab) * 100}%)` }} />
-        {TABS.map((t) => (
-          <button key={t.id} type="button" className={staff.tab} aria-current={tab === t.id ? "page" : undefined} aria-label={t.id === "chats" && count ? `Chats, ${count} unread` : undefined} onClick={() => onTab(t.id)}>
-            <TabIcon name={t.icon} />
+        <span aria-hidden className={staff.glide} style={{ transform: `translateX(${tabs.findIndex((t) => t.id === tab) * 100}%)` }} />
+        {tabs.map((t) => (
+          <button key={t.id} type="button" className={staff.tab} aria-current={tab === t.id ? "page" : undefined} aria-label={badges[t.id] ? `${t.label}, ${badges[t.id]} ${t.id === "chats" ? "unread" : "waiting"}` : undefined} onClick={() => onTab(t.id)}>
+            {t.icon}
             {t.label}
-            {t.id === "chats" && !!count && <span className={staff.badge} aria-hidden>{count}</span>}
+            {!!badges[t.id] && <span className={staff.badge} aria-hidden>{badges[t.id]}</span>}
           </button>
         ))}
       </div>
@@ -54,8 +55,13 @@ export const Page = ({ title, detail, aside, children, room = 100 }: { title: st
     {children}
   </div>
 );
-const Heading = ({ children }: { children: ReactNode }) => <h2 className="mt-3 text-[17px] leading-[22px] font-medium">{children}</h2>;
-const NowText = ({ now, title, detail, day, art }: { now?: boolean; title: string; detail: string; /** The day it’s for. */ day?: string; art: ReactNode }) => (
+export const Heading = ({ children, aside }: { children: ReactNode; aside?: string }) => (
+  <div className="mt-3 flex items-baseline justify-between gap-3">
+    <h2 className="text-[17px] leading-[22px] font-medium">{children}</h2>
+    {aside && <span className="text-[14px] text-[#6f6f6f]">{aside}</span>}
+  </div>
+);
+export const NowText = ({ now, title, detail, day, art }: { now?: boolean; title: string; detail: string; /** The day it’s for. */ day?: string; art: ReactNode }) => (
   <div className="flex items-center gap-3">
     <div className="flex min-w-0 flex-1 flex-col gap-1">
       {now && <p className="text-[13px] font-medium text-[#b84a06]">Now</p>}
@@ -68,10 +74,13 @@ const NowText = ({ now, title, detail, day, art }: { now?: boolean; title: strin
 );
 
 /** Ask KoreFi anything: common questions, typing, or a voice note. The answer comes in a chat. */
-export function AskSheet({ state: s, onSend, onClose }: { state: StaffState; onSend: Pick<Send, "text" | "voice">; onClose: () => void }) {
+export function AskSheet({ state: s, ...more }: { state: StaffState; onSend: Pick<Send, "text" | "voice">; onClose: () => void }) {
   const often = s.day === "new" ? ["When is my first shift?", "How do I open the shop?", "What if I’m sick or late?"] : ["When is my next shift?", "Can I have a day off?", "What if I’m sick or late?"];
+  return <Asking detail="Your shifts, a day off, or how we do things here" often={often} {...more} />;
+}
+export function Asking({ detail, often, onSend, onClose }: { detail: string; /** Common questions. */ often: string[]; onSend: Pick<Send, "text" | "voice">; onClose: () => void }) {
   return (
-    <Sheet title="Ask KoreFi" detail="Your shifts, a day off, or how we do things here" onClose={onClose}>
+    <Sheet title="Ask KoreFi" detail={detail} onClose={onClose}>
       <div className={css.rows}>{often.map((q) => <Row key={q} title={q} onClick={() => onSend.text(q)} />)}</div>
       <Composer placeholder="Ask anything" onSend={{ ...onSend, photo: () => {} }} simple />
     </Sheet>
@@ -271,7 +280,7 @@ export function Shifts({ state: s, onSay, onDayOff }: { state: StaffState; onSay
     </>
   );
 }
-const Block = ({ title, children }: { title: string; children: ReactNode }) => (
+export const Block = ({ title, children }: { title: string; children: ReactNode }) => (
   <section className={css.card}>
     <h2 className="border-b border-[#e9e5e2] pb-3 text-[18px] leading-[1.3] font-medium text-[#1f1c1a]">{title}</h2>
     <div className={css.rows}>{children}</div>
@@ -293,6 +302,24 @@ export function DayOffSheet({ from, onPick, onClose }: { from: string; onPick: (
 
 // ───────── Chats ─────────
 
+/** One chat in the list. No `art`: a group of people. */
+export const ChatRow = ({ name, art, said, at, unread: n, onOpen }: { name: string; art?: ArtName; said: string; at?: number; unread: number; onOpen: () => void }) => (
+  <button type="button" onClick={onOpen} className="flex w-full items-center gap-3 py-3 text-left">
+    <span className="grid size-[52px] shrink-0 place-items-center overflow-hidden rounded-full border border-[#e9e5e2] bg-[#f4f0ed]">
+      {art ? <Art name={art} size={46} /> : <span className={staff.tab} style={{ flex: "none" }}><TabIcon name="users" /></span>}
+    </span>
+    <span className="flex min-w-0 flex-1 flex-col gap-0.5">
+      <span className="flex items-center gap-2">
+        <span className="flex-1 truncate text-[16px] font-medium">{name}</span>
+        <span className="text-[13px] text-[#6f6f6f]">{at && clock(at)}</span>
+      </span>
+      <span className="flex items-center gap-2">
+        <span className={`flex-1 truncate text-[15px] ${n ? "text-[#171717]" : "text-[#6f6f6f]"}`}>{said}</span>
+        {!!n && <span className={staff.badge} aria-label={`${n} unread`}>{n}</span>}
+      </span>
+    </span>
+  </button>
+);
 export function Chats({ state: s, onOpen }: { state: StaffState; onOpen: (c: ChatId) => void }) {
   const last = (c: ChatId) => s.chats[c].at(-1);
   const ids = (Object.keys(CHATS) as ChatId[]).sort((a, b) => (last(b)?.at ?? 0) - (last(a)?.at ?? 0));
@@ -303,23 +330,7 @@ export function Chats({ state: s, onOpen }: { state: StaffState; onOpen: (c: Cha
           const m = last(c);
           const n = unread(s, c);
           const said = m?.text?.split("\n")[0] ?? (m?.voice != null ? "Voice note" : m?.call != null ? "Voice call" : m?.photo ? "Photo" : "");
-          return (
-            <button key={c} type="button" onClick={() => onOpen(c)} className="flex w-full items-center gap-3 py-3 text-left">
-              <span className="grid size-[52px] shrink-0 place-items-center overflow-hidden rounded-full border border-[#e9e5e2] bg-[#f4f0ed]">
-                {c === "team" ? <span className={staff.tab} style={{ flex: "none" }}><TabIcon name="users" /></span> : <Art name={c === "shifts" ? "shifts-small" : "inventory-small"} size={46} />}
-              </span>
-              <span className="flex min-w-0 flex-1 flex-col gap-0.5">
-                <span className="flex items-center gap-2">
-                  <span className="flex-1 truncate text-[16px] font-medium">{chatName(s, c)}</span>
-                  <span className="text-[13px] text-[#6f6f6f]">{m && clock(m.at)}</span>
-                </span>
-                <span className="flex items-center gap-2">
-                  <span className={`flex-1 truncate text-[15px] ${n ? "text-[#171717]" : "text-[#6f6f6f]"}`}>{c === "team" && m && m.who !== "korefi" ? `${m.who === "you" ? "You" : m.who}: ` : ""}{said}</span>
-                  {!!n && <span className={staff.badge} aria-label={`${n} unread`}>{n}</span>}
-                </span>
-              </span>
-            </button>
-          );
+          return <ChatRow key={c} name={chatName(s, c)} art={c === "team" ? undefined : c === "shifts" ? "shifts-small" : "inventory-small"} said={`${c === "team" && m && m.who !== "korefi" ? `${m.who === "you" ? "You" : m.who}: ` : ""}${said}`} at={m?.at} unread={n} onOpen={() => onOpen(c)} />;
         })}
       </div>
     </Page>

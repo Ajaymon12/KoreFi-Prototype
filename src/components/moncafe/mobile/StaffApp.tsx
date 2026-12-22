@@ -3,8 +3,6 @@
 // them. It's a practice day for now: what KoreFi says comes from lib/moncafe/staffPractice, and the state stays on this
 // phone. The stock count, the staff guide and reading a photo are the real ones. Design: Figma "Staff" 884:30144.
 
-import { flushSync } from "react-dom";
-import "./staff-moves.css";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { settled, type CountCallReply } from "@/lib/moncafe/countCall";
 import type { Me } from "@/lib/moncafe/people";
@@ -14,6 +12,7 @@ import { Fix, keepVoice, keptChatModel, keptHearing, keptVoice, VoicePicker, kee
 import { NoSignal } from "./signal";
 import { inLanguage, itemName, screenWord, unitWord } from "@/lib/moncafe/languages";
 import { InstallGuide } from "./InstallGuide";
+import { go } from "./moves";
 import { Button, css, Sheet } from "./phoneParts";
 import { alertsText, keepManagerAlerts, showAlert, stopManagerAlerts, turnOnAlerts } from "./staffAlerts";
 import { CallScreen, CountCard, NoMic, Ringing, useCall } from "./StaffCall";
@@ -21,24 +20,11 @@ import { StaffChat } from "./StaffChat";
 import { StaffFirstRun } from "./StaffFirstRun";
 import { Art, staff } from "./staffParts";
 import { ManagerApp, MANAGER_KEY } from "./ManagerApp";
-import { AskSheet, Chats, DayOffSheet, PracticeSheet, Shifts, TabBar, Today, You, type TabId } from "./StaffTabs";
+import { AskSheet, Chats, DayOffSheet, PracticeSheet, Shifts, STAFF_TABS, TabBar, Today, You, type TabId } from "./StaffTabs";
 
 type Kept = { email: string; state: StaffState; count: CountCallReply | null };
 const KEY = "kf-staff-practice";
 const WHERE = "kf-staff-tab";
-/** Changes the screen with a slide: "in" to a chat, "out" of it. Older phones, and people who turn motion off, just get the change. */
-function go(way: "in" | "out", change: () => void) {
-  if (!document.startViewTransition || matchMedia("(prefers-reduced-motion: reduce)").matches) return change();
-  const root = document.documentElement;
-  const move = document.startViewTransition(() => {
-    root.dataset.go = way;
-    flushSync(change);
-  });
-  const mine = (moving = move);
-  void move.ready.catch(() => {}); // Skipped by a newer one, or the app is in the background.
-  void move.finished.catch(() => {}).then(() => mine === moving && delete root.dataset.go);
-}
-let moving: ViewTransition | undefined;
 const signIn = () => window.location.assign(new URL("/access?next=/mobile", window.location.href));
 
 function kept(email: string): Kept | null {
@@ -251,8 +237,8 @@ function Day({ me }: { me: Me | null }) {
       void wait("stock", async () => {
         try {
           if (!count?.end) await counting("end");
-          await send("/api/moncafe/stock", { state: sealed.current });
-          apply({ do: "shared", look: mayManage });
+          const { to } = await send<{ to?: string }>("/api/moncafe/stock", { state: sealed.current });
+          apply({ do: "shared", look: mayManage, to });
         } catch (e) {
           apply({ do: "not-shared" });
           throw e;
@@ -450,7 +436,7 @@ function Day({ me }: { me: Me | null }) {
           {tab === "shifts" && <Shifts state={state} onSay={sayTo} onDayOff={() => setSheet("day-off")} />}
           {tab === "chats" && <Chats state={state} onOpen={open} />}
           {tab === "you" && <You state={state} me={me} alerts={alerts} voice={voice} problem={problem} install={<InstallGuide />} onAlerts={() => setSheet("alerts")} onShifts={() => setTab("shifts")} onHelp={() => open("shifts")} onVoice={() => setSheet("voice")} onPractice={() => setSheet("practice")} onSignOut={() => void signOut()} />}
-          <TabBar tab={tab} count={total} onTab={(t) => (setTab(t), setProblem(""))} onAsk={() => setSheet("ask")} />
+          <TabBar tabs={STAFF_TABS} tab={tab} badges={{ chats: total }} onTab={(t) => (setTab(t), setProblem(""))} onAsk={() => setSheet("ask")} />
         </div>
       )}
       {banner && !calling && !ringing && (
