@@ -1,10 +1,10 @@
 "use client";
 // The staff phone app's four tabs: Today, Shifts, Chats and You. Design: Figma "Staff" 1.7, 2.5, 7.2, 7.3, 8.1, 8.2.
 
-import { useState, type ReactNode } from "react";
-import { Bell, CalendarClock, Check, ChevronRight, Clock, ClipboardList, Coffee, MessageCircle, Mic, Phone, Truck, UserRound, Volume2, type LucideIcon } from "lucide-react";
+import { useEffect, useState, type ReactNode } from "react";
+import { Bell, CalendarClock, CalendarDays, Check, ChevronRight, ClipboardList, MessageCircle, Mic, Phone, UserRound, Volume2 } from "lucide-react";
 import type { Me } from "@/lib/moncafe/people";
-import { cantText, CHATS, chatName, dayOfMonth, due, first, hoursText, MOMENTS, mondayOf, nextShift, openAsk, shifts, unread, weekday, weekOf, type ChatId, type MomentId, type Shift, type StaffState, type Task } from "@/lib/moncafe/staffPractice";
+import { cantText, CHATS, chatName, dailyCount, dayOfMonth, due, first, hoursText, MOMENTS, mondayOf, nextShift, openAsk, shifts, unread, weekday, weekOf, type ChatId, type MomentId, type Shift, type StaffState, type Task } from "@/lib/moncafe/staffPractice";
 import { STOCK_NAMES } from "@/lib/moncafe/stockList";
 import { voiceName } from "./countSheets";
 import type { VoiceId } from "@/lib/moncafe/countVoices";
@@ -20,10 +20,12 @@ const TABS = [
   { id: "you", label: "You", icon: "user" },
 ] as const;
 
-export function TabBar({ tab, count, onTab }: { tab: TabId; /** Unread messages. */ count: number; onTab: (t: TabId) => void }) {
+/** The sections, and KoreFi beside them: asking is one tap away on every tab. */
+export function TabBar({ tab, count, onTab, onAsk }: { tab: TabId; /** Unread messages. */ count: number; onTab: (t: TabId) => void; onAsk: () => void }) {
   return (
     <nav className={staff.tabs} aria-label="Sections">
       <div className={staff.pill}>
+        <span aria-hidden className={staff.glide} style={{ transform: `translateX(${TABS.findIndex((t) => t.id === tab) * 100}%)` }} />
         {TABS.map((t) => (
           <button key={t.id} type="button" className={staff.tab} aria-current={tab === t.id ? "page" : undefined} aria-label={t.id === "chats" && count ? `Chats, ${count} unread` : undefined} onClick={() => onTab(t.id)}>
             <TabIcon name={t.icon} />
@@ -32,12 +34,16 @@ export function TabBar({ tab, count, onTab }: { tab: TabId; /** Unread messages.
           </button>
         ))}
       </div>
+      <button type="button" className={staff.ask} aria-label="Ask KoreFi" onClick={onAsk}>
+        <Art name="korefi-chef" size={28} />
+        Ask
+      </button>
     </nav>
   );
 }
 
 const Page = ({ title, detail, aside, children, room = 100 }: { title: string; detail?: string; aside?: ReactNode; children: ReactNode; /** Left clear at the bottom, for what floats there. */ room?: number }) => (
-  <div className={staff.scroll} style={{ paddingTop: "env(safe-area-inset-top)", paddingBottom: `calc(${room}px + env(safe-area-inset-bottom))` }}>
+  <div className={`${staff.scroll} ${staff.page}`} style={{ paddingTop: "env(safe-area-inset-top)", paddingBottom: `calc(${room}px + env(safe-area-inset-bottom))` }}>
     <header className="flex items-center gap-3 px-4 pt-4 pb-3">
       <div className="min-w-0 flex-1">
         <h1 className="text-[28px] leading-9 font-medium">{title}</h1>
@@ -49,56 +55,80 @@ const Page = ({ title, detail, aside, children, room = 100 }: { title: string; d
   </div>
 );
 const Heading = ({ children }: { children: ReactNode }) => <h2 className="mt-3 text-[17px] leading-[22px] font-medium">{children}</h2>;
-const NowText = ({ now, title, detail, art }: { now?: boolean; title: string; detail: string; art: ReactNode }) => (
+const NowText = ({ now, title, detail, day, art }: { now?: boolean; title: string; detail: string; /** The day it’s for. */ day?: string; art: ReactNode }) => (
   <div className="flex items-center gap-3">
     <div className="flex min-w-0 flex-1 flex-col gap-1">
       {now && <p className="text-[13px] font-medium text-[#b84a06]">Now</p>}
       <h2 className="text-[22px] leading-[29px] font-medium">{title}</h2>
       <p className="text-[15px] leading-5 text-[#6f6f6f]">{detail}</p>
+      {day && <p className="mt-0.5 flex items-center gap-1.5 text-[15px] leading-5 font-medium"><CalendarDays size={16} strokeWidth={1.75} aria-hidden />{day}</p>}
     </div>
     {art}
   </div>
 );
 
+/** Ask KoreFi anything: common questions, typing, or a voice note. The answer comes in a chat. */
+export function AskSheet({ state: s, onSend, onClose }: { state: StaffState; onSend: Pick<Send, "text" | "voice">; onClose: () => void }) {
+  const often = s.day === "new" ? ["When is my first shift?", "How do I open the shop?", "What if I’m sick or late?"] : ["When is my next shift?", "Can I have a day off?", "What if I’m sick or late?"];
+  return (
+    <Sheet title="Ask KoreFi" detail="Your shifts, a day off, or how we do things here" onClose={onClose}>
+      <div className={css.rows}>{often.map((q) => <Row key={q} title={q} onClick={() => onSend.text(q)} />)}</div>
+      <Composer placeholder="Ask anything" onSend={{ ...onSend, photo: () => {} }} simple />
+    </Sheet>
+  );
+}
+
 // ───────── Today ─────────
 
+/** Milk comes by 9 AM. Checked every minute, so a screen left open doesn't go stale. */
+const pastNine = () => new Date().getHours() >= 9;
+function useMilkLate() {
+  const [late, setLate] = useState(pastNine);
+  useEffect(() => {
+    const t = setInterval(() => setLate(pastNine()), 60_000);
+    return () => clearInterval(t);
+  }, []);
+  return late;
+}
+
 /** What each thing to do is called, and where it's answered. */
-function about(s: StaffState, t: Task): { chat: ChatId; title: string; detail: string; go: string; done: string; icon: LucideIcon; art: "shifts-full" | "inventory-full" } {
+function about(s: StaffState, t: Task, milkLate: boolean): { chat: ChatId; title: string; detail: string; go: string; done: string; art: "shifts-full" | "inventory-full" } {
   switch (t.id) {
     case "count":
-      return { chat: "stock", title: "Count the stock", detail: `${STOCK_NAMES.length} items`, go: "Type the count", done: "Stock counted", icon: ClipboardList, art: "inventory-full" };
+      return { chat: "stock", title: "Count the stock", detail: `${STOCK_NAMES.length} items`, go: "Type the count", done: "Stock counted", art: "inventory-full" };
     case "delivery":
-      return { chat: "deliveries", title: "Milk delivery", detail: "Due by 9 AM", go: "Check it", done: "Milk delivery checked", icon: Truck, art: "inventory-full" };
+      return { chat: "deliveries", title: "Milk delivery", detail: milkLate ? "Late. It was due by 9 AM" : "Due by 9 AM", go: "Check it", done: "Milk delivery checked", art: "inventory-full" };
     case "buy":
-      return { chat: "deliveries", title: "Buy espresso beans", detail: openAsk(s, "deliveries")?.ask === "bought" ? "1 bag. Tell me when it’s on the shelf" : "1 bag, before Wednesday", go: "Answer KoreFi", done: "Espresso beans", icon: Coffee, art: "inventory-full" };
+      return { chat: "deliveries", title: "Buy espresso beans", detail: openAsk(s, "deliveries")?.ask === "bought" ? "1 bag. Tell me when it’s on the shelf" : "1 bag, before Wednesday", go: "Answer KoreFi", done: "Espresso beans", art: "inventory-full" };
     case "checklist": {
       const list = s.chats.shifts.findLast((m) => m.tasks)?.tasks ?? [];
-      return { chat: "shifts", title: "Open the shop", detail: `${list.filter((x) => x.done).length} of ${list.length} ticked off`, go: "See the checklist", done: "Shop opened", icon: ClipboardList, art: "shifts-full" };
+      return { chat: "shifts", title: "Open the shop", detail: `${list.filter((x) => x.done).length} of ${list.length} ticked off`, go: "See the checklist", done: "Shop opened", art: "shifts-full" };
     }
     case "cover":
-      return { chat: "shifts", title: "Can you cover a shift?", detail: "Omar is sick", go: "Answer KoreFi", done: "Cover for Omar", icon: CalendarClock, art: "shifts-full" };
+      return { chat: "shifts", title: "Can you cover a shift?", detail: "Omar is sick", go: "Answer KoreFi", done: "Cover for Omar", art: "shifts-full" };
     case "week":
-      return { chat: "shifts", title: "Next week’s shifts", detail: `4 shifts, starting ${weekday(s.week[0].date)}`, go: "Answer KoreFi", done: "Next week’s shifts", icon: CalendarClock, art: "shifts-full" };
+      return { chat: "shifts", title: "Next week’s shifts", detail: `4 shifts, starting ${weekday(s.week[0].date)}`, go: "Answer KoreFi", done: "Next week’s shifts", art: "shifts-full" };
   }
 }
 
-export function Today({ state: s, onOpen, onCall, onPractice, onAsk, onSend }: { state: StaffState; onOpen: (c: ChatId, record?: boolean) => void; onCall: () => void; onPractice: () => void; onAsk: (q: string) => void; onSend: Send }) {
+export function Today({ state: s, onOpen, onCall, onPractice, onAsk }: { state: StaffState; onOpen: (c: ChatId, record?: boolean) => void; onCall: () => void; onPractice: () => void; onAsk: (q: string) => void }) {
   const now = due(s);
+  const milkLate = useMilkLate();
   const next = nextShift(s);
   const rest = s.tasks.filter((t) => !t.done && t !== now);
   const done = s.tasks.filter((t) => t.done);
   const when = weekday(next.date);
   const tomorrow = new Date(`${s.date}T00:00:00Z`).getTime() + 86_400_000 === new Date(`${next.date}T00:00:00Z`).getTime();
-  const a = now && about(s, now);
+  const a = now && about(s, now, milkLate);
   const place = s.day === "new" ? `Barista, ${s.outlet}` : s.day === "on" ? `On shift until ${s.today.to}, ${s.outlet}` : s.outlet;
   return (
     <>
-      <Page title={s.day === "new" ? `Welcome, ${first(s)}` : `Hi ${first(s)}`} detail={place} room={164} aside={<button type="button" className={staff.practice} onClick={onPractice}>Practice</button>}>
+      <Page title={s.day === "new" ? `Welcome, ${first(s)}` : `Hi ${first(s)}`} detail={place} aside={<button type="button" className={staff.practice} onClick={onPractice}>Practice</button>}>
         <div className="flex flex-col gap-3 px-4">
           <section className={`${staff.now} flex flex-col gap-4`}>
             {now && a ? (
               <>
-                <NowText now title={a.title} detail={a.detail} art={<Art name={a.art} size={96} />} />
+                <NowText now title={a.title} detail={a.detail} day={now.id === "count" ? dailyCount(s.date) : undefined} art={<Art name={a.art} size={96} />} />
                 {now.id === "count" ? (
                   <>
                     <div className="flex justify-between" aria-hidden>{STOCK_NAMES.slice(0, 6).map((i) => <span key={i} className={`${staff.tile} size-10`}><Picture name={i} /></span>)}<span className={`${staff.tile} size-10 text-[14px] font-medium`}>+{STOCK_NAMES.length - 6}</span></div>
@@ -132,25 +162,25 @@ export function Today({ state: s, onOpen, onCall, onPractice, onAsk, onSend }: {
           )}
           {(s.day === "on" || !!rest.length) && (
             <>
-              <Heading>{s.day === "over" ? "Still to answer" : "Later today"}</Heading>
-              <div className={staff.list}>
+              <Heading>{s.day === "over" ? "Still to answer" : "Coming up"}</Heading>
+              <div className={staff.plain}>
                 {rest.map((t) => {
-                  const x = about(s, t);
-                  return <Row key={t.id} icon={x.icon} title={x.title} detail={x.detail} onClick={() => onOpen(x.chat)} />;
+                  const x = about(s, t, milkLate);
+                  return <Row key={t.id} title={x.title} detail={t.id === "count" ? `${dailyCount(s.date)}, ${x.detail}` : x.detail} onClick={() => onOpen(x.chat)} />;
                 })}
-                {s.day === "on" && !s.tasks.some((t) => t.id === "delivery") && <Row icon={Truck} title="Milk delivery" detail="Check it when it arrives" value="By 9 AM" />}
-                {s.day === "on" && <Row icon={Clock} title="Shift ends" detail={`Next one is ${tomorrow ? "tomorrow" : `on ${when}`}`} value={s.today.to} />}
+                {s.day === "on" && !milkLate && !s.tasks.some((t) => t.id === "delivery") && <Row title="Milk delivery" detail="Check it when it arrives" value="By 9 AM" />}
+                {s.day === "on" && <Row title="Your next shift" detail={tomorrow ? "Tomorrow" : when} value={hoursText(next)} />}
               </div>
             </>
           )}
           {!!done.length && (
             <>
               <Heading>Done today</Heading>
-              <div className={staff.list}>
+              <div className={staff.plain}>
                 {done.map((t) => (
                   <div key={t.id} className="flex min-h-[60px] items-center gap-3 py-2.5">
                     <span className="flex flex-1 flex-col gap-0.5">
-                      <span className="text-[15px] leading-[1.4] font-medium">{about(s, t).done}</span>
+                      <span className="text-[15px] leading-[1.4] font-medium">{about(s, t, milkLate).done}</span>
                       <span className="text-[13px] leading-[1.4] text-[#6f6f6f]">{t.note}</span>
                     </span>
                     <Check size={18} className="shrink-0 text-[#f76808]" aria-label="Done" />
@@ -161,7 +191,6 @@ export function Today({ state: s, onOpen, onCall, onPractice, onAsk, onSend }: {
           )}
         </div>
       </Page>
-      <div className={staff.over}><Composer placeholder="Ask KoreFi" onSend={onSend} sample={due(s)?.id === "delivery"} /></div>
     </>
   );
 }

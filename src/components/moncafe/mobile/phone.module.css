@@ -1,7 +1,8 @@
 /* KoreFi on the phone: the glass look from docs/korefi-agents-design-language.md, sized for thumbs (Figma 806:7054, 809:7768).
    Only the call bar blurs what's behind it: blur on every card is slow on older phones, and text showed through the pop-up. */
 .app { font-family: "Google Sans Flex", system-ui, sans-serif; font-feature-settings: "lnum", "tnum"; background: #fff; color: #171717; -webkit-tap-highlight-color: transparent; }
-.app button { cursor: pointer; }
+.app button { cursor: pointer; transition: transform 140ms ease-out, filter 140ms ease-out; }
+.app button:not(:disabled):active { transform: scale(0.97); }
 .app :focus-visible { outline: 2px solid #bd4b00; outline-offset: 2px; }
 
 .card { border: 1px solid #e6e1dc; border-radius: 12px; padding: 14px 16px 4px; background: linear-gradient(160deg, #fff 14%, #fdfcfb 86%); box-shadow: 0 5px 18px rgb(74 52 42 / 0.06), inset -4px -6px 22px rgb(143 128 117 / 0.06); }
@@ -32,8 +33,11 @@
 .composer input { flex: 1; min-width: 0; height: 54px; background: transparent; font-size: 16px; }
 
 .sheet { position: fixed; inset: auto 0 0; width: 100%; max-width: 430px; max-height: 92dvh; margin: 0 auto; overflow-y: auto; border: 0; border-radius: 24px 24px 0 0; padding: 10px 16px max(env(safe-area-inset-bottom), 24px); background: linear-gradient(160deg, #fff, #fbf9f7); box-shadow: 0 -8px 30px rgb(74 52 42 / 0.14); color: #171717; }
+.app .sheet:focus-visible { outline: none; }
 .sheet::backdrop { background: rgb(31 28 26 / 0.28); }
 .sheet[open] { animation: up 220ms ease-out; }
+.sheet[open]::backdrop { animation: dim 220ms ease-out; }
+@keyframes dim { from { opacity: 0; } }
 @keyframes up { from { transform: translateY(40px); opacity: 0; } }
 
 /* KoreFi is listening or talking. Flat when it's doing neither. */
@@ -43,6 +47,9 @@
 .wave[data-phase="speaking"] i { animation: wave 480ms ease-in-out infinite alternate; }
 @keyframes wave { from { transform: scaleY(0.2); } to { transform: scaleY(var(--h)); } }
 @media (prefers-reduced-motion: reduce) {
+  .app button { transition: none; }
+  .app button:not(:disabled):active { transform: none; }
+  .sheet[open]::backdrop { animation: none; }
   .sheet[open], .wave i { animation: none !important; }
   .wave[data-phase="listening"] i, .wave[data-phase="speaking"] i { transform: scaleY(calc(var(--h) * 0.8)); }
 }

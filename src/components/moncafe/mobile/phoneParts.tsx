@@ -94,9 +94,17 @@ export function Sheet({ title, detail, onClose, children }: { title: string; det
   useEffect(() => {
     const d = ref.current!;
     if (!d.open) d.showModal();
+    // Opening it picks the first button, which draws a box round it. Start on the sheet itself instead.
+    d.focus();
   }, []);
+  /** Slides away, then closes. */
+  const leave = () => {
+    const d = ref.current!;
+    if (matchMedia("(prefers-reduced-motion: reduce)").matches) return d.close();
+    d.animate({ transform: "translateY(100%)" }, { duration: 180, easing: "ease-in" }).onfinish = () => d.close();
+  };
   return (
-    <dialog ref={ref} aria-label={title} onClose={onClose} onClick={(e) => e.target === e.currentTarget && ref.current?.close()} className={css.sheet}>
+    <dialog ref={ref} tabIndex={-1} aria-label={title} onClose={onClose} onClick={(e) => e.target === e.currentTarget && leave()} className={css.sheet}>
       <div className="flex flex-col gap-4">
         <span className="mx-auto h-1 w-9 rounded-full bg-[#dcd6d1]" aria-hidden />
         <div className="flex flex-col gap-0.5">

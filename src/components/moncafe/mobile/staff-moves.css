@@ -1,0 +1,14 @@
+/* Going into a chat and back, like an iPhone: the chat comes in from the right over the screen before it, and leaves the
+   same way (go() in StaffApp). A plain file because these selectors can't live in a CSS module. */
+[data-staff-app] { view-transition-name: staff-app; }
+html[data-go] { --page-time: 0s; } /* The page is already moving as a whole. */
+html[data-go]::view-transition-old(root), html[data-go]::view-transition-new(root) { animation: none; }
+html[data-go]::view-transition-group(staff-app) { overflow: hidden; }
+/* Written in full: the build drops the time from an `animation` that has no name. `reverse` turns the easing round too,
+   so those two have the mirrored curve. */
+html[data-go="in"]::view-transition-new(staff-app) { z-index: 1; mix-blend-mode: normal; animation: staff-beside 260ms cubic-bezier(0.76, 0, 0.78, 0.2) reverse both; }
+html[data-go="in"]::view-transition-old(staff-app) { mix-blend-mode: normal; animation: staff-behind 260ms cubic-bezier(0.22, 0.8, 0.24, 1) both; }
+html[data-go="out"]::view-transition-old(staff-app) { z-index: 1; mix-blend-mode: normal; animation: staff-beside 260ms cubic-bezier(0.22, 0.8, 0.24, 1) both; }
+html[data-go="out"]::view-transition-new(staff-app) { mix-blend-mode: normal; animation: staff-behind 260ms cubic-bezier(0.76, 0, 0.78, 0.2) reverse both; }
+@keyframes staff-beside { from { transform: none; } to { transform: translateX(100%); } }
+@keyframes staff-behind { from { transform: none; filter: none; } to { transform: translateX(-28%); filter: brightness(0.92); } }

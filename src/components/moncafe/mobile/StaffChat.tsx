@@ -49,7 +49,11 @@ export function StaffChat({ state, chat, busy, problem, sounds, record, onBack, 
         </RoundButton>
         <div className="flex min-w-0 flex-1 flex-col items-center">
           <div className={staff.face}>{team ? <span className="grid size-11 place-items-center rounded-full bg-[#ece6e0]"><UsersIcon /></span> : <Art name={chat === "shifts" ? "shifts-small" : "inventory-small"} size={88} className="!h-full !w-auto" />}</div>
-          <h1 className="w-full truncate text-center leading-normal font-medium">{chatName(state, chat)}</h1>
+          <h1 className="truncate leading-normal font-medium">
+            {/* Reading back, the day takes the name's place. */}
+            <span className={small ? "sr-only" : undefined}>{chatName(state, chat)}</span>
+            {small && <span aria-hidden>Today</span>}
+          </h1>
         </div>
         {team ? (
           <span className="size-11" />
@@ -195,7 +199,7 @@ function VoiceNote({ seconds, sound, time }: { seconds: number; sound?: string; 
 // ───────── Writing back ─────────
 
 /** `record`: start a voice note straight away. `sample`: offer the practice delivery's photo. `models`: KoreFi answers here, so offer the voice and chat models. */
-export function Composer({ placeholder, onSend, record = false, sample = false, models = false }: { placeholder: string; onSend: Send; record?: boolean; sample?: boolean; models?: boolean }) {
+export function Composer({ placeholder, onSend, record = false, sample = false, models = false, simple = false }: { placeholder: string; onSend: Send; record?: boolean; sample?: boolean; models?: boolean; /** Typing and voice only, no photos. */ simple?: boolean }) {
   const [text, setText] = useState("");
   const [more, setMore] = useState(false);
   const [picking, setPicking] = useState<ModelKind | null>(null);
@@ -291,13 +295,17 @@ export function Composer({ placeholder, onSend, record = false, sample = false, 
         </div>
       ) : (
         <form className={staff.composer} onSubmit={(e) => (e.preventDefault(), send())}>
-          <RoundButton aria-label={models ? "Add a photo, or change the model" : "Add a photo"} onClick={() => setMore(true)}>
-            <Plus size={22} strokeWidth={1.75} />
-          </RoundButton>
+          {!simple && (
+            <RoundButton aria-label={models ? "Add a photo, or change the model" : "Add a photo"} onClick={() => setMore(true)}>
+              <Plus size={22} strokeWidth={1.75} />
+            </RoundButton>
+          )}
           <input value={text} onChange={(e) => setText(e.target.value)} placeholder={placeholder} aria-label={placeholder} autoComplete="off" enterKeyHint="send" maxLength={500} />
-          <RoundButton aria-label="Take a photo" onClick={() => take.current?.click()}>
-            <Camera size={22} strokeWidth={1.75} />
-          </RoundButton>
+          {!simple && (
+            <RoundButton aria-label="Take a photo" onClick={() => take.current?.click()}>
+              <Camera size={22} strokeWidth={1.75} />
+            </RoundButton>
+          )}
           {text.trim() ? (
             <button type="submit" aria-label="Send" className={`${css.round} ${staff.black}`}>
               <ArrowUp size={22} />
