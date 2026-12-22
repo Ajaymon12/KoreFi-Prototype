@@ -1,7 +1,7 @@
-import { stockItemsOf } from "@/lib/moncafe/inventory";
 import { liveHearing, readAloud } from "@/lib/moncafe/server/ai";
+import { hearWords, langId } from "@/lib/moncafe/languages";
 import { fail } from "@/lib/moncafe/server/http";
-import { STARTER } from "@/lib/moncafe/server/knowledge";
+import { COUNT_ITEMS } from "@/lib/moncafe/stockList";
 import { claudeKey, openaiKey } from "@/lib/moncafe/server/paid";
 import { practiceGuard } from "@/lib/moncafe/server/practice";
 import { signed } from "@/lib/moncafe/server/seal";
@@ -22,10 +22,9 @@ export async function POST(req: Request) {
   const blocked = await practiceGuard(req);
   if (blocked) return blocked;
   try {
-    const body = (await req.json().catch(() => ({}))) as { hear?: boolean; say?: string; sig?: string };
+    const body = (await req.json().catch(() => ({}))) as { hear?: boolean; lang?: string; say?: string; sig?: string };
     if (body.hear) {
-      const items = stockItemsOf(STARTER);
-      return Response.json(await liveHearing([...items.map((i) => i.name.toLowerCase()), "cases", "gallons", "cartons", "bags", "tins", "units", "bundles", "half", "quarter"]), { headers: { "Cache-Control": "no-store" } });
+      return Response.json(await liveHearing([...COUNT_ITEMS.map((i) => i.name.toLowerCase()), "cases", "bags", "units", "grams", "pounds", "ounces", "bundles", "half", "quarter", ...hearWords(langId(body.lang))]), { headers: { "Cache-Control": "no-store" } });
     }
     if (!body.say || !signed("line", body.say, body.sig ?? "")) return Response.json({ error: "KoreFi only reads its own lines aloud." }, { status: 400 });
     return new Response(await readAloud(body.say, req.signal), { headers: { "Content-Type": "application/octet-stream", "Cache-Control": "no-store" } });

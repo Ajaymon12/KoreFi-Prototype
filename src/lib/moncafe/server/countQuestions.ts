@@ -1,0 +1,105 @@
+// Questions asked while counting stock: how big a bag is, how many units 300 g is, where something is kept, what's left.
+// Most are answered here, at once, from the item list and the count so far. Anything else goes to the AI with the same facts.
+// On OpenAI's live voice the model answers by itself from `itemFacts` (server/liveCall). Server only.
+
+import type { Knowledge } from "../knowledge";
+import { amountText, fmtNum, matchName, sizeText, toCountUnits, unitName, type StockItem } from "../inventory";
+import type { Lang } from "../languages";
+import type { ChatModelId } from "../models";
+import { ALIASES, digits, FILLER, fits, placeIn, placeKey, UNIT_RE } from "../spoken";
+import { ask } from "./ai";
+import { askClaude } from "./claude";
+import type { StockCount } from "./inventory";
+
+const lower = (i: StockItem) => i.name.toLowerCase();
+const cap = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
+const names = (xs: string[]) => (xs.length < 2 ? (xs[0] ?? "") : `${xs.slice(0, -1).join(", ")} and ${xs.at(-1)}`);
+const one = (i: StockItem) => unitName(i, 1) || "one";
+const where = (i: StockItem) => (/shelf/i.test(i.place ?? "") ? `on ${i.place!.toLowerCase()}` : `in the ${i.place!.toLowerCase()}`);
+const size = (i: StockItem) => (sizeText(i) ? `One ${one(i)} of ${lower(i)} is ${sizeText(i)}.` : `${cap(lower(i))} is counted in ${unitName(i) || "ones"}.`);
+const pack = (i: StockItem) => (i.pack > 1 ? `A case of ${lower(i)} is ${i.pack} ${unitName(i, i.pack) || "pieces"}.` : `${cap(lower(i))} comes one ${one(i)} at a time, not in cases.`);
+
+/** One item in plain words, for a model to answer from. */
+export const itemFacts = (i: StockItem) => [`${i.name}: counted in ${unitName(i) || "ones"}.`, size(i), pack(i), i.place && `Kept ${where(i)}.`].filter(Boolean).join(" ");
+
+/** What isn't counted yet: by name when it's a few. More than that are at the top of the list on the screen. */
+export const still = (c: StockCount, place?: string) => {
+  const left = c.items.filter((i) => !(i.key in c.counts) && !(i.key in c.pending) && (!place || keptIn(i, place)));
+  return left.length > 4 ? "a few more" : names(left.map(lower));
+};
+/** A walk-in is a fridge, as far as the item list knows. */
+export const keptIn = (i: StockItem, place: string) => {
+  const own = placeKey((i.place ?? "").toLowerCase());
+  return own === place || (own === "fridge" && place === "walk-in") || (own.startsWith("shelf") && place === "shelf");
+};
+const SIZE = /\bhow (?:big|much|heavy|large|many)\b|\bsize\b|\bweigh/;
+const HOW = "Say each item and how many, in any order. Half and a quarter are fine, and so are cases, like 2 cases plus 3.";
+
+/** Null: not something the list or the count can answer. `about`: the item they were just talking about. */
+export function answerFromCount(c: StockCount, asked: string, about?: StockItem): { say: string; item?: StockItem } | null {
+  const t = digits(asked).replace(/[?!,]|\.(?!\d)/g, " ").replace(/\s+/g, " ").trim();
+  // The item's name, without the words of the question.
+  const words = t.replace(new RegExp(`\\d+(?:\\.\\d+)?\\s*(?:${UNIT_RE})?\\b`, "g"), " ").replace(FILLER, " ").replace(/\b(?:how|what|what's|where|where's|why|when|who|does|big|much|many|heavy|large|size|weigh|weight|unit|each|inside|come|comes|kept|keep|find|find|can't|cannot|don't|know|if|am|supposed|tell|read|list|item|items|missing|remaining|so|far|korefi|hey|hi|hello|everything|anything|done|else|say)\b/g, " ").trim();
+  const match = /[a-z]{3,}/.test(words) ? matchName(words, c.items, (i) => i.name, ALIASES) : undefined;
+  const fit = match && fits(words, c.items);
+  const items = fit ? fit.same : [];
+  // "The marinated chicken": something about it that the list doesn't say.
+  if (fit && fit.odd) return null;
+  // "How big is the bag of beans?": something else, not the last item.
+  const other = !match && /[a-z]{3,}/.test(words);
+  const it = items[0] ?? (other ? undefined : about);
+  const say = (text: string, item = items.length > 1 ? undefined : it) => ({ say: text, item });
+  const each = (f: (i: StockItem) => string) => say((items.length ? items : it ? [it] : []).map(f).join(" "));
+
+  if (/\b(?:hear me|you there|listening)\b|^(?:hey |hi )?hello(?: korefi)?$/.test(t)) return say("Yes, I'm listening.", undefined);
+  if (/\b(?:outlet|location|branch|which (?:store|restaurant|place)|what (?:store|restaurant)|where (?:am i|are we))\b/.test(t)) return say(`This is the count for ${c.outlet}.`, undefined);
+
+  const got = c.items.filter((i) => i.key in c.counts);
+  if (/\bread\b.*\bback\b|\bso far\b|\bwhat (?:have|did) (?:i|we|you)(?: already)? (?:counted?|got|get|said|say|have|written?|write)(?: down)?$/.test(t) && !match) return say(got.length ? `So far: ${got.map((i) => `${lower(i)} ${fmtNum(c.counts[i.key])}`).join(", ")}.` : "Nothing yet. Tell me what you have.", undefined);
+  const place = placeIn(asked);
+  if (!match && !other && place && /\b(?:left|missing|remaining|still need|what's|anything)\b/.test(t)) return say(still(c, place) ? `I still need ${still(c, place)}.` : "Nothing. Everything has a number.", undefined);
+  if (!match && !other && /\b(?:left|missing|remaining|still need|anything else|that all|that everything|am i done|are we done|haven't)\b/.test(t)) return say(still(c) ? `I still need ${still(c)}.` : "Nothing. Everything has a number.", undefined);
+
+  if (!match && !other && /\b(?:half|0\.5|open|opened|part|partial|not full|quarter)\b/.test(t)) return say("Say half or a quarter for an open one, like half a bag.");
+  // "How many units is 300 g of garlic?"
+  const amount = new RegExp(`(\\d+(?:\\.\\d+)?)\\s*(${UNIT_RE})\\b`).exec(t);
+  if (amount && it) {
+    const [, n, u] = amount;
+    const cases = /^(?:case|box|pack)/.test(u);
+    const same = u.replace(/s$/, "") === unitName(it, 1);
+    if (!(same && Number(n) === 1)) {
+      const units = cases ? Number(n) * it.pack : toCountUnits(it, Number(n), u);
+      if (units == null) return say(size(it));
+      if (!same) return say(`${fmtNum(Number(n))} ${u} of ${lower(it)} is ${amountText(it, Math.round(units * 100) / 100)}.`);
+      const inside = /^([\d.]+) (.+)$/.exec(sizeText(it));
+      if (inside) return say(`${amountText(it, Number(n))} of ${lower(it)} is ${fmtNum(Number(n) * Number(inside[1]))} ${inside[2]}.`);
+    }
+  }
+  if (it && /\b(?:did (?:i|we|you)|have (?:i|we|you)|do you have|i (?:say|said)|get the|got the)\b/.test(t) && !/\bfind|see\b/.test(t)) return say(it.key in c.counts ? `You said ${amountText(it, c.counts[it.key])} of ${lower(it)}.` : `Not yet. ${unitName(it) ? `How many ${unitName(it)}` : "How many"} of ${lower(it)}?`);
+  if (it?.place && /\b(?:where|where's|find|see|kept|shelf|fridge|freezer)\b/.test(t) && !/\bhow\b/.test(t)) {
+    const all = items.length ? items : [it];
+    const together = all.every((i) => i.place === it.place);
+    return say(`${together ? `${cap(names(all.map(lower)))} ${all.length > 1 ? "are" : "is"} ${where(it)}.` : all.map((i) => `${cap(lower(i))} is ${where(i)}.`).join(" ")}${/find|see/.test(t) ? " If there's none, say zero." : ""}`);
+  }
+  if (it && /\bcases?\b|\bcomes? in\b/.test(t)) return each(pack);
+  if (it && (SIZE.test(t) || /\bunits?\b|\bbags?\b|\bbundles?\b|\bcount\b|\bwhat about\b/.test(t))) return each(size);
+  if (!it && SIZE.test(t)) return say(other ? `I don't have ${words.replace(/\s+/g, " ")} on today's list.` : "Which item? Say its name and I'll tell you the size.", undefined);
+  if (!match && !other && /\b(?:none|zero|0|empty|run out|ran out|don't have)\b/.test(t)) return say("If there's none, say zero.");
+  if (!match && !other && /^(?:help|how (?:do|does|should|can)|what (?:do|should) i|tell me (?:how|what)|i don't)/.test(t)) return say(HOW, undefined);
+  return null;
+}
+
+const RULES = `You are KoreFi, helping someone at a restaurant count the stock. They are walking around with a phone, so answer in one short sentence, in plain words, without markdown.
+Use the facts below for sizes, cases, places and what's counted, exactly as written. For other questions about counting or storing food, give brief common-sense help, about exactly what they asked. Use a note from how we do things only if it is about that.
+Never invent a rule, price, supplier or number for this restaurant. If the facts don't cover it, reply: "I don't know that one. Ask your shift lead."
+If they ask about an item that isn't listed, say it isn't on today's list.
+If the message isn't a question for you, reply with only: SKIP`;
+
+/** Anything else they ask. Empty: it wasn't for KoreFi. */
+export async function askAboutCount(c: StockCount, asked: string, k: Pick<Knowledge, "howTo">, model: ChatModelId = "free", lang: Lang = "en"): Promise<string> {
+  const instructions = `${RULES}${lang === "en" ? "" : `\nAnswer in ${lang === "es" ? "Spanish" : "Thai"}.`}\n\n<items>\n${c.items.map(itemFacts).join("\n")}\n</items>\n<counted>\n${c.items.filter((i) => i.key in c.counts).map((i) => `${i.name}: ${amountText(i, c.counts[i.key])}`).join("\n") || "Nothing yet"}\n</counted>\n<how_we_do_things>\n${k.howTo}\n</how_we_do_things>`;
+  const late = new Promise<string>((r) => setTimeout(() => r("I'm not sure. Ask your shift lead."), 6_000));
+  const answer = async () => ((model !== "free" && (await askClaude(model, asked, instructions))) || (await ask({ prompt: asked, instructions })).text).replace(/\*\*|__/g, "").trim();
+  const text = await Promise.race([answer().catch(() => "I can't answer that right now. Ask your shift lead."), late]);
+  return /^SKIP\b/i.test(text) ? "" : text.slice(0, 400);
+}

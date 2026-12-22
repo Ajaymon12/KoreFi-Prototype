@@ -78,6 +78,16 @@
 .recording { display: flex; height: 44px; min-width: 0; flex: 1; align-items: center; gap: 10px; border: 1px solid #ffd6b8; border-radius: 22px; padding: 0 16px; background: #ffe8d6; font-size: 16px; }
 
 /* On a call */
+.pair { flex-direction: row; }
+.pair .choice { flex: 1; text-align: center; }
+/* The count call on a short phone: the list needs the room more than the picture does. The faded edge says there's more below. */
+.short .scroll { padding-bottom: 28px; -webkit-mask-image: linear-gradient(#000 calc(100% - 28px), transparent); mask-image: linear-gradient(#000 calc(100% - 28px), transparent); }
+@media (max-height: 740px) {
+  .short [data-art] { display: none; }
+  .short [data-line] { font-size: 20px; line-height: 26px; }
+  .short .counted { padding: 10px 12px 12px; }
+  .short .slot { width: 48px; height: 48px; }
+}
 .counted { border-radius: 20px; padding: 14px 16px 16px; background: #fff; }
 .slot { position: relative; display: grid; width: 56px; height: 56px; place-items: center; border: 2px solid transparent; border-radius: 16px; background: #f6f3f0; }
 .slot[data-now] { border-color: #d9610f; background: #fff3ea; }

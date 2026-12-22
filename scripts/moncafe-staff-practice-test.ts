@@ -189,7 +189,7 @@ const done = (name: string, p: ReturnType<typeof phone>) => {
 {
   const p = phone();
   const item = (name: string, count: number | null, odd: number | null = null) => ({ key: name, name, unit: "", units: "", pack: 1, group: "", count, at: 0, size: "", place: "", odd, said: "", was: null });
-  const say = (r: Partial<CountCallReply>, call = false) => (p.run({ do: "counted", call, reply: { state: "", heard: "", answer: "", sig: "", end: false, checking: false, listing: false, rest: false, asking: "", loose: false, done: false, outlet: "Hyde Park", person: "Nora Kim", items: [], summary: null, ...r } }), p.wait(), p.last("stock"));
+  const say = (r: Partial<CountCallReply>, call = false) => (p.run({ do: "counted", call, reply: { state: "", heard: "", answer: "", sig: "", end: false, checking: false, listing: false, rest: false, asking: "", again: null, lang: "en", loose: false, done: false, outlet: "Hyde Park", person: "Nora Kim", items: [], summary: null, ...r } }), p.wait(), p.last("stock"));
   p.moment("count");
   p.run({ do: "text", chat: "stock", text: "20 butter croissants" });
   assert.deepEqual(p.effect, { do: "count", text: "20 butter croissants" });
@@ -210,23 +210,23 @@ const done = (name: string, p: ReturnType<typeof phone>) => {
   // The list in any order: what was heard, how far, and never the next item.
   const list = (names: string[]) => names.map((x) => item(x, null));
   const long = [{ ...item("Tofu", 55), said: "tofu 55" }, ...list(["Matcha", "Oat milk", "Cilantro", "Avocados", "Thai basil"])];
-  assert.equal(say({ listing: true, heard: "tofu 55", items: long }), "Got it. 1 of 6 counted. Send me the rest in any order.");
+  assert.equal(say({ listing: true, heard: "tofu 55", items: long }), "Got it.");
   assert.deepEqual(p.s.chats.stock.at(-1)!.rows, [{ item: "Tofu", value: "55" }]);
-  assert.equal(say({ listing: true, heard: "tofu 55", items: long.slice(0, 3) }), "Got it. 1 of 3 counted. Still to count: matcha and oat milk.");
+  assert.equal(say({ listing: true, heard: "tofu 55", items: long.slice(0, 3) }), "Got it. Still to count: matcha and oat milk.");
   assert.equal(say({ listing: true, heard: "matcha", asking: "Matcha", items: long }), "How many matcha?");
   assert.equal(say({ listing: true, heard: "hello", items: long }), "I didn’t find a count in that. Send the item and how many, like “tofu 7”.");
   assert.equal(say({ listing: true, heard: "3", loose: true, answer: "Which item is that for?", items: long }), "Which item is that for?");
-  assert.equal(say({ listing: true, rest: true, heard: "that's all", answer: "I still need 5 more. Tell me the rest, in any order.", items: long }), "Still to count: matcha, oat milk, cilantro, avocados and thai basil.");
+  assert.equal(say({ listing: true, rest: true, heard: "that's all", answer: "I still need a few more. Tell me the rest, in any order.", items: long }), "Still to count: matcha, oat milk, cilantro, avocados and thai basil.");
   {
     const item = (name: string, count: number | null) => ({ key: name, name, unit: "", units: "", pack: 1, group: "", count, at: -1, size: "", place: "", odd: null, said: "", was: null });
     const text = say({ listing: true, heard: "Give me the list", items: [item("Tofu", 5), item("Matcha", null)] });
-    assert.equal(text, "Here’s the list. 1 of 2 counted. Send me the rest in any order.");
+    assert.equal(text, "Here’s the list. Send me the rest in any order.");
     assert.deepEqual(p.s.chats.stock.at(-1)!.rows, [{ item: "Matcha", value: "Not counted" }, { item: "Tofu", value: "5" }]);
     say({ listing: true, rest: true, answer: "I still need matcha.", items: [item("Tofu", 5), item("Matcha", null)] });
   }
   p.tap("stock", "Finish without the rest");
   assert.deepEqual(p.effect, { do: "count", text: "That’s all" });
-  assert.equal(say({ end: true, heard: "That’s all", items: long }), "I’ve saved 1 of 6. Send me the rest when you can.");
+  assert.equal(say({ end: true, heard: "That’s all", items: long }), "I’ve saved what you counted. Send me the rest when you can.");
   done("The stock count", p);
 }
 {

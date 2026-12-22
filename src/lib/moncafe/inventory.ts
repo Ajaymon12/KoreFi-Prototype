@@ -32,8 +32,8 @@ const split = (l: string) => {
 // ───────── Units ─────────
 
 /** fl oz in a volume unit, grams in a weight unit. */
-const VOL: Record<string, number> = { oz: 1, floz: 1, ml: 1 / 29.5735, l: 33.814, liter: 33.814, litre: 33.814, cup: 8, pint: 16, quart: 32, qt: 32, gallon: 128, gal: 128 };
-const WT: Record<string, number> = { g: 1, gram: 1, kg: 1000, lb: 453.6, pound: 453.6 };
+const VOL: Record<string, number> = { oz: 1, ounce: 1, floz: 1, ml: 1 / 29.5735, milliliter: 1 / 29.5735, millilitre: 1 / 29.5735, l: 33.814, liter: 33.814, litre: 33.814, cup: 8, pint: 16, quart: 32, qt: 32, gallon: 128, gal: 128 };
+const WT: Record<string, number> = { g: 1, gram: 1, gramme: 1, kg: 1000, kilo: 1000, kilogram: 1000, lb: 453.6, pound: 453.6 };
 const unitWord = (w: string) => w.toLowerCase().replace(/\.$/, "").replace(/(?<=[a-z]{3})s$/, "").replace(/^fl\s*oz$/, "floz").replace(/^bunche?$/, "bundle");
 
 /** "gallon" · "carton (32 oz)" · "bag (5 lb)" · "each": what one count unit holds. */
@@ -56,7 +56,7 @@ export function toCountUnits(item: StockItem, amount: number, unit: string): num
   if (!u || u === "each" || u === "unit" || u === "piece" || u === "pc" || keyOf(u) === keyOf(unitWord(item.unit.replace(/\(.*\)/, "").trim()))) return amount;
   if (item.kind === "vol" && u in VOL) return (amount * VOL[u]) / item.per;
   // "oz" on a weight item is ounces of weight.
-  if (item.kind === "wt" && (u in WT || u === "oz")) return (amount * (u === "oz" ? 28.35 : WT[u])) / item.per;
+  if (item.kind === "wt" && (u in WT || u === "oz" || u === "ounce")) return (amount * (!(u in WT) ? 28.35 : WT[u])) / item.per;
   return null;
 }
 

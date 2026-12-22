@@ -1,15 +1,18 @@
-// A call on OpenAI's live voice (gpt-live-1.2), with the same controls as countVoice. OpenAI hears and speaks; every word
-// heard goes to `post`, and KoreFi's answer goes back to be said. If the call can't start, `backup` (the free voice) takes it.
+// A call on OpenAI's live voice (gpt-live-1.2), with the same controls as countVoice. OpenAI hears, speaks and answers questions
+// about the items by itself, straight away. Every word heard also goes to `post`, which writes the counts down; a line comes back only when a number needs it. If the call can't start, `backup` (the free voice) takes it.
 // It costs by the minute, so it hangs up when nobody has spoken for a while.
 
-import type { CountVoice, Line, Said, VoicePhase } from "./countVoice";
+import { splitQuestions } from "@/lib/moncafe/spoken";
+import { AWAY, type CountVoice, type Line, type Said, type VoicePhase } from "./countVoice";
+import { untilSent } from "./signal";
 
 type Events = ConstructorParameters<typeof CountVoice>[0];
 type FromOpenAI = { type: string; delta?: string; delegation?: { id: string } };
 
+
 const LIVE_URL = "/api/moncafe/count-call/live";
-/** OpenAI doesn't say when a sentence is over: this long without a new word is. */
-const PAUSE = 1000;
+/** OpenAI doesn't say when a sentence is over: this long without a new word is. Cutting one in two is fine: a name waits for its number. */
+const PAUSE = 600;
 const QUIET_CALL = 2 * 60_000;
 const LONGEST_CALL = 10 * 60_000;
 const LOUD = 0.01;
@@ -40,11 +43,22 @@ export class LiveVoice {
   private chain: Promise<unknown> = Promise.resolve();
   private sending = 0;
   private toSay: Line | null = null;
+  /** KoreFi is saying a line of ours, which is on the screen already. */
+  private ours = false;
+  private caption = "";
+  private lastCaption = 0;
+  private note = "";
+  /** Where the call is, to carry on from after a break. */
+  private last: Line = { answer: "", sig: "", end: false, listing: true };
+  private away = 0;
+  /** The last thing they said, if OpenAI hands it over instead of answering. */
+  private latest = "";
 
   constructor(
     private events: Events,
     private post: (said: Said) => Promise<Line>,
     private free: () => CountVoice,
+    private outlet = "",
   ) {}
 
   /** From a tap (phones only let a page speak or listen after one). */
@@ -55,6 +69,10 @@ export class LiveVoice {
     void ctx.resume();
     this.player = new Audio();
     this.player.autoplay = true;
+    // The list is on the screen while the call connects.
+    const opening = first();
+    opening.catch(() => {});
+    first = () => opening;
     try {
       this.mic = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true } });
     } catch {
@@ -72,9 +90,11 @@ export class LiveVoice {
       return this.backup.start(first);
     }
     if (!this.on) return;
-    this.began = this.lastSound = performance.now();
+    this.lastSound = performance.now();
+    this.began ||= this.lastSound; // The ten minutes are for the whole call.
     document.addEventListener("visibilitychange", this.hidden);
-    this.mic.getAudioTracks()[0].onended = () => this.finish("lost");
+    window.addEventListener?.("offline", this.lostSignal);
+    this.mic.getAudioTracks()[0].onended = () => !document.hidden && !this.away && this.finish("lost");
     void navigator.wakeLock?.request("screen").then(
       (l) => {
         if (this.on) this.lock = l;
@@ -87,7 +107,7 @@ export class LiveVoice {
   say(text: string) {
     if (this.backup) return this.backup.say(text);
     this.words = "";
-    this.turn(() => this.post({ text }));
+    this.turn(() => this.post({ text, own: "1" }));
   }
   turn(ask: () => Promise<Line>) {
     if (this.backup) return void this.backup.turn(ask);
@@ -109,13 +129,43 @@ export class LiveVoice {
     this.on = false;
     if (this.backup) return this.backup.stop();
     this.close();
+    this.toSay = null;
   }
 
   // ── Internals ──
 
+  /** The phone is locked or another app is open: nobody can be heard, so the paid connection closes until they're back. */
   private hidden = () => {
-    if (document.hidden) this.finish("lost");
+    if (document.hidden && !this.away) {
+      this.away = performance.now();
+      this.sendWords();
+      this.close();
+      document.addEventListener("visibilitychange", this.hidden);
+    } else if (!document.hidden && this.away) {
+      document.removeEventListener("visibilitychange", this.hidden);
+      const long = performance.now() - this.away > AWAY;
+      this.away = 0;
+      if (long) return this.finish("lost");
+      this.phase = "thinking";
+      void this.start(async () => this.resumed());
+    }
   };
+  private resumed = (): Line => ({ ...this.last, answer: "", sig: "", end: false });
+  /** The signal went, or OpenAI closed the call: the free voice carries on, and keeps what's said until there's signal. */
+  private lostSignal = () => {
+    if (!this.on || this.backup || this.away || !this.began) return;
+    this.sendWords();
+    this.close();
+    this.backup = this.free();
+    if (this.muted) this.backup.setMuted(true);
+    void this.backup.start(async () => this.resumed());
+  };
+  /** Words that hadn't been sent when the call broke off. */
+  private sendWords() {
+    const text = this.words.trim();
+    this.words = "";
+    if (text) void this.answer(() => this.post({ text, own: "1" }));
+  }
   private finish(why: "mic" | "lost" | "end", message?: string) {
     if (!this.on) return;
     this.stop();
@@ -125,6 +175,7 @@ export class LiveVoice {
     clearTimeout(this.pause);
     clearInterval(this.meter);
     document.removeEventListener("visibilitychange", this.hidden);
+    window.removeEventListener?.("offline", this.lostSignal);
     this.mic?.getTracks().forEach((t) => t.stop());
     this.player?.pause();
     void this.lock?.release().catch(() => {});
@@ -154,9 +205,13 @@ export class LiveVoice {
     this.mic!.getTracks().forEach((t) => pc.addTrack(t, this.mic!));
     pc.ontrack = (e) => this.listenIn(e.streams[0] ?? new MediaStream([e.track]));
     const lost = new Promise<never>((_, no) => {
-      const gone = () => (no(new Error("lost")), this.began && this.pc === pc && this.finish("lost"));
+      const gone = () => (no(new Error("lost")), this.pc === pc && this.lostSignal());
       channel.onclose = gone;
-      pc.onconnectionstatechange = () => pc.connectionState === "failed" && gone();
+      pc.onconnectionstatechange = () => {
+        if (pc.connectionState === "failed") gone();
+        // Often back by itself in a moment.
+        else if (pc.connectionState === "disconnected") setTimeout(() => pc.connectionState === "disconnected" && gone(), 3000);
+      };
       setTimeout(() => no(new Error("slow")), 15_000);
     });
     lost.catch(() => {});
@@ -171,7 +226,7 @@ export class LiveVoice {
     // The offer goes in one piece, so wait for the phone's addresses (two seconds is plenty).
     if (pc.iceGatheringState !== "complete") await Promise.race([new Promise<void>((r) => (pc.onicegatheringstatechange = () => pc.iceGatheringState === "complete" && r())), wait(2000)]);
     if (!this.on) throw new Error("hung up");
-    const res = await fetch(LIVE_URL, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ sdp: pc.localDescription!.sdp }), signal: AbortSignal.timeout(12_000) });
+    const res = await fetch(LIVE_URL, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ sdp: pc.localDescription!.sdp, outlet: this.outlet }), signal: AbortSignal.timeout(12_000) });
     if (!res.ok) throw new Error("not available");
     const { sdp } = (await res.json()) as { sdp: string };
     // Hung up meanwhile: closing the connection ends the session at OpenAI.
@@ -204,11 +259,14 @@ export class LiveVoice {
       this.due = 0;
       if (!this.player?.muted) this.enter("speaking");
     } else if (this.talking && now - this.lastLoud > 700) {
-      this.talking = false;
+      this.talking = this.ours = false;
       if (this.player) this.player.muted = false;
     }
     // Four seconds and nothing said: the line is on the screen, so carry on.
-    if (this.due && now - this.due > 4000) this.due = 0;
+    if (this.due && now - this.due > 4000) {
+      this.due = 0;
+      this.ours = false;
+    }
     if (!this.talking && !this.due && !this.sending && !this.toSay) this.enter("listening");
     if (!this.began) return;
     if (now - this.began > LONGEST_CALL) this.finish("lost", "Calls on OpenAI Live stop after 10 minutes. What you said is saved.");
@@ -216,9 +274,9 @@ export class LiveVoice {
   }
 
   private heard(m: FromOpenAI) {
-    // We answer from the words themselves; an empty note stops "let me check that".
-    if (m.type === "session.delegation.created" && m.delegation) return this.send({ type: "session.thinking.append", delegation_id: m.delegation.id, content: "" });
-    if (m.type === "session.closed") return this.finish("lost");
+    if (m.type === "session.delegation.created" && m.delegation) return void this.handedOver(m.delegation.id);
+    if (m.type === "session.output_transcript.delta" && m.delta) return this.captioned(m.delta);
+    if (m.type === "session.closed") return this.lostSignal();
     if (m.type !== "session.input_transcript.delta" || !m.delta || this.muted) return;
     this.words += m.delta;
     this.lastSound = performance.now();
@@ -227,21 +285,48 @@ export class LiveVoice {
     this.pause = setTimeout(() => {
       const text = this.words.trim();
       this.words = "";
-      if (text) void this.answer(() => this.post({ text }));
+      if (!text) return;
+      this.latest = text;
+      void this.answer(() => this.post({ text, own: "1" }));
     }, PAUSE);
+  }
+  /** KoreFi's own answers, written out as they're said. */
+  private captioned(delta: string) {
+    if (this.ours) return;
+    const now = performance.now();
+    this.caption = now - this.lastCaption > 1500 ? delta : this.caption + delta;
+    this.lastCaption = now;
+    this.events.saying?.(this.caption.trim());
+  }
+  /** OpenAI wants help with something. It's told quietly, so it doesn't say it's checking, and if that was a question it gets the answer to say. */
+  private async handedOver(id: string) {
+    this.send({ type: "session.thinking.append", delegation_id: id, content: "" });
+    const asked = (this.words || this.latest).trim();
+    if (!asked || !splitQuestions(asked).asked) return;
+    try {
+      const { answer } = await this.post({ text: asked, ask: true });
+      if (this.on && answer) this.send({ type: "session.commentary.append", delegation_id: id, content: answer });
+    } catch {
+      // The call carries on; they can ask again.
+    }
   }
 
   private async answer(ask: () => Promise<Line>) {
     this.sending++;
     try {
       // One at a time: each request carries the count the last one sent back.
-      const p = this.chain.then(ask);
+      const p = this.chain.then(() => untilSent(ask, this.lostSignal, () => {}));
       this.chain = p.catch(() => {});
       const line = await p;
+      this.last = line;
+      // The free voice has the call now, and this went ahead without it.
+      if (this.backup || this.away) return;
+      if (this.on && line.note && line.note !== this.note) this.send({ type: "session.thinking.append", delegation_id: null, content: (this.note = line.note) });
       if (line.answer || line.end) this.toSay = line;
       // They said which item it was before KoreFi could ask.
       else if (this.toSay?.loose && !line.loose) this.toSay = null;
     } catch (e) {
+      if (this.backup) return;
       return this.finish("lost", e instanceof Error ? e.message : undefined);
     } finally {
       this.sending--;
@@ -254,6 +339,8 @@ export class LiveVoice {
     if (line.answer) {
       if (this.player) this.player.muted = false;
       this.due = performance.now();
+      this.ours = true;
+      this.events.saying?.("");
       this.send({ type: "session.commentary.append", delegation_id: null, content: line.answer });
     }
     if (!line.end) return;

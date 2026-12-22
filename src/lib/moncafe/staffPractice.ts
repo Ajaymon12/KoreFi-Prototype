@@ -5,6 +5,7 @@
 // `act`, `moment` and `tick` take a state and give back a new one. KoreFi's replies wait in `later`, so they arrive a
 // moment after the question, and other people's a little after that; `tick` delivers what's due.
 
+import { inLanguage } from "./languages";
 import { STOCK_NAMES } from "./stockList";
 import type { CountCallItem, CountCallReply } from "./countCall";
 import { dayIn, localDay, parseStaff } from "./server/phrases";
@@ -244,10 +245,10 @@ export function moment(was: StaffState, id: Exclude<MomentId, "call">, now: Date
       put(s, "shifts", { who: "korefi", text: `Good morning, ${name}. You’re opening today. Tick these off as you go.`, tasks: OPENING.map((text) => ({ text, done: false })), ask: "opening", choices: [{ id: "yes", label: "All done" }] }, t);
       return done({ chat: "shifts", title: "You’re opening today", body: `${OPENING.length} things to tick off.` });
     case "count":
-      close("stock", "count", "odd", "rest", "carry-on");
+      close("stock", "count", "odd", "again", "rest", "carry-on");
       begin(s, "count");
       put(s, "stock", { who: "korefi", text: `${now.getHours() < 12 ? "Morning" : "Hi"} ${name}. ${dailyCount(s.date)}: tell me what you have, in any order. Type it, send a voice note, or call.` }, t);
-      return done({ chat: "stock", title: `Count time, ${s.outlet}`, body: `${dailyCount(s.date)}, ${STOCK_NAMES.length} items.` });
+      return done({ chat: "stock", title: "Time to count", body: `${dailyCount(s.date)}, ${STOCK_NAMES.length} items.` });
     case "delivery":
       close("deliveries", "delivery", "short", "how-many", "seen");
       begin(s, "delivery");
@@ -503,6 +504,8 @@ function answer(s: StaffState, chat: ChatId, m: Msg, c: Choice, t: number): Effe
       return { do: "see-count" };
     case "odd":
       return { do: "count", text: yes ? "Yes" : "No" };
+    case "again":
+      return { do: "count", text: yes ? "Add it" : "Change it" };
     case "rest":
       return { do: "count", text: "That’s all" };
     case "carry-on":
@@ -606,14 +609,17 @@ export const dayOffText = (iso: string) => `Can I have ${fullDay(iso)} off?`;
 
 // ───────── The stock count ─────────
 
-const amount = (i: CountCallItem, n: number) => `${n}${i.unit ? ` ${n === 1 ? i.unit : i.units}` : ""}`;
-export const countRows = (items: CountCallItem[]): Row[] => items.map((i) => ({ item: i.name, value: i.count == null ? "Not counted" : amount(i, i.count) }));
+export const withUnit = (i: CountCallItem, n: number) => `${n}${i.unit ? ` ${n === 1 ? i.unit : i.units}` : ""}`;
+export const countRows = (items: CountCallItem[]): Row[] => items.map((i) => ({ item: i.name, value: i.count == null ? "Not counted" : withUnit(i, i.count) }));
 
 /** "Give me the list", "what's left?" */
-const LIST = /\blist\b|\b(?:what|which)\b.*\b(?:left|missing|items?|count|remaining)\b/i;
+const LIST = /^(?!.*\b(?:on|isn.t) the list\b)(?:.*\blist\b|.*\b(?:what|which)\b.*\b(?:left|missing|items|remaining)\b)/i;
 
 /** What the count's reply (lib/moncafe/countCall) looks like in the chat. */
+const inEnglish = reply;
 function counted(s: StaffState, r: CountCallReply, t: number, call: boolean) {
+  // KoreFi's own words in the language they're counting in.
+  const reply: typeof inEnglish = (st, chat, text, ...more) => inEnglish(st, chat, r.lang === "en" ? text : inLanguage(text.replace(/’/g, "'"), r.lang), ...more);
   s.chats.stock.forEach((m) => m.choices && !m.picked && (m.picked = "-"));
   const n = r.items.length;
   const got = r.items.filter((i) => i.count != null).length;
@@ -627,10 +633,10 @@ function counted(s: StaffState, r: CountCallReply, t: number, call: boolean) {
   if (odd && !call) {
     const most = /usually have up to ([\d.,]*\d)/.exec(r.answer)?.[1];
     const things = odd.unit ? `${odd.units} of ${odd.name.toLowerCase()}` : odd.name.toLowerCase();
-    return reply(s, "stock", `Did you say ${odd.odd} ${things}?${most ? ` You usually have up to ${most}.` : ""}`, t, { rows: [{ item: odd.name, value: amount(odd, odd.odd!) }], ask: "odd", choices: [{ id: "yes", label: `${odd.odd} is right` }, { id: "no", label: "Say it again" }] });
+    return reply(s, "stock", `Did you say ${odd.odd} ${things}?${most ? ` You usually have up to ${most}.` : ""}`, t, { rows: [{ item: odd.name, value: withUnit(odd, odd.odd!) }], ask: "odd", choices: [{ id: "yes", label: `${odd.odd} is right` }, { id: "no", label: "Say it again" }] });
   }
-  if (r.end && !call) return reply(s, "stock", `I’ve saved ${got} of ${n}. Send me the rest when you can.`, t);
-  if (call) return reply(s, "stock", `I’ve saved ${got} of ${n}. Carry on when you’re ready.`, t, { ask: "carry-on", choices: [{ id: "call", label: "Carry on the call" }] });
+  if (r.end && !call) return reply(s, "stock", `I’ve saved what you counted. Send me the rest when you can.`, t);
+  if (call) return reply(s, "stock", `I’ve saved what you counted. Carry on when you’re ready.`, t, { ask: "carry-on", choices: [{ id: "call", label: "Carry on the call" }] });
   if (!r.listing) return reply(s, "stock", r.answer, t);
   // They send the list in any order, a few or all at once. What was just heard is shown, to catch a mistake.
   const heard = r.heard.trim();
@@ -642,11 +648,13 @@ function counted(s: StaffState, r: CountCallReply, t: number, call: boolean) {
   if (r.rest && r.answer.startsWith("I still need")) return reply(s, "stock", still, t, { ...(rows.length && { rows }), ask: "rest", choices: [{ id: "finish", label: "Finish without the rest" }] });
   const waiting = left.find((i) => i.key === r.asking);
   const ask = waiting && `How many ${waiting.units ? `${waiting.units} of ` : ""}${waiting.name.toLowerCase()}?`;
-  const next = ask ?? (left.length > 4 ? "Send me the rest in any order." : still);
+  const next = ask ?? (left.length > 4 ? "" : still);
   const more = rows.length ? { rows } : {};
-  // A question from KoreFi. "I still need…" is only the way back to the list after an odd number.
+  if (!rows.length && LIST.test(heard)) return reply(s, "stock", `Here’s the list. Send me ${got ? "the rest" : "the numbers"} in any order.`, t, { rows: countRows([...left, ...r.items.filter((i) => i.count != null)]) });
+  // Counted already: more of it, or a different number?
+  if (r.again != null) return reply(s, "stock", r.answer, t, { ...more, ask: "again", choices: [{ id: "yes", label: `Add ${r.again}` }, { id: "no", label: `Change to ${r.again}` }] });
+  // A question from KoreFi, or an answer to theirs. "I still need…" is only the way back to the list after an odd number.
   if (r.answer && !/^(?:OK\. )?I still need/.test(r.answer)) return reply(s, "stock", r.answer, t, more);
-  if (!rows.length && !r.answer && LIST.test(heard)) return reply(s, "stock", `Here’s the list. ${got} of ${n} counted. Send me ${got ? "the rest" : "the numbers"} in any order.`, t, { rows: countRows([...left, ...r.items.filter((i) => i.count != null)]) });
   if (!rows.length && !r.answer && heard) return reply(s, "stock", ask ?? "I didn’t find a count in that. Send the item and how many, like “tofu 7”.", t);
-  reply(s, "stock", `${heard ? "Got it" : "Changed it"}. ${got} of ${n} counted. ${next}`, t, more);
+  reply(s, "stock", `${heard ? "Got it" : "Changed it"}.${next && ` ${next}`}`, t, more);
 }

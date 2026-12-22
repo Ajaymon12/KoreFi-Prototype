@@ -28,5 +28,8 @@ const SJ_DISTRIBUTOR = [
   "Raw chicken breast: bag (10 lb), case of 4, SJ Distributor, in Refrigerator",
   "Raw chicken thigh: bag (10 lb), case of 4, SJ Distributor, in Refrigerator",
 ];
+/** Everything My restaurant knows. The cafe items stay because the order forecast works from them. */
 export const STOCK_NOTE = [...CAFE, ...SJ_DISTRIBUTOR].join("\n");
-export const STOCK_NAMES = stockItemsOf({ stockItems: STOCK_NOTE }).map((i) => i.name);
+/** What staff count on the phone: only the kitchen's daily sheet. */
+export const COUNT_ITEMS = stockItemsOf({ stockItems: SJ_DISTRIBUTOR.join("\n") });
+export const STOCK_NAMES = COUNT_ITEMS.map((i) => i.name);
