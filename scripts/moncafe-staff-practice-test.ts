@@ -217,6 +217,13 @@ const done = (name: string, p: ReturnType<typeof phone>) => {
   assert.equal(say({ listing: true, heard: "hello", items: long }), "I didn’t find a count in that. Send the item and how many, like “tofu 7”.");
   assert.equal(say({ listing: true, heard: "3", loose: true, answer: "Which item is that for?", items: long }), "Which item is that for?");
   assert.equal(say({ listing: true, rest: true, heard: "that's all", answer: "I still need 5 more. Tell me the rest, in any order.", items: long }), "Still to count: matcha, oat milk, cilantro, avocados and thai basil.");
+  {
+    const item = (name: string, count: number | null) => ({ key: name, name, unit: "", units: "", pack: 1, group: "", count, at: -1, size: "", place: "", odd: null, said: "", was: null });
+    const text = say({ listing: true, heard: "Give me the list", items: [item("Tofu", 5), item("Matcha", null)] });
+    assert.equal(text, "Here’s the list. 1 of 2 counted. Send me the rest in any order.");
+    assert.deepEqual(p.s.chats.stock.at(-1)!.rows, [{ item: "Matcha", value: "Not counted" }, { item: "Tofu", value: "5" }]);
+    say({ listing: true, rest: true, answer: "I still need matcha.", items: [item("Tofu", 5), item("Matcha", null)] });
+  }
   p.tap("stock", "Finish without the rest");
   assert.deepEqual(p.effect, { do: "count", text: "That’s all" });
   assert.equal(say({ end: true, heard: "That’s all", items: long }), "I’ve saved 1 of 6. Send me the rest when you can.");

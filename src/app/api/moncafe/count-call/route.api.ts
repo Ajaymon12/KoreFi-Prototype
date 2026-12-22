@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { sizeText, stockItemsOf, unitName } from "@/lib/moncafe/inventory";
 import { hearingId } from "@/lib/moncafe/models";
-import { allCounted, callSummary, countCallTurn, endCall, fixCount, startCall } from "@/lib/moncafe/server/countCall";
+import { allCounted, callSummary, countCallTurn, endCall, fixCount, listFromNow, startCall } from "@/lib/moncafe/server/countCall";
 import { hearWith } from "@/lib/moncafe/server/hearing";
 import { fail } from "@/lib/moncafe/server/http";
 import type { StockCount } from "@/lib/moncafe/server/inventory";
@@ -39,6 +39,7 @@ export async function POST(req: Request) {
       if (what !== "start") return Response.json({ error: "That count has ended. Start a new one.", over: true }, { status: 404 });
       c = newCount(name("person"), name("outlet"));
     }
+    listFromNow(c);
     let heard = "";
     let answer = "";
     if (what === "start") answer = startCall(c, new Date(), true);

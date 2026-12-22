@@ -207,6 +207,15 @@ export function startCall(c: StockCount, now: Date, listing = false): string {
 
 const REST = "Tell me the rest, in any order.";
 
+/** A count saved on a phone before they could say the whole list: it carries on that way, not with a question for each item. */
+export function listFromNow(c: StockCount) {
+  if (!c.call || c.call.live) return;
+  c.call.live = true;
+  if (!missing(c).length || c.call.confirm || c.call.checking) return;
+  c.call.listing = true;
+  c.call.asking = undefined;
+}
+
 /** What's left, named together and never asked one by one: they say it in any order, or finish without it. */
 function listRest(c: StockCount, call: CountCall): string {
   const left = missing(c);
