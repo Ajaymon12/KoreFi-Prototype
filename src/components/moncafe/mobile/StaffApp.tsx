@@ -20,7 +20,7 @@ import { CallScreen, CountCard, NoMic, Ringing, useCall } from "./StaffCall";
 import { StaffChat } from "./StaffChat";
 import { StaffFirstRun } from "./StaffFirstRun";
 import { Art, staff } from "./staffParts";
-import { ManagerStock } from "./stockParts";
+import { ManagerApp, MANAGER_KEY } from "./ManagerApp";
 import { AskSheet, Chats, DayOffSheet, PracticeSheet, Shifts, TabBar, Today, You, type TabId } from "./StaffTabs";
 
 type Kept = { email: string; state: StaffState; count: CountCallReply | null };
@@ -307,6 +307,7 @@ function Day({ me }: { me: Me | null }) {
     const res = await fetch("/api/access", { method: "DELETE" }).catch(() => null);
     if (!res?.ok) return setProblem("Couldn’t sign you out. Check your connection.");
     try {
+      localStorage.removeItem(MANAGER_KEY);
       localStorage.removeItem(KEY); // The next person starts their own day.
     } catch {}
     signIn();
@@ -395,7 +396,7 @@ function Day({ me }: { me: Me | null }) {
   return (
     <>
       {managing ? (
-        <ManagerStock onBack={() => go("out", () => setManaging(false))} me={manager ? me : null} problem={problem} onSignOut={() => void signOut()} />
+        <ManagerApp onBack={() => go("out", () => setManaging(false))} me={manager ? me : null} problem={problem} onSignOut={() => void signOut()} />
       ) : calling ? (
         <CallScreen
           call={call}

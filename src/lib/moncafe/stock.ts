@@ -1,5 +1,5 @@
 // The stock a manager sees: each outlet's latest number for every item, from the counts staff shared.
-// Shared by the server (server/stock) and the phone app (mobile/ManagerStock).
+// Shared by the server (server/stock) and the phone app (mobile/ManagerApp).
 
 /** `count` null: never counted. `at`: when that number was shared, which can be before the last count if it was left out of it. `was`: the number before. */
 export type StockLine = { key: string; name: string; unit: string; units: string; place: string; low: number | null; count: number | null; at: string; was: number | null; /** Not here today, in the last count. */ na: boolean };
