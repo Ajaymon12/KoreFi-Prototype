@@ -18,8 +18,8 @@ export const Art = ({ name, size, className }: { name: ArtName; size: number; cl
   <img src={asset(`/phone/${name}.svg`)} alt="" width={Math.round(size * ART[name])} height={size} className={`max-w-none ${className ?? ""}`} style={{ height: size, width: size * ART[name] }} />
 );
 
-// Where each picture is in the two sheets: a column (0 to 2) and a row (0 or 1).
-const PICTURES: [RegExp, "a" | "b", number, number][] = [
+// Where each picture is in the sheets: a column (0 to 2) and a row (0 or 1).
+const PICTURES: [RegExp, "a" | "b" | "c" | "d", number, number][] = [
   [/oat/i, "a", 0, 0],
   [/milk/i, "b", 0, 0],
   [/bean|espresso|coffee/i, "a", 1, 0],
@@ -27,6 +27,17 @@ const PICTURES: [RegExp, "a" | "b", number, number][] = [
   [/almond/i, "b", 1, 0],
   [/croissant/i, "a", 0, 1],
   [/avocado/i, "a", 1, 1],
+  [/shallot/i, "c", 1, 0],
+  [/garlic/i, "c", 2, 0],
+  [/pork/i, "c", 0, 1],
+  [/tofu/i, "c", 1, 1],
+  [/cilantro|coriander/i, "c", 2, 1],
+  [/basil/i, "d", 0, 0],
+  [/bell pepper/i, "d", 1, 0],
+  [/chill?i/i, "d", 2, 0],
+  [/chicken breast/i, "d", 0, 1],
+  [/chicken thigh/i, "d", 1, 1],
+  [/\boil\b/i, "c", 0, 0],
 ];
 /** What an item looks like, from its name. An item with no picture gets its icon. */
 export function Picture({ name, size = 32 }: { name: string; size?: number }) {

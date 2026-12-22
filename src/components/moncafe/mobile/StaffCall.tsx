@@ -7,7 +7,8 @@ import { ChevronLeft, Keyboard, Mic, MicOff, Phone, X } from "lucide-react";
 import { asset } from "@/lib/asset";
 import type { CountCallReply } from "@/lib/moncafe/countCall";
 import { CountVoice, type Line, type Said, type VoicePhase } from "./countVoice";
-import { keptVoice } from "./countSheets";
+import { keptHearing, keptVoice } from "./countSheets";
+import { LiveVoice } from "./liveVoice";
 import { Button, css, RoundButton, Wave } from "./phoneParts";
 import { Art, length, Picture, staff, type ArtName } from "./staffParts";
 
@@ -21,7 +22,7 @@ export function useCall() {
   const [muted, setMuted] = useState(false);
   const [hearing, setHearing] = useState("");
   const [seconds, setSeconds] = useState(0);
-  const voice = useRef<CountVoice | null>(null);
+  const voice = useRef<CountVoice | LiveVoice | null>(null);
   const over = useRef<(why: Parameters<Ended>[0], message?: string) => void>(() => {});
   useEffect(() => () => voice.current?.stop(), []);
   useEffect(() => {
@@ -37,20 +38,19 @@ export function useCall() {
     setPhase("thinking");
     setOn(true);
     const began = Date.now();
-    const v: CountVoice = new CountVoice(
-      {
-        phase: (p) => {
-          setPhase(p);
-          if (p === "listening") setHearing("");
-        },
-        hearing: setHearing,
-        voice: () => {},
-        waited: () => {},
-        stopped: (why, message) => over.current(why, message),
+    const events: ConstructorParameters<typeof CountVoice>[0] = {
+      phase: (p) => {
+        setPhase(p);
+        if (p === "listening") setHearing("");
       },
-      say,
-      keptVoice(),
-    );
+      hearing: setHearing,
+      voice: () => {},
+      waited: () => {},
+      stopped: (why, message) => over.current(why, message),
+    };
+    const model = keptHearing();
+    const recorded = (m: typeof model) => new CountVoice(events, say, keptVoice(), m);
+    const v: CountVoice | LiveVoice = model === "live" ? new LiveVoice(events, say, () => recorded("free")) : recorded(model);
     voice.current = v;
     over.current = (why, message) => {
       if (voice.current !== v) return;
@@ -83,9 +83,16 @@ export function useCall() {
 }
 type Live = ReturnType<typeof useCall>;
 
-export function CallScreen({ call, title, art, line, choices = [], children }: { call: Live; title: string; art: ArtName; line: string; choices?: string[]; children?: ReactNode }) {
+export function CallScreen({ call, title, art, line, choices = [], small, children }: { call: Live; title: string; art: ArtName; line: string; choices?: string[]; /** More room for the list below. */ small?: boolean; children?: ReactNode }) {
   const now = call.muted && call.phase === "listening" ? "off" : call.phase;
   const status = { off: "Microphone off", listening: "Listening", thinking: line ? "One moment" : "Connecting", speaking: "" }[now];
+  const answers = !!choices.length && call.phase !== "thinking" && (
+    <div className={`${staff.choices} mx-auto`}>
+      {choices.map((c) => (
+        <button key={c} type="button" className={staff.choice} onClick={() => call.say(c)}><span>{c}</span></button>
+      ))}
+    </div>
+  );
   return (
     <div className={`${staff.screen} ${staff.chat}`} style={{ backgroundImage: `url(${asset("/phone/chat-background.svg")})`, paddingTop: "env(safe-area-inset-top)" }}>
       <header className="grid grid-cols-[44px_1fr_44px] items-center px-4 pt-2">
@@ -97,25 +104,22 @@ export function CallScreen({ call, title, art, line, choices = [], children }: {
           <p className="text-[13px] leading-[18px] text-[#6f6f6f]">{length(call.seconds)}</p>
         </div>
       </header>
-      <div className={`${staff.scroll} flex flex-col gap-3 px-4 pt-2 pb-3`}>
-        <div className="flex flex-col items-center gap-2 px-2 text-center">
+      <div className={`${small ? "min-h-0 flex-1" : `${staff.scroll} pb-3`} flex flex-col gap-3 px-4 pt-2`}>
+        <div className="flex shrink-0 flex-col items-center gap-2 px-2 text-center">
           <button type="button" aria-label="Skip to my turn" disabled={call.phase !== "speaking"} onClick={call.interrupt}>
-            <Art name={art} size={children ? 140 : 164} />
+            <Art name={art} size={small ? 84 : children ? 140 : 164} />
           </button>
           <Wave phase={now} />
           <p aria-live="polite" className="min-h-8 text-[26px] leading-8 font-medium text-balance">{line}</p>
           <div className="flex min-h-10 items-center">{call.hearing ? <p className="rounded-[18px_18px_4px_18px] border border-[#ffd6b8] bg-[#ffe8d6] px-3.5 py-[9px] text-[16px] leading-5">{call.hearing}</p> : <p role="status" className="text-[14px] text-[#6f6f6f]">{status}</p>}</div>
         </div>
-        {!!choices.length && call.phase !== "thinking" && (
-          <div className={`${staff.choices} mx-auto`}>
-            {choices.map((c) => (
-              <button key={c} type="button" className={staff.choice} onClick={() => call.say(c)}><span>{c}</span></button>
-            ))}
-          </div>
-        )}
-        {children && <div className="mt-auto">{children}</div>}
+        {!small && answers}
+        {/* What KoreFi said stays in sight; only the list scrolls. */}
+        {children && <div className={small ? `${staff.scroll} rounded-[20px]` : "mt-auto"}>{children}</div>}
       </div>
-      <div className="pt-1" style={{ paddingBottom: "max(env(safe-area-inset-bottom), 24px)" }}>
+      <div className="flex flex-col gap-2 pt-2" style={{ paddingBottom: "max(env(safe-area-inset-bottom), 24px)" }}>
+        {/* Over a long list, the answers stay in reach. */}
+        {small && answers}
         <div className={css.dock}>
           <RoundButton aria-label="Type instead" className={css.big} onClick={call.hangUp}><Keyboard size={24} strokeWidth={1.75} /></RoundButton>
           <RoundButton aria-label={call.muted ? "Turn the microphone on" : "Turn the microphone off"} aria-pressed={call.muted} className={`${css.big} ${call.muted ? css.off : ""}`} onClick={call.mute}>
@@ -133,7 +137,7 @@ export function CountCard({ reply, onOpen }: { reply: CountCallReply; onOpen: (k
   const { items } = reply;
   const left = items.filter((i) => i.count == null);
   // The item in KoreFi's question. "Milk" is also in "oat milk", so the longest name wins.
-  const asked = [...left].sort((a, b) => b.name.length - a.name.length).find((i) => reply.answer.toLowerCase().includes(i.name.toLowerCase()));
+  const asked = items.find((i) => i.key === reply.asking) ?? (reply.listing ? undefined : [...left].sort((a, b) => b.name.length - a.name.length).find((i) => reply.answer.toLowerCase().includes(i.name.toLowerCase())));
   return (
     <section className={staff.counted}>
       <div className="mb-3.5 flex items-baseline justify-between">
@@ -141,15 +145,18 @@ export function CountCard({ reply, onOpen }: { reply: CountCallReply; onOpen: (k
         <span className="text-[15px] text-[#6f6f6f]">{left.length ? `${left.length} to go` : "Tap one to change it"}</span>
       </div>
       <div className="grid grid-cols-4 gap-x-2 gap-y-3">
-        {items.map((i) => {
+        {/* Once they've said that's all, what's left comes first. */}
+        {(reply.rest ? [...left, ...items.filter((i) => i.count != null)] : items).map((i) => {
           const now = i === asked;
+          const n = i.count ?? i.odd;
           return (
-            <button key={i.key} type="button" disabled={i.count == null} aria-label={i.count == null ? `${i.name}, not counted yet` : `Change ${i.name}, ${i.count}`} onClick={() => onOpen(i.key)} className="flex flex-col items-center gap-1">
-              <span className={staff.slot} data-now={now || undefined} data-left={(i.count == null && !now) || undefined}>
+            <button key={i.key} type="button" aria-label={n == null ? `${i.name}, not counted yet. Type it` : `Change ${i.name}, ${n}${i.odd != null ? ", KoreFi will check this one" : ""}`} onClick={() => onOpen(i.key)} className="flex flex-col items-center gap-1 self-start">
+              <span className={staff.slot} data-now={now || undefined} data-left={(n == null && !now && !reply.listing) || undefined}>
                 <Picture name={i.name} size={42} />
-                {i.count != null && <span className={staff.number}>{i.count}</span>}
+                {n != null && <span className={staff.number} data-odd={i.odd != null || undefined}>{n}</span>}
               </span>
-              <span className={`text-center text-[13px] leading-[18px] ${now ? "font-medium text-[#b84a06]" : i.count == null ? "text-[#6f6f6f]" : ""}`}>{i.name}</span>
+              <span className={`text-center text-[13px] leading-[18px] ${now ? "font-medium text-[#b84a06]" : n == null && !reply.listing ? "text-[#6f6f6f]" : ""}`}>{i.name}</span>
+              {(i.units || i.size) && <span className="-mt-0.5 text-center text-[12px] leading-4 text-[#6f6f6f]">{i.size ? `${i.unit || "each"}, ${i.size}` : i.units}</span>}
             </button>
           );
         })}

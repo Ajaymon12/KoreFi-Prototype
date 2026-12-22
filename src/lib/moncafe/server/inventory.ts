@@ -85,8 +85,9 @@ export type StockCount = {
   call?: CountCall;
 };
 /** `asking`: the item just asked about. `confirm`: the item whose odd number needs a yes. `checking`: everything is counted, and they were asked if it's right.
+ *  `listing`: they're saying the whole list and KoreFi only listens. `live`: they say the list, so nothing is asked item by item. `chat`: by message, not on a call. `rest`: what's left has been named once. `loose`: a number still without its item.
  *  `said`: the words each number came from. `was`: the number it replaced. Both by item key. */
-export type CountCall = { startedAt: number; lastAt: number; endedAt?: number; asking?: string; confirm?: string; skipped: string[]; checking?: boolean; said?: Record<string, string>; was?: Record<string, number> };
+export type CountCall = { startedAt: number; lastAt: number; endedAt?: number; asking?: string; confirm?: string; skipped: string[]; checking?: boolean; listing?: boolean; live?: boolean; chat?: boolean; rest?: boolean; loose?: { qty: number; unit: string; loose?: number }; said?: Record<string, string>; was?: Record<string, number> };
 
 export type CountJob = "count-reply";
 export const isCountJob = (j: Job) => j.do === "count-reply";
@@ -816,10 +817,11 @@ export function inventoryWaitOver(key: string, input: Record<string, unknown>, s
 // ───────── What staff say ─────────
 
 const NUMBER_WORDS: Record<string, number> = { zero: 0, none: 0, one: 1, two: 2, three: 3, four: 4, five: 5, six: 6, seven: 7, eight: 8, nine: 9, ten: 10, eleven: 11, twelve: 12, thirteen: 13, fourteen: 14, fifteen: 15, sixteen: 16, seventeen: 17, eighteen: 18, nineteen: 19, twenty: 20, thirty: 30, forty: 40, fifty: 50, sixty: 60, half: 0.5 };
-export const UNIT_RE = "cases?|boxe?s?|packs?|gallons?|gal|cartons?|bags?|tins?|liters?|litres?|lbs?|pounds?|kgs?|kilos?|oz|ounces?|quarts?|each|pieces?|pcs?";
-export const ALIASES: Record<string, string> = { coffee: "espresso", bean: "espresso", avo: "avocado" };
+export const UNIT_RE = "cases?|boxe?s?|packs?|gallons?|gal|cartons?|bags?|tins?|liters?|litres?|lbs?|pounds?|kgs?|kilos?|oz|ounces?|quarts?|units?|bundles?|bunch(?:es)?|each|pieces?|pcs?";
+export const ALIASES: Record<string, string> = { coffee: "espresso", bean: "espresso", avo: "avocado", coriander: "cilantro", chili: "chilli", chile: "chilli", chillie: "chilli", chilie: "chilli" };
 
-export type Said = { item: StockItem; qty: number; unit: string; keep: boolean };
+/** `loose`: singles on top of the cases ("4 cases plus 7"). */
+export type Said = { item: StockItem; qty: number; unit: string; keep: boolean; loose?: number };
 
 /** Counts in a message: "whole milk 6, oat milk four", "6 gallons of whole milk", "keep almond croissants 60", or bare numbers. */
 export function readCount(text: string, items: StockItem[]): { said: Said[]; bare: number[] } {
@@ -863,13 +865,13 @@ export function applyCounts(c: StockCount, all: Said[]): Applied[] {
     let note = "";
     const u = s.unit;
     if (/^(?:case|box|pack)/.test(u) && it.pack > 1) {
-      qty = s.qty * it.pack;
-      note = ` (${plural(s.qty, "case")})`;
+      qty = Math.round((s.qty * it.pack + (s.loose ?? 0)) * 100) / 100;
+      note = ` (${plural(s.qty, "case")}${s.loose ? ` and ${fmtNum(s.loose)}` : ""})`;
     } else if (u && !/^(?:each|piece|pc)/.test(u)) {
       const conv = toCountUnits(it, s.qty, u);
       if (conv == null) return { item: it, is: "unit", said: s.qty, unit: u };
       if (Math.abs(conv - s.qty) > 1e-9) note = ` (${fmtNum(s.qty)} ${u})`;
-      qty = Math.round(conv * 10) / 10;
+      qty = Math.round(conv * 100) / 100;
     }
     const limit = Math.max(it.shelf ?? 0, it.keep * 4);
     if (limit && qty > limit && !s.keep && c.pending[it.key] !== qty) {
@@ -949,7 +951,8 @@ function botCount(step: number, items: StockItem[]): string {
   const demo = (i: StockItem) => DEMO_COUNT[i.key] ?? Object.entries(DEMO_COUNT).find(([k]) => i.key.startsWith(k) || k.startsWith(i.key))?.[1];
   const n = (i: StockItem) => demo(i) ?? Math.max(1, Math.round(i.keep * 1.5));
   const [a, b, ...rest] = items;
-  const odd = rest.at(-2) ?? rest.at(-1);
+  // Only an item with a usual amount can have too many.
+  const odd = rest.filter((i) => i.keep || i.shelf).at(-2) ?? rest.at(-1);
   if (step === 1) return `${a.name} ${n(a)}, ${b.name.toLowerCase()} ${n(b)}`;
   if (step === 2) return rest.map((i) => `${i.name} ${i === odd ? n(i) * 10 : n(i)}`).join(", ");
   return odd ? `${odd.name} ${n(odd)}` : "";

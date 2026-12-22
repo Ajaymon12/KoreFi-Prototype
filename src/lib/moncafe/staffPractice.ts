@@ -5,6 +5,7 @@
 // `act`, `moment` and `tick` take a state and give back a new one. KoreFi's replies wait in `later`, so they arrive a
 // moment after the question, and other people's a little after that; `tick` delivers what's due.
 
+import { STOCK_NAMES } from "./stockList";
 import type { CountCallItem, CountCallReply } from "./countCall";
 import { dayIn, localDay, parseStaff } from "./server/phrases";
 import { DAY, isoDay, weekLabel } from "./time";
@@ -241,10 +242,10 @@ export function moment(was: StaffState, id: Exclude<MomentId, "call">, now: Date
       put(s, "shifts", { who: "korefi", text: `Good morning, ${name}. You’re opening today. Tick these off as you go.`, tasks: OPENING.map((text) => ({ text, done: false })), ask: "opening", choices: [{ id: "yes", label: "All done" }] }, t);
       return done({ chat: "shifts", title: "You’re opening today", body: `${OPENING.length} things to tick off.` });
     case "count":
-      close("stock", "count", "odd", "carry-on");
+      close("stock", "count", "odd", "rest", "carry-on");
       begin(s, "count");
-      put(s, "stock", { who: "korefi", text: `${now.getHours() < 12 ? "Morning" : "Hi"} ${name}. Send me a voice note, or call.` }, t);
-      return done({ chat: "stock", title: `Count time, ${s.outlet}`, body: "7 items, about 3 minutes." });
+      put(s, "stock", { who: "korefi", text: `${now.getHours() < 12 ? "Morning" : "Hi"} ${name}. Tell me what you have, in any order. Type it, send a voice note, or call.` }, t);
+      return done({ chat: "stock", title: `Count time, ${s.outlet}`, body: `${STOCK_NAMES.length} items.` });
     case "delivery":
       close("deliveries", "delivery", "short", "how-many", "seen");
       begin(s, "delivery");
@@ -500,6 +501,8 @@ function answer(s: StaffState, chat: ChatId, m: Msg, c: Choice, t: number): Effe
       return { do: "see-count" };
     case "odd":
       return { do: "count", text: yes ? "Yes" : "No" };
+    case "rest":
+      return { do: "count", text: "That’s all" };
     case "carry-on":
       s.chats.stock.pop();
       m.picked = undefined;
@@ -621,6 +624,23 @@ function counted(s: StaffState, r: CountCallReply, t: number, call: boolean) {
     const things = odd.unit ? `${odd.units} of ${odd.name.toLowerCase()}` : odd.name.toLowerCase();
     return reply(s, "stock", `Did you say ${odd.odd} ${things}?${most ? ` You usually have up to ${most}.` : ""}`, t, { rows: [{ item: odd.name, value: amount(odd, odd.odd!) }], ask: "odd", choices: [{ id: "yes", label: `${odd.odd} is right` }, { id: "no", label: "Say it again" }] });
   }
-  if (call || r.end) return reply(s, "stock", `I’ve saved ${got} of ${n}. Carry on when you’re ready.`, t, { ask: "carry-on", choices: [{ id: "call", label: "Carry on the call" }] });
-  reply(s, "stock", r.answer, t);
+  if (r.end && !call) return reply(s, "stock", `I’ve saved ${got} of ${n}. Send me the rest when you can.`, t);
+  if (call) return reply(s, "stock", `I’ve saved ${got} of ${n}. Carry on when you’re ready.`, t, { ask: "carry-on", choices: [{ id: "call", label: "Carry on the call" }] });
+  if (!r.listing) return reply(s, "stock", r.answer, t);
+  // They send the list in any order, a few or all at once. What was just heard is shown, to catch a mistake.
+  const heard = r.heard.trim();
+  const rows = countRows(r.items.filter((i) => heard && i.count != null && i.said === heard));
+  const left = r.items.filter((i) => i.count == null);
+  const names = left.map((i) => i.name.toLowerCase());
+  const still = `Still to count: ${names.length > 1 ? `${names.slice(0, -1).join(", ")} and ${names.at(-1)}` : names[0]}.`;
+  // They said that's all.
+  if (r.rest && r.answer.startsWith("I still need")) return reply(s, "stock", still, t, { ...(rows.length && { rows }), ask: "rest", choices: [{ id: "finish", label: "Finish without the rest" }] });
+  const waiting = left.find((i) => i.key === r.asking);
+  const ask = waiting && `How many ${waiting.units ? `${waiting.units} of ` : ""}${waiting.name.toLowerCase()}?`;
+  const next = ask ?? (left.length > 4 ? "Send me the rest in any order." : still);
+  const more = rows.length ? { rows } : {};
+  // A question from KoreFi. "I still need…" is only the way back to the list after an odd number.
+  if (r.answer && !/^(?:OK\. )?I still need/.test(r.answer)) return reply(s, "stock", r.answer, t, more);
+  if (!rows.length && !r.answer && heard) return reply(s, "stock", ask ?? "I didn’t find a count in that. Send the item and how many, like “tofu 7”.", t);
+  reply(s, "stock", `${heard ? "Got it" : "Changed it"}. ${got} of ${n} counted. ${next}`, t, more);
 }

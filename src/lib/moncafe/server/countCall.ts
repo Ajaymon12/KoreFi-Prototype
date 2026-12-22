@@ -1,5 +1,5 @@
 // Counting stock by talking to KoreFi: one spoken line in, one short spoken line back, until everything on the list has a
-// number. Counts aren't said back: the screen lists them as they're said, and only an odd number is asked about. The saving
+// number. On a call they say the list in any order while KoreFi listens (`listing`), and what's left is named together, never asked one by one. Counts aren't said back: the screen lists them as they're said, and only an odd number is asked about. The saving
 // and checking (cases, units, odd numbers) is the same as for messages: server/inventory applyCounts. Server only.
 //
 // Messages are read by inventory's readCount, which expects "whole milk 6". People talk the other way round ("six whole
@@ -29,9 +29,15 @@ export function digits(text: string): string {
     .replace(new RegExp(`\\b(?:(a|\\d+|${SMALL})\\s+)hundred(?:(?:\\s+and)?\\s+(\\d{1,2}|${SMALL})\\b)?`, "g"), (_, h: string, rest?: string) => String((h === "a" ? 1 : /^\d/.test(h) ? Number(h) : small(h)) * 100 + (rest ? (/^\d/.test(rest) ? Number(rest) : small(rest)) : 0)))
     .replace(new RegExp(`\\b${SMALL}\\b`, "g"), (w) => String(small(w)))
     .replace(/\b(a|\d+)\s+dozen\b/g, (_, n: string) => String((n === "a" ? 1 : Number(n)) * 12))
-    .replace(/\b(\d+) and a half\b/g, "$1.5")
-    .replace(/\bhalf an? (?=[a-z])/g, "0.5 ")
-    .replace(/\b(\d+) and a (?:quarter|bit)\b/g, "$1");
+    // Bags are counted in halves and quarters.
+    .replace(/\b(?:(\d+) )?point (\d+)(?: (\d))?\b/g, (_, a: string | undefined, b: string, d: string | undefined) => `${a ?? 0}.${b}${d ?? ""}`)
+    .replace(/\b(\d+) and (?:a )?half\b/g, "$1.5")
+    .replace(/\b(\d+) and 3 quarters\b/g, "$1.75")
+    .replace(/\b(\d+) and (?:a |1 )?quarter\b/g, "$1.25")
+    .replace(/\b(\d+) and a bit\b/g, "$1")
+    .replace(/\b3 quarters\b(?: of)?(?: an?\b)?/g, "0.75")
+    .replace(/\b(?:a |1 )?quarter\b(?: of)?(?: an?\b)?/g, "0.25")
+    .replace(/\b(?:a |1 )?half\b(?: of)?(?: an?\b)?/g, "0.5");
 }
 
 /** Words around a count that name nothing. What's left after them is an item, or something that isn't on the list. */
@@ -41,8 +47,23 @@ const FILLER = new RegExp(
 );
 const N = /\d+(?:\.\d+)?/;
 
-/** `unclear`: a number for a name that fits more than one item ("4 milk"). */
-export type Heard = { said: Said[]; bare: { qty: number; unit: string }[]; unknown: string[]; unclear: { qty: number; items: StockItem[] }[] };
+type Amount = { qty: number; unit: string; loose?: number };
+/** `unclear`: a number for a name that fits more than one item ("4 milk"). `waiting`: a name at the end with no number yet. */
+export type Heard = { said: Said[]; bare: Amount[]; unknown: string[]; unclear: (Amount & { items: StockItem[] })[]; waiting?: StockItem };
+
+// The singles of "4 cases plus 7" travel with the cases as other characters, so they aren't read as a count of their own.
+const hide = (n: string) => n.replace(/[\d.]/g, (d) => String.fromCharCode(0xe000 + (d === "." ? 10 : Number(d))));
+const HIDDEN = /[\ue000-\ue00a]+/;
+const shown = (s: string) => Number(s.replace(/./g, (d) => (d === "\ue00a" ? "." : String(d.charCodeAt(0) - 0xe000))));
+const SINGLES = "(?:\\s+(?:loose|singles?|extra|more|left(?: over)?|units?|bags?))*";
+/** Cases and singles as one count: "4 cases plus 7", "4 cases of tofu and 7 loose", "4 cases of 24, plus 7". `alone`: no item was asked about, so "4 cases and 7 tofu" is all tofu. */
+function joinCases(t: string, alone: boolean): string {
+  let out = t
+    .replace(new RegExp(`(\\d+(?:\\.\\d+)?) cases? of (\\d+)\\b(?:[\\s,]*(?:and|plus)\\s+(\\d+)(?=${SINGLES}\\s*(?:[,.;?!]|$|and\\b|plus\\b)))?`, "g"), (_, n: string, size: string, more?: string) => String(Number(n) * Number(size) + Number(more ?? 0)))
+    .replace(new RegExp(`(\\d+(?:\\.\\d+)?) cases?\\b((?: of)?(?: (?!and\\b|plus\\b)[a-z]+)*)[\\s,]*(?:and|plus)\\s+(\\d+(?:\\.\\d+)?)${SINGLES}(?=\\s*(?:[,.;?!](?!\\d)|$|and\\b|plus\\b))`, "g"), (_, n: string, name: string, more: string) => `${n} cases${hide(more)}${name}`);
+  if (alone) out = out.replace(new RegExp(`(^|[,.;]\\s*)(\\d+(?:\\.\\d+)?) cases? (?:and|plus) (\\d+(?:\\.\\d+)?)${SINGLES}(?: of)?(?= [a-z])(?! (?:cases?|and|plus)\\b)`, "g"), (_, before: string, n: string, more: string) => `${before}${n} cases${hide(more)}`);
+  return out;
+}
 
 const wordsOf = (s: string) => s.toLowerCase().split(/[^a-z]+/).filter((w) => w.length > 2).map((w) => (w.length > 3 ? w.replace(/s$/, "") : w));
 /** The items a phrase fits equally well, and whether it also had words that aren't in any of their names ("oaked milk"). */
@@ -59,11 +80,15 @@ export function readSpoken(text: string, items: StockItem[], current?: StockItem
   const list = current ? [current, ...items.filter((i) => i !== current)] : items;
   const out: Heard = { said: [], bare: [], unknown: [], unclear: [] };
   const unitOf = (p: string) => new RegExp(`\\d\\s*(${UNIT_RE})\\b`).exec(p)?.[1] ?? "";
+  const amountOf = (p: string): Amount => {
+    const more = HIDDEN.exec(p)?.[0];
+    return { qty: Number(N.exec(p)![0]), unit: unitOf(p), ...(more && { loose: shown(more) }) };
+  };
   const itemIn = (p: string) => {
     const words = p.replace(/\d+(?:\.\d+)?/g, " ").replace(FILLER, " ").replace(/[^a-z\s]/g, " ").trim();
     return { words, item: /[a-z]{3,}/.test(words) ? matchName(words, list, (i) => i.name, ALIASES) : undefined };
   };
-  const t = digits(text)
+  const t = joinCases(digits(text), !current)
     // "15, no, 16" and "15 I mean 16": the last one counts. "5 not 6": the first one.
     .replace(new RegExp(`\\d+(?:\\.\\d+)?(?:\\s*(?:${UNIT_RE}))?[\\s,.]*\\b(?:no|sorry|wait|actually|i mean|make that|or rather)\\b[\\s,.]*(?:it's|make that|i mean)?\\s*(?=\\d)`, "g"), "")
     .replace(/\bnot \d+(?:\.\d+)?/g, " ")
@@ -92,18 +117,19 @@ export function readSpoken(text: string, items: StockItem[], current?: StockItem
       from = to;
     });
     for (const p of pieces) {
-      const qty = Number(N.exec(p)![0]);
+      const amount = amountOf(p);
       const { item, words } = itemIn(p);
       const got = item ?? (words ? undefined : waiting);
       const fit = item && fits(words, items);
       // "Milk" with two milks on the list: the one just asked about, unless they already answered that or said more.
-      if (fit && fit.same.length > 1 && (fit.odd || !current || !fit.same.includes(current) || out.bare.length || out.said.some((s) => s.item === current))) out.unclear.push({ qty, items: fit.same });
-      else if (got) out.said.push({ item: got, qty, unit: unitOf(p), keep: false });
+      if (fit && fit.same.length > 1 && (fit.odd || !current || !fit.same.includes(current) || out.bare.length || out.said.some((s) => s.item === current))) out.unclear.push({ ...amount, items: fit.same });
+      else if (got) out.said.push({ item: got, ...amount, keep: false });
       else if (/[a-z]{3,}/.test(words)) out.unknown.push(words.replace(/\s+/g, " "));
-      else out.bare.push({ qty, unit: unitOf(p) });
+      else out.bare.push(amount);
       waiting = undefined;
     }
   }
+  out.waiting = waiting;
   // Said twice in one go: the last one.
   out.said = out.said.filter((s, i) => !out.said.slice(i + 1).some((x) => x.item === s.item));
   return out;
@@ -113,7 +139,7 @@ const YES = /^(?:oh |um |uh )?(?:yes|yeah|yep|yup|yea|correct|right|that's right
 const NO = /^(?:oh |um |uh )?(?:no|nope|nah|wrong|not right|that's wrong|that's not right|incorrect)\b/;
 const REPEAT = /\b(?:repeat|say (?:that|it) again|come again|pardon|didn't (?:hear|catch)|what did you say|what was that)\b|^(?:what|sorry|huh)$/;
 const SKIP = /\b(?:skip|come back to|later|don't know|not sure|no idea|can't (?:see|find|reach)|next one|pass)\b/;
-const FINISH = /\b(?:finish|i'm done|we're done|that's all|that's it|hang up|goodbye|bye|end the call|stop)\b/;
+const FINISH = /\b(?:finish|i'm done|we're done|that's all|that's it|that's everything|nothing else|hang up|goodbye|bye|end the call|stop)\b/;
 
 // ───────── The conversation ─────────
 
@@ -126,6 +152,9 @@ const question = (i: StockItem) => (unitName(i) ? `How many ${unitName(i)} of ${
 /** After the first question, the way a person would go down a list. The unit is said again only when it changes. */
 const followUp = (i: StockItem, before: StockItem) => (unitName(i) === unitName(before) ? `And ${lower(i)}?` : unitName(i) ? `And ${lower(i)}, how many ${unitName(i)}?` : `And how many ${lower(i)}?`);
 const names = (xs: string[]) => (xs.length < 2 ? (xs[0] ?? "") : `${xs.slice(0, -1).join(", ")} and ${xs.at(-1)}`);
+
+/** A few by name; more than that are on the screen. */
+const few = (xs: StockItem[], many: string) => (xs.length > 3 ? many : names(xs.map(lower)));
 
 /** Every item has a number, and none is waiting for a yes. */
 export const allCounted = (c: StockCount) => !missing(c).length && !Object.keys(c.pending).length;
@@ -141,6 +170,8 @@ function next(c: StockCount, call: CountCall): string {
     return `${fmtNum(c.pending[odd.key])} ${unitName(odd) ? `${unitName(odd)} of ` : ""}${lower(odd)}? You usually have up to ${fmtNum(Math.max(odd.shelf ?? 0, odd.keep * 4))}. Is that right?`;
   }
   const left = missing(c);
+  // They say the list in any order, on a call or in the app's chat.
+  if (left.length && call.live) return listRest(c, call);
   const it = left.find((i) => !call.skipped.includes(i.key));
   if (it) {
     call.asking = it.key;
@@ -149,7 +180,7 @@ function next(c: StockCount, call: CountCall): string {
   }
   if (left.length) {
     call.asking = left[0].key;
-    return `${left.length > 1 ? `I still need ${names(left.map(lower))}. ` : ""}${question(left[0])} Or say finish.`;
+    return `${left.length > 1 ? `I still need ${few(left, `${left.length} more`)}. ` : ""}${question(left[0])} Or say finish.`;
   }
   const asked = call.checking;
   call.checking = true;
@@ -163,21 +194,110 @@ export function endCall(c: StockCount, now: Date) {
   if (c.state === "asked" && allCounted(c)) c.state = "counted";
 }
 
-/** Someone tapped Talk to KoreFi: the first line. After a dropped call it carries on where they were. */
-export function startCall(c: StockCount, now: Date): string {
+/** Someone tapped Talk to KoreFi: the first line. After a dropped call it carries on where they were. `listing`: they say the list themselves. */
+export function startCall(c: StockCount, now: Date, listing = false): string {
   const again = Object.keys(c.counts).length + Object.keys(c.pending).length > 0;
   c.call = { startedAt: c.call?.startedAt ?? now.getTime(), lastAt: now.getTime(), skipped: [], said: c.call?.said, was: c.call?.was };
   if (c.state === "counted") c.state = "asked";
-  const ask = next(c, c.call);
+  c.call.live = listing;
+  c.call.listing = listing && missing(c).length > 0;
+  const ask = c.call.listing ? (again ? REST : "Tell me what you have, in any order.") : next(c, c.call);
   return again ? `Welcome back, ${firstName(c)}. ${Object.keys(c.counts).length} of ${c.items.length} done. ${ask}` : `Hi ${firstName(c)}. Let's count ${c.outlet}. ${ask}`;
+}
+
+const REST = "Tell me the rest, in any order.";
+
+/** What's left, named together and never asked one by one: they say it in any order, or finish without it. */
+function listRest(c: StockCount, call: CountCall): string {
+  const left = missing(c);
+  call.listing = true;
+  return `I still need ${few(left, `${left.length} more`)}. ${REST}`;
+}
+/** Out of the list, for a yes or no: an odd number, or the whole count. */
+function check(c: StockCount, call: CountCall): string {
+  call.listing = false;
+  call.loose = undefined;
+  return next(c, call);
+}
+/** They say that's all: an odd number is checked, then what's left is named once. The second time, it's finished without it. */
+function listDone(c: StockCount, call: CountCall, now: Date): { say: string; end: boolean } {
+  if (call.rest && !Object.keys(c.pending).length && missing(c).length) return finish(c, now);
+  if (missing(c).length) call.rest = true;
+  return { say: check(c, call), end: false };
+}
+
+/**
+ * Something said while they go down the list. KoreFi says nothing unless a number would be lost, so `say` is mostly empty.
+ * People pause between a name and its number, so either one waits for the other: `asking` (a name), `loose` (a number).
+ */
+function listTurn(c: StockCount, call: CountCall, text: string, t: string, now: Date): { say: string; end: boolean } {
+  const more = (say: string) => ({ say, end: false });
+  const named = byKey(c, call.asking);
+  const { said, bare, unknown, unclear, waiting } = readSpoken(text, c.items, named);
+  const all: Said[] = [...said];
+  if (named && bare.length && !said.some((s) => s.item === named)) all.unshift({ item: named, ...bare.shift()!, keep: false });
+  // "Six." "Which item is that for?" "Whole milk."
+  let later = waiting;
+  if (!all.length && !bare.length && !unclear.length && waiting && call.loose) {
+    all.push({ item: waiting, ...call.loose, keep: false });
+    later = undefined;
+  }
+  if (!all.length && !bare.length && !unclear.length && !unknown.length) {
+    if (waiting) call.asking = waiting.key;
+    else if (FINISH.test(t)) return listDone(c, call, now);
+    else if (REPEAT.test(t)) return more(REST);
+    // Anything else is the kitchen talking.
+    return more("");
+  }
+  call.asking = later?.key;
+  call.loose = undefined;
+  const lines: string[] = [];
+  const before = { ...c.pending, ...c.counts };
+  for (const r of applyCounts(c, all)) {
+    if (r.is === "saved") noted(call, r.item.key, before[r.item.key], r.qty, text.trim());
+    else if (r.is === "unit") {
+      lines.push(`I can't turn ${fmtNum(r.said)} ${r.unit} into ${unitName(r.item) || lower(r.item)}. ${question(r.item)}`);
+      call.asking = r.item.key;
+    }
+  }
+  if (unknown.length) lines.push(`${cap(unknown[0])} isn't on the list.`);
+  // One question at a time, and the number is kept for the answer.
+  if (unclear.length) {
+    const { items, ...amount } = unclear[0];
+    call.loose = amount;
+    call.asking = undefined;
+    return more([...lines, `Is ${fmtNum(amount.qty)} for ${items.map(lower).join(" or ")}? Say the name with the number.`].join(" "));
+  }
+  if (bare.length === 1) {
+    call.loose = bare[0];
+    call.asking = undefined;
+    return more([...lines, "Which item is that for?"].join(" "));
+  }
+  if (bare.length) return more([...lines, "I heard more than one number. Say the name with the number."].join(" "));
+  if (!lines.length && (!missing(c).length || FINISH.test(t))) return listDone(c, call, now);
+  // A message is complete, so nobody is interrupted by checking its odd number now.
+  if (!lines.length && !later && call.chat && Object.keys(c.pending).length) return more(check(c, call));
+  return more(lines.join(" "));
 }
 
 /** One thing said on the call → what KoreFi says back. `end`: that was the last line. */
 export function countCallTurn(c: StockCount, text: string, now: Date): { say: string; end: boolean } {
-  if (!c.call || c.call.endedAt) return { say: startCall(c, now), end: false };
+  if (!c.call) return { say: startCall(c, now), end: false };
+  // More after they finished: it carries on, and this counts.
+  if (c.call.endedAt) {
+    const { live, chat } = c.call;
+    startCall(c, now, live);
+    c.call.chat = chat;
+  }
   const call = c.call;
   call.lastAt = now.getTime();
   const t = digits(text).replace(/[.!?,\s]+$/, "").trim();
+  if (call.listing) {
+    if (!t) return { say: "", end: false };
+    c.heard++;
+    c.voice++;
+    return listTurn(c, call, text, t, now);
+  }
   if (!t) return { say: next(c, call), end: false };
   c.heard++;
   c.voice++;
@@ -252,7 +372,7 @@ function noted(call: CountCall, key: string, before: number | undefined, qty: nu
 export function fixCount(c: StockCount, key: string, qty: number, to = key): { say: string } | null {
   const [from, item] = [byKey(c, key), byKey(c, to)];
   if (!c.call || !from || !item || !Number.isFinite(qty) || qty < 0 || qty > 100_000) return null;
-  const n = Math.round(qty * 10) / 10;
+  const n = Math.round(qty * 100) / 100;
   const before = c.pending[to] ?? c.counts[to];
   if (from !== item) {
     delete c.counts[key];
@@ -271,13 +391,14 @@ export function fixCount(c: StockCount, key: string, qty: number, to = key): { s
     c.state = allCounted(c) ? "counted" : "asked";
     return { say: "" };
   }
+  if (c.call.listing) return { say: missing(c).length ? "" : listDone(c, c.call, new Date()).say };
   return { say: `Changed it. ${next(c, c.call)}` };
 }
 
 function finish(c: StockCount, now: Date) {
   endCall(c, now);
   const left = [...missing(c), ...c.items.filter((i) => i.key in c.pending)];
-  return { say: left.length ? `OK, I've saved ${Object.keys(c.counts).length} of ${c.items.length}. Send me ${names(left.map(lower))} when you can. Bye.` : `Thanks, ${firstName(c)}. The count is done, and your manager gets the order next. Bye.`, end: true };
+  return { say: left.length ? `OK, I've saved ${Object.keys(c.counts).length} of ${c.items.length}. Send me ${few(left, `the other ${left.length}`)} when you can. Bye.` : `Thanks, ${firstName(c)}. The count is done, and your manager gets the order next. Bye.`, end: true };
 }
 
 // ───────── After the call ─────────

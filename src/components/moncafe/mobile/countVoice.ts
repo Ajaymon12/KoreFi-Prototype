@@ -1,13 +1,18 @@
 // The stock count's live voice, kept out of React. The microphone stays open for the whole call and streams to Google,
 // which sends back words as they're said; KoreFi's lines are recordings (voiceBank). Backups: if live hearing fails, what's said is
-// recorded and heard on the server; a line with no recording is read live by Deepgram, or else by the phone's own voice.
+// recorded and heard on the server (the paid voice model always works that way, so silence costs nothing); a line with no recording is read live by Deepgram, or else by the phone's own voice.
 // (voiceLoop is the voice assistant's, which asks one question at a time.)
 
+import type { HearingId } from "@/lib/moncafe/models";
 import { spokenLines, type VoiceId } from "@/lib/moncafe/countVoices";
 import { loadBank, playLines, type Bank } from "./voiceBank";
 
 export type VoicePhase = "thinking" | "listening" | "speaking";
-export type Line = { answer: string; sig: string; end: boolean };
+/**
+ * `listing`: they're saying a whole list, so the microphone stays open and an empty answer is normal.
+ * `loose`: a number is waiting for its item.
+ */
+export type Line = { answer: string; sig: string; end: boolean; listing?: boolean; loose?: boolean };
 export type Said = { text: string } | { audio: Blob };
 type Events = {
   phase: (p: VoicePhase) => void;
@@ -98,12 +103,20 @@ export class CountVoice {
   /** Deepgram's voice failed once, so the phone reads the rest. */
   private phoneReads = false;
   private hush: (() => void) | null = null;
+  /** Requests go one at a time: each carries the count that the last one sent back. */
+  private chain: Promise<unknown> = Promise.resolve();
+  /** The newest answer. While it's `listing`, what's heard is sent without closing the microphone. */
+  private line: Line | null = null;
+  private sending = 0;
+  /** Something to say once they pause. */
+  private toSay: Line | null = null;
   private bank: Promise<Bank | null> = Promise.resolve(null);
 
   constructor(
     private events: Events,
     private post: (said: Said) => Promise<Line>,
     private who: VoiceId,
+    private model: HearingId = "free",
   ) {}
 
   /** From a tap (phones only let a page speak or listen after one). `first`: KoreFi's opening line. */
@@ -130,7 +143,8 @@ export class CountVoice {
       },
       () => {},
     );
-    void this.connect();
+    if (this.model === "free") void this.connect();
+    else this.recording = true;
     try {
       const url = URL.createObjectURL(new Blob([WORKLET], { type: "text/javascript" }));
       await ctx.audioWorklet.addModule(url);
@@ -152,12 +166,14 @@ export class CountVoice {
   async turn(ask: () => Promise<Line>) {
     const mine = ++this.turns;
     this.hush?.();
+    this.toSay = null;
     this.enter("thinking");
     this.reset();
     const voiced = this.lastLoud;
     try {
-      const line = await ask();
+      const line = await this.inOrder(ask);
       if (!this.on || mine !== this.turns) return;
+      this.line = line;
       if (line.answer) {
         this.enter("speaking");
         await this.speak(line, () => voiced && this.events.waited((performance.now() - voiced) / 1000));
@@ -223,6 +239,36 @@ export class CountVoice {
     this.enter("listening");
   }
 
+  private inOrder(ask: () => Promise<Line>): Promise<Line> {
+    const p = this.chain.then(ask);
+    this.chain = p.catch(() => {});
+    return p;
+  }
+  /** Part of a list: sent while they carry on talking. */
+  private async more(said: Said) {
+    const mine = this.turns;
+    this.sending++;
+    try {
+      const line = await this.inOrder(() => this.post(said));
+      if (!this.on || mine !== this.turns) return;
+      this.line = line;
+      if (line.answer) this.toSay = line;
+      // They said which item it was before KoreFi could ask.
+      else if (this.toSay?.loose && !line.loose) this.toSay = null;
+    } catch (e) {
+      if (this.on && mine === this.turns) this.finish("lost", e instanceof Error ? e.message : undefined);
+      return;
+    } finally {
+      this.sending--;
+    }
+    if (!this.toSay) return;
+    // Not over their next words. A loud kitchen can't hold it up for more than three seconds.
+    const since = performance.now();
+    while (this.on && mine === this.turns && (this.sending || this.words || (performance.now() - this.lastLoud < 600 && performance.now() - since < 3000))) await wait(50);
+    const say = this.toSay;
+    if (this.on && mine === this.turns && say) void this.turn(async () => say);
+  }
+
   private async connect() {
     this.live = false;
     try {
@@ -270,6 +316,11 @@ export class CountVoice {
   }
   private heard(text: string) {
     this.events.hearing(text);
+    if (this.line?.listing) {
+      clearTimeout(this.unfinished);
+      this.words = "";
+      return void this.more({ text });
+    }
     void this.turn(() => this.post({ text }));
   }
 
@@ -294,6 +345,12 @@ export class CountVoice {
     else if (this.queue.length > 12) this.queue.shift(); // keep half a second from before they speak
     if (this.spoke && (this.quiet > 25 || this.queue.length > 500)) {
       const audio = wav(this.queue);
+      if (this.line?.listing) {
+        this.queue = [];
+        this.spoke = false;
+        this.quiet = 0;
+        return void this.more({ audio });
+      }
       void this.turn(() => this.post({ audio }));
     }
   }

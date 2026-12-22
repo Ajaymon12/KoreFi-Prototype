@@ -5,6 +5,7 @@ import { useState, type ReactNode } from "react";
 import { Bell, CalendarClock, Check, ChevronRight, Clock, ClipboardList, Coffee, MessageCircle, Mic, Phone, Truck, UserRound, Volume2, type LucideIcon } from "lucide-react";
 import type { Me } from "@/lib/moncafe/people";
 import { cantText, CHATS, chatName, dayOfMonth, due, first, hoursText, MOMENTS, mondayOf, nextShift, openAsk, shifts, unread, weekday, weekOf, type ChatId, type MomentId, type Shift, type StaffState, type Task } from "@/lib/moncafe/staffPractice";
+import { STOCK_NAMES } from "@/lib/moncafe/stockList";
 import { voiceName } from "./countSheets";
 import type { VoiceId } from "@/lib/moncafe/countVoices";
 import { Button, css, Notice, Row, Sheet } from "./phoneParts";
@@ -61,12 +62,11 @@ const NowText = ({ now, title, detail, art }: { now?: boolean; title: string; de
 
 // ───────── Today ─────────
 
-const ITEMS = ["Whole milk", "Oat milk", "Espresso beans", "Matcha", "Butter croissants", "Almond croissants", "Avocados"];
 /** What each thing to do is called, and where it's answered. */
 function about(s: StaffState, t: Task): { chat: ChatId; title: string; detail: string; go: string; done: string; icon: LucideIcon; art: "shifts-full" | "inventory-full" } {
   switch (t.id) {
     case "count":
-      return { chat: "stock", title: "Count the stock", detail: `${ITEMS.length} items, about 3 minutes`, go: "Type the count", done: "Stock counted", icon: ClipboardList, art: "inventory-full" };
+      return { chat: "stock", title: "Count the stock", detail: `${STOCK_NAMES.length} items`, go: "Type the count", done: "Stock counted", icon: ClipboardList, art: "inventory-full" };
     case "delivery":
       return { chat: "deliveries", title: "Milk delivery", detail: "Due by 9 AM", go: "Check it", done: "Milk delivery checked", icon: Truck, art: "inventory-full" };
     case "buy":
@@ -101,7 +101,7 @@ export function Today({ state: s, onOpen, onCall, onPractice, onAsk, onSend }: {
                 <NowText now title={a.title} detail={a.detail} art={<Art name={a.art} size={96} />} />
                 {now.id === "count" ? (
                   <>
-                    <div className="flex justify-between" aria-hidden>{ITEMS.map((i) => <span key={i} className={`${staff.tile} size-10`}><Picture name={i} /></span>)}</div>
+                    <div className="flex justify-between" aria-hidden>{STOCK_NAMES.slice(0, 6).map((i) => <span key={i} className={`${staff.tile} size-10`}><Picture name={i} /></span>)}<span className={`${staff.tile} size-10 text-[14px] font-medium`}>+{STOCK_NAMES.length - 6}</span></div>
                     <div className="flex flex-col gap-2">
                       <Button kind="orange" onClick={onCall}><Phone size={20} strokeWidth={1.75} aria-hidden /> Call KoreFi</Button>
                       <Button kind="glass" onClick={() => onOpen("stock", true)}><Mic size={20} strokeWidth={1.75} aria-hidden /> Send a voice note</Button>

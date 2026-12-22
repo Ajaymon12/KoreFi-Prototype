@@ -2,6 +2,7 @@
 // It's one mc_connections row (piece "knowledge-base", content in `meta`), so it needs no new table. The connections
 // API leaves that row out.
 
+import { STOCK_NOTE } from "../stockList";
 import { db, dbConfigured } from "./db";
 import { DEFAULT_TZ, tzName, tzOr } from "../time";
 import { MONCAFE_OUTLETS } from "./data";
@@ -22,8 +23,7 @@ export const STARTER: Knowledge = {
   about: "Neighborhood cafes in and around Chicago serving coffee, bakery, breakfast and lunch. Sells in store, on its website, and on DoorDash, Uber Eats and Grubhub.",
   menu: "Coffee and tea: latte, oat latte, americano, cappuccino, cold brew, matcha latte\nBakery: butter croissant, almond croissant, pain au chocolat\nBreakfast: avocado toast, breakfast burrito, egg & cheese croissant\nLunch: turkey pesto panini, caprese sandwich, chicken club, quinoa bowl",
   suppliers: "Milk and dairy: order by 2 PM for next-morning delivery\nCoffee beans: order Monday and Thursday by noon, delivered in 2 days\nBakery: order by 1 PM, delivered daily at 5:30 AM\nProduce: order by 3 PM, delivered next morning",
-  stockItems:
-    "Whole milk: gallon, case of 4, keep 10, shelf 32, Milk and dairy, $18 a case\nOat milk: carton (32 oz), case of 6, keep 6, shelf 24, Milk and dairy, $21 a case\nEspresso beans: bag (5 lb), keep 2, shelf 8, Coffee beans, $62 a bag\nMatcha: tin (1 lb), keep 1, shelf 4, Coffee beans, $38 a tin\nButter croissants: each, case of 24, keep 12, shelf 72, Bakery, $26 a case\nAlmond croissants: each, case of 12, keep 6, shelf 36, Bakery, $19 a case\nAvocados: each, case of 48, keep 12, shelf 60, Produce, $58 a case",
+  stockItems: STOCK_NOTE,
   usage:
     "Latte: whole milk 9 oz, espresso beans 18 g\nIced latte: whole milk 8 oz, espresso beans 18 g\nCappuccino: whole milk 6 oz, espresso beans 18 g\nMocha: whole milk 8 oz, espresso beans 18 g\nChai latte: whole milk 8 oz\nMatcha latte: whole milk 9 oz, matcha 4 g\nOat latte: oat milk 9 oz, espresso beans 18 g\nEspresso: espresso beans 18 g\nAmericano: espresso beans 18 g\nCold brew: espresso beans 25 g\nButter croissant: butter croissants 1\nEgg & cheese croissant: butter croissants 1\nAlmond croissant: almond croissants 1\nAvocado toast: avocados 0.5",
   bigOrders: "Fri, Hyde Park: 40 lattes, 30 butter croissants, 20 almond croissants. Office breakfast for Northwind, not confirmed",
