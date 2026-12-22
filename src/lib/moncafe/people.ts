@@ -42,6 +42,21 @@ export const allows = (who: Pick<Access, "role" | "admin">, need: Level) => LEVE
 export const mayChange = (me: Pick<Access, "role" | "admin">, them: PersonRole) => allows(me, "admin") && (them !== "owner" || me.role === "owner");
 
 export const outletsText = (a: Access) => (!a.outlets.length ? "Every outlet" : a.outlets.length > 2 ? `${a.outlets.length} outlets` : a.outlets.join(" and "));
+type At = Pick<Access, "outlets">;
+export const worksAt = (a: At, outlet: string) => !a.outlets.length || a.outlets.includes(outlet);
+/** Nobody picks who reports to whom: staff are under every manager who has one of their outlets. */
+export const sharesOutlet = (a: At, b: At) => !a.outlets.length || !b.outlets.length || a.outlets.some((o) => b.outlets.includes(o));
+/** "Nora", "Nora and Omar", "Nora, Omar and Tessa" */
+export const namesText = (names: string[]) => (names.length < 2 ? (names[0] ?? "") : `${names.slice(0, -1).join(", ")} and ${names.at(-1)}`);
+/** Who's on the other side of a manager or a staff member: "Staff: Nora and Omar", "Manager: Ajay". "" for anyone else. */
+export function underText(who: Access, people: (Access & { name: string })[]): string {
+  if (who.role !== "manager" && who.role !== "staff") return "";
+  const others = people.filter((p) => p.role === (who.role === "manager" ? "staff" : "manager") && sharesOutlet(who, p)).map((p) => p.name);
+  if (who.role === "manager") return others.length ? `Staff: ${namesText(others)}` : "No staff at their outlets yet";
+  return others.length ? `${others.length > 1 ? "Managers" : "Manager"}: ${namesText(others)}` : "No manager at their outlets yet";
+}
+/** A manager's outlets, by name, and the staff who work there. `invited`: hasn't signed in yet. */
+export type TeamView = { outlets: string[]; staff: { name: string; outlets: string[]; invited: boolean }[] };
 /** "Manager with admin access, Hyde Park" */
 export const accessText = (a: Access) => `${ROLES[a.role].label}${a.admin && a.role !== "owner" ? " with admin access" : ""}, ${outletsText(a).replace("Every", "every")}`;
 

@@ -9,10 +9,10 @@ KoreFi does the work and brings the manager only what needs a decision. Today sh
 
 | Tab | What it's for |
 |---|---|
-| Today | What needs them now, what else is waiting, their outlets this morning, what they've done |
+| Today | What needs them now, what else is waiting, each outlet's last count, what's low everywhere, what they've done |
 | Shifts | Next week by outlet, requests, replies, someone late |
 | Stock | The counts staff shared, and the order for what's low |
-| You | Outlets, install, practice, full workspace, sign out |
+| You | Their team by outlet, install, practice, full workspace, sign out |
 
 ## Flows, the most urgent first
 
@@ -28,12 +28,14 @@ KoreFi does the work and brings the manager only what needs a decision. Today sh
 | | Now | Needed to make it real |
 |---|---|---|
 | Stock, who counted, notes, what's low | Real, from shared counts | |
+| Their team | Real. Staff are under every manager who has one of their outlets, as picked in Settings, Users and access | |
 | Order amounts | Worked out from the real count | A shelf amount for each item: now it only gets back to the minimum |
 | Approving an order | Practice, nothing is sent | The supplier's email address, and the manager's yes to send |
 | Shifts, late staff, cover, replies | Practice | Connect the Schedule agent |
 | Requests | Practice | Staff's requests saved on the server |
 | Short delivery | Practice | Delivery checks saved on the server |
-| Alerts while the app is closed | Not built | Push messages |
+| Alert when staff share a count | Real, also while the app is closed. For managers who are signed in and turned alerts on. On an iPhone, KoreFi must be on the home screen | |
+| Alerts for everything else | Not built | The real events above |
 
 A manager who is signed in sees no made-up shifts until they pick something in Practice.
 What they decide is kept on that phone, for that day.

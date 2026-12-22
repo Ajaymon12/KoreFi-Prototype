@@ -4,21 +4,22 @@
 // Someone signed in only sees made-up shifts once they open Practice. Plan: docs/manager-phone-app.md. Design: Figma 865:18815.
 
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
-import { Check, ChevronLeft, LogOut, Minus, Monitor, Package, Plus, Smartphone, Sparkles } from "lucide-react";
-import { after, casesText, dayOfMonth, daysNextWeek, firstName, FREE, homeOutlet, isSample, managerAct, MANAGER_MOMENTS, managerMoment, managerTick, NEARBY, newManager, nextWeek, orderLines, outletCount, outletsNextWeek, outletsToday, practising, requestText, stocksFor, todos, type Alert, type ManagerAction, type ManagerMoment, type ManagerState, type OrderLine, type Place, type Todo } from "@/lib/moncafe/managerPractice";
-import { FULL_COOKIE, type Me } from "@/lib/moncafe/people";
+import { Bell, Check, ChevronLeft, ChevronRight, LogOut, Minus, Monitor, Package, Plus, Smartphone, Sparkles } from "lucide-react";
+import { after, casesText, dayOfMonth, daysNextWeek, firstName, FREE, homeOutlet, isSample, managerAct, MANAGER_MOMENTS, managerMoment, managerTick, lowRows, NEARBY, newManager, nextWeek, orderLines, outletCount, outletRows, outletsNextWeek, outletsToday, PRACTICE_TEAM, practising, requestText, stocksFor, todos, type Alert, type ManagerAction, type ManagerMoment, type ManagerState, type OrderLine, type Place, type Todo } from "@/lib/moncafe/managerPractice";
+import { FULL_COOKIE, namesText, worksAt, type Me, type TeamView } from "@/lib/moncafe/people";
 import { newDay, shortDay, weekday } from "@/lib/moncafe/staffPractice";
 import { isLowLine, type OutletStock } from "@/lib/moncafe/stock";
 import { InstallGuide } from "./InstallGuide";
 import { Button, Card, css, Notice, RoundButton, Row, Sheet } from "./phoneParts";
+import { alertsText, testManagerAlert, turnOnManagerAlerts } from "./staffAlerts";
 import { Art, clock, DateTile, Picture, staff, TabIcon } from "./staffParts";
 import { Page } from "./StaffTabs";
-import { amount, StockAt, useStock, when } from "./stockParts";
+import { amount, LOW, StockAt, useStock, when } from "./stockParts";
 
 export const MANAGER_KEY = "kf-manager-practice";
 type Tab = "today" | "shifts" | "stock" | "you";
 /** A screen on top of the tabs. */
-type View = { at: Exclude<Place, "stock"> } | { at: "outlet"; outlet: string } | { at: "order"; outlet: string };
+type View = { at: Exclude<Place, "stock"> } | { at: "outlet"; outlet: string } | { at: "order"; outlet: string } | { at: "team" };
 type Act = (a: ManagerAction) => void;
 
 const today = () => newDay("", "", new Date()).date;
@@ -42,7 +43,7 @@ const Muted = ({ children }: { children: ReactNode }) => <p className="text-[15p
 const Practice = () => <p className="text-center text-[13px] leading-[18px] text-[#6f6f6f]">Practice. Nobody is messaged.</p>;
 
 /** `me`: a manager who is signed in, for whom this is the app. Without: Marcus, seen from the staff's practice day. */
-export function ManagerApp({ onBack, me, problem: trouble, onSignOut }: { onBack: () => void; me: Me | null; problem: string; onSignOut: () => void }) {
+export function ManagerApp({ counted, onBack, me, problem: trouble, onSignOut }: { /** Opened from an alert about this outlet. */ counted?: string; onBack: () => void; me: Me | null; problem: string; onSignOut: () => void }) {
   const email = me?.email ?? "";
   const [state, setState] = useState<ManagerState>(() => {
     const k = kept(email);
@@ -51,12 +52,16 @@ export function ManagerApp({ onBack, me, problem: trouble, onSignOut }: { onBack
   });
   const now = useRef(state);
   const { all, problem } = useStock();
-  const [tab, setTab] = useState<Tab>(me ? "today" : "stock");
+  const [tab, setTab] = useState<Tab>(me && !counted ? "today" : "stock");
   const [views, setViews] = useState<View[]>([]);
-  const [outlet, setOutlet] = useState("");
+  const [outlet, setOutlet] = useState(counted ?? "");
+  const [alerts, setAlerts] = useState(alertsText);
+  const [asking, setAsking] = useState(false);
   const [practice, setPractice] = useState(false);
   const [banner, setBanner] = useState<Alert | null>(null);
   const view = views.at(-1);
+  /** null: loading. "": couldn't. */
+  const [team, setTeam] = useState<TeamView | null | "">(me ? null : PRACTICE_TEAM);
 
   const set = useCallback((s: ManagerState) => {
     now.current = s;
@@ -67,6 +72,22 @@ export function ManagerApp({ onBack, me, problem: trouble, onSignOut }: { onBack
       localStorage.setItem(MANAGER_KEY, JSON.stringify({ email, state }));
     } catch {} // Private browsing, or full: it lasts until the page closes.
   }, [email, state]);
+  useEffect(() => {
+    if (!me) return;
+    let on = true;
+    fetch("/api/moncafe/team", { cache: "no-store", signal: AbortSignal.timeout(10_000) })
+      .then(async (r): Promise<TeamView | ""> => (r.ok ? await r.json() : ""))
+      .catch((): "" => "")
+      .then((t) => {
+        if (!on) return;
+        setTeam(t);
+        // "Every outlet" by name, now that they're known.
+        if (t && t.outlets.length) set({ ...now.current, outlets: t.outlets });
+      });
+    return () => {
+      on = false;
+    };
+  }, [me, set]);
   const showing = view?.at;
   const nextAt = state.later.length ? Math.min(...state.later.map((l) => l.at)) : 0;
   useEffect(() => {
@@ -99,9 +120,7 @@ export function ManagerApp({ onBack, me, problem: trouble, onSignOut }: { onBack
     setTab("stock");
     if (!o) return setViews([]);
     setOutlet(o.outlet);
-    if (o.items.some(isLowLine)) return setViews([{ at: "order", outlet: o.outlet }]);
-    setViews([]);
-    act({ do: "seen", stock: o });
+    setViews(o.items.some(isLowLine) ? [{ at: "order", outlet: o.outlet }] : []);
   };
   const happens = (id: ManagerMoment) => {
     // It's the first thing on Today, so no banner as well.
@@ -128,11 +147,13 @@ export function ManagerApp({ onBack, me, problem: trouble, onSignOut }: { onBack
         <Requests s={state} act={act} onBack={back} />
       ) : view?.at === "delivery" && state.delivery ? (
         <DeliveryScreen s={state} act={act} onBack={back} />
+      ) : view?.at === "team" && team ? (
+        <TeamScreen team={team} onBack={back} />
       ) : ordering ? (
         <OrderScreen key={ordering.id} s={state} stock={ordering} act={act} onBack={back} />
       ) : (
         <>
-          {tab === "today" && <Today s={state} me={me} todo={todo} stocks={stocks} loading={!all && !problem} problem={problem} onShow={show} onPractice={() => setPractice(true)} />}
+          {tab === "today" && <Today s={state} me={me} todo={todo} stocks={stocks} loading={!all && !problem} problem={problem} onAlerts={me && alerts !== "On" ? () => setAsking(true) : undefined} onShow={show} onStock={(o) => (setOutlet(o), setTab("stock"))} onPractice={() => setPractice(true)} />}
           {tab === "shifts" && <Shifts s={state} hidden={!!me && !practising(state)} onShow={show} onOutlet={(o) => push({ at: "outlet", outlet: o })} onPractice={() => setPractice(true)} />}
           {tab === "stock" && (
             <Page title="Stock" detail={s?.outlet}>
@@ -150,10 +171,13 @@ export function ManagerApp({ onBack, me, problem: trouble, onSignOut }: { onBack
           {tab === "you" && (
             <Page title="You">
               <div className="flex flex-col gap-3 px-4">
-                <Card title={state.name} aside="Manager">{state.outlets.map((o) => <p key={o} className="py-3 text-[16px]">{o}</p>)}</Card>
+                <Card title={state.name} aside="Manager">
+                  <Row title="Your team" detail={team ? `${team.staff.length} staff at ${team.outlets.length === 1 ? team.outlets[0] : `${team.outlets.length} outlets`}` : team === null ? "Loading" : "Couldn’t load it. Open KoreFi again."} onClick={team ? () => push({ at: "team" }) : undefined} />
+                </Card>
                 <InstallGuide />
                 <div className={css.rows}>
                   <Row icon={Sparkles} title="Practice" detail="Try a late shift, a request or an order" onClick={() => setPractice(true)} />
+                  {me && <Row icon={Bell} title="Alerts" detail="When staff share a stock count" value={alerts === "On" ? "On" : "Off"} muted onClick={() => setAsking(true)} />}
                   {me && <Row icon={Monitor} title="Full workspace" detail="Agents, dashboards and settings. Best on a computer" onClick={openFull} />}
                   <Row icon={Smartphone} title={me ? "Try the staff app" : "Back to the staff app"} detail="A practice day, as Nora" onClick={onBack} />
                   {me && <Row icon={LogOut} title="Sign out" detail={me.email} onClick={onSignOut} />}
@@ -174,6 +198,7 @@ export function ManagerApp({ onBack, me, problem: trouble, onSignOut }: { onBack
           </span>
         </button>
       )}
+      {asking && <AlertsSheet alerts={alerts} onChange={() => setAlerts(alertsText())} onClose={() => setAsking(false)} />}
       {practice && (
         <Sheet title="Practice" detail="Pick what happens next. It’s made up: nobody is messaged and nothing is ordered." onClose={() => setPractice(false)}>
           <div className={css.rows}>
@@ -233,12 +258,47 @@ const Nothing = ({ title, detail, art }: { title: string; detail: string; art: "
 /** What was decided, where the buttons were. */
 const Done = ({ children }: { children: ReactNode }) => <p role="status" className="flex min-h-12 items-center justify-center gap-2 text-center text-[16px] font-medium"><Check size={20} className="shrink-0 text-[#d9610f]" aria-hidden />{children}</p>;
 
+function AlertsSheet({ alerts, onChange, onClose }: { alerts: string; onChange: () => void; onClose: () => void }) {
+  const [busy, setBusy] = useState(false);
+  const [said, setSaid] = useState("");
+  const run = async (what: () => Promise<string>) => {
+    setBusy(true);
+    setSaid(await what());
+    setBusy(false);
+    onChange();
+  };
+  const iphone = /iPhone|iPad/.test(navigator.userAgent);
+  const [title, detail] =
+    alerts === "On"
+      ? ["Alerts are on", "You’ll hear when staff at your outlets share a stock count, also while KoreFi is closed."]
+      : alerts === "Off"
+        ? ["Turn on alerts", "KoreFi tells you when staff at your outlets share a stock count, also while it’s closed."]
+        : alerts.startsWith("Off")
+          ? ["Alerts are blocked", iphone ? "Open Settings, then Notifications, then KoreFi, and allow them." : "Allow notifications for this site in your browser’s settings."]
+          : ["Add KoreFi to your home screen", iphone ? "iPhones only allow alerts from there. In Safari, tap Share, then Add to Home Screen. Open KoreFi from there, sign in, and turn on alerts." : "This browser can’t show alerts. Open KoreFi in Chrome."];
+  return (
+    <Sheet title={title} detail={detail} onClose={onClose}>
+      {said && <p role="status" className="text-[15px] leading-5">{said}</p>}
+      {alerts === "Off" && <Button kind="orange" disabled={busy} onClick={() => void run(turnOnManagerAlerts)}>{busy ? "Turning on" : "Turn on alerts"}</Button>}
+      {alerts === "On" && <Button kind="orange" disabled={busy} onClick={() => void run(testManagerAlert)}>{busy ? "Sending" : "Send me a test"}</Button>}
+      <Button kind="glass" onClick={onClose}>{alerts === "Off" ? "Not now" : "Done"}</Button>
+    </Sheet>
+  );
+}
+
 // ───────── Today ─────────
 
-function Today({ s, me, todo, stocks, loading, problem, onShow, onPractice }: { s: ManagerState; me: Me | null; todo: Todo[]; stocks: OutletStock[]; loading: boolean; problem: string; onShow: (to: Place, outlet?: string) => void; onPractice: () => void }) {
+const LOW_SHOWN = 4;
+const DONE_SHOWN = 3;
+function Today({ s, me, todo, stocks, loading, problem, onAlerts, onShow, onStock, onPractice }: { s: ManagerState; me: Me | null; todo: Todo[]; stocks: OutletStock[]; loading: boolean; problem: string; /** They’re off. */ onAlerts?: () => void; onShow: (to: Place, outlet?: string) => void; onStock: (outlet: string) => void; onPractice: () => void }) {
   const [first, ...rest] = todo;
+  const [more, setMore] = useState(false);
   const counted = (t: Todo) => stocks.find((o) => t.to === "stock" && o.outlet === t.outlet);
-  const detail = (t: Todo) => (counted(t) ? `${t.detail}. Shared ${when(counted(t)!.at)}` : t.detail);
+  const detail = (t: Todo) => (counted(t) ? `Shared ${when(counted(t)!.at)}` : t.detail);
+  const outlets = outletRows(s, stocks, new Date());
+  const low = lowRows(s, stocks);
+  const people = !me || practising(s) ? outletsToday(s) : [];
+  const several = outlets.length > 1;
   return (
     <Page title={`Hi ${firstName(s.name)}`} detail={`${weekday(s.date)}, ${outletCount(s)}`} aside={<button type="button" className={staff.practice} onClick={onPractice}>Practice</button>}>
       <div className="flex flex-col gap-3 px-4">
@@ -251,7 +311,7 @@ function Today({ s, me, todo, stocks, loading, problem, onShow, onPractice }: { 
                 <h2 className="text-[22px] leading-[29px] font-medium">{first.title}</h2>
                 <Muted>{detail(first)}</Muted>
               </div>
-              <Art name={first.to === "stock" || first.to === "delivery" ? "inventory-full" : "shifts-full"} size={80} />
+              <Art name={first.to === "stock" || first.to === "delivery" ? "inventory-full" : "shifts-full"} size={72} />
             </div>
             {!!first.facts.length && (
               <dl className="flex gap-8">
@@ -261,15 +321,44 @@ function Today({ s, me, todo, stocks, loading, problem, onShow, onPractice }: { 
             <Button kind="orange" onClick={() => onShow(first.to, first.outlet)}>{first.go}</Button>
           </section>
         ) : (
-          !loading && <Nothing title="Nothing needs you" detail="When staff share a count, or something needs you, it shows here." art="shifts-full" />
+          !loading && <Nothing title="Nothing needs you" detail="I’ll bring it here when something does." art="shifts-full" />
         )}
         {!!rest.length && <Card title="Also waiting">{rest.map((t) => <Row key={t.to + (t.outlet ?? "")} title={t.title} detail={detail(t)} onClick={() => onShow(t.to, t.outlet)} />)}</Card>}
-        {(!me || practising(s)) && (
-          <Card title="Your outlets" aside="This morning">
-            {outletsToday(s).map((o) => <Row key={o.name} title={o.name} detail={o.detail} value={o.value} muted={!o.late} onClick={o.late ? () => onShow("late") : undefined} />)}
+        {!loading && (
+          <Card title={several ? "Your outlets" : outlets[0].name} aside={several ? `${outlets.filter((o) => o.today).length} of ${outlets.length} counted today` : "Today"}>
+            {outlets.map((o) => {
+              const team = people.find((p) => p.name === o.name);
+              return (
+                <button key={o.name} type="button" disabled={!o.stock} onClick={() => onStock(o.name)} className="flex min-h-[60px] w-full items-center gap-3 py-2.5 text-left">
+                  <span className="flex min-w-0 flex-1 flex-col gap-0.5">
+                    <span className="text-[15px] leading-[1.4] font-medium">{several ? o.name : "Stock count"}</span>
+                    <span className="text-[13px] leading-[1.4] text-[#6f6f6f]">{!o.stock ? "No count yet" : o.today ? `Counted ${when(o.stock.at).replace("today ", "")} by ${firstName(o.stock.by)}` : `Last counted ${when(o.stock.at).split(" at ")[0]}`}</span>
+                    {team && <span className={`text-[13px] leading-[1.4] ${team.late ? "text-[#b84a06]" : "text-[#6f6f6f]"}`}>{team.late ? team.detail : `Staff: ${team.value} in`}</span>}
+                  </span>
+                  {o.stock && <span className={o.low ? LOW : "text-[15px] text-[#6f6f6f]"}>{o.low ? `${o.low} low` : "Nothing low"}</span>}
+                  {o.stock && <ChevronRight size={18} className="shrink-0 text-[#6f6f6f]" aria-hidden />}
+                </button>
+              );
+            })}
           </Card>
         )}
-        {!!s.log.length && <Card title="Done today">{s.log.map((l, i) => <Row key={`${l.at}-${i}`} title={l.text} value={clock(l.at)} muted />)}</Card>}
+        {!!low.length && (
+          <Card title="Running low" aside={`${low.length} ${low.length === 1 ? "item" : "items"}`}>
+            {low.slice(0, more ? undefined : LOW_SHOWN).map(({ outlet, line, ordered }) => (
+              <button key={outlet + line.key} type="button" onClick={() => onStock(outlet)} className="flex min-h-[60px] w-full items-center gap-3 py-2 text-left">
+                <Picture name={line.name} />
+                <span className="flex min-w-0 flex-1 flex-col gap-0.5">
+                  <span className="text-[15px] leading-[1.4] font-medium">{line.name}</span>
+                  <span className="text-[13px] leading-[1.4] text-[#6f6f6f]">{several ? `${outlet}. ` : ""}Minimum {line.low}</span>
+                </span>
+                <span className="shrink-0 text-right text-[15px]">{ordered ? <span className="text-[#6f6f6f]">Practice order</span> : amount(line, line.count!)}</span>
+              </button>
+            ))}
+            {low.length > LOW_SHOWN && !more && <button type="button" className="min-h-12 w-full text-[15px] font-medium text-[#b84a06]" onClick={() => setMore(true)}>Show {low.length - LOW_SHOWN} more</button>}
+          </Card>
+        )}
+        {onAlerts && <Card><Row icon={Bell} title="Turn on alerts" detail="Know when staff share a stock count" onClick={onAlerts} /></Card>}
+        {!!s.log.length && <Card title="Done today" aside={s.log.length > DONE_SHOWN ? `Last ${DONE_SHOWN} of ${s.log.length}` : undefined}>{s.log.slice(0, DONE_SHOWN).map((l, i) => <Row key={`${l.at}-${i}`} title={l.text} value={clock(l.at)} muted />)}</Card>}
       </div>
     </Page>
   );
@@ -450,6 +539,26 @@ function Requests({ s, act, onBack }: { s: ManagerState; act: Act; onBack: () =>
         );
       })}
       <Practice />
+    </Screen>
+  );
+}
+
+/** Staff by outlet. Someone who works at two is under both. */
+function TeamScreen({ team, onBack }: { team: TeamView; onBack: () => void }) {
+  return (
+    <Screen title="Your team" detail="Everyone who works at your outlets." onBack={onBack}>
+      {team.outlets.map((o) => {
+        const here = team.staff.filter((p) => worksAt(p, o));
+        return (
+          <Card key={o} title={o} aside={here.length ? `${here.length} staff` : undefined}>
+            {here.map((p) => {
+              const also = p.outlets.filter((x) => x !== o);
+              return <Row key={p.name} title={p.name} detail={!p.outlets.length ? "Every outlet" : also.length ? `Also at ${namesText(also)}` : undefined} value={p.invited ? "Invited" : undefined} muted />;
+            })}
+            {!here.length && <p className="py-3 text-[15px] text-[#6f6f6f]">No staff here yet</p>}
+          </Card>
+        );
+      })}
     </Screen>
   );
 }

@@ -15,7 +15,7 @@ import { NoSignal } from "./signal";
 import { inLanguage, itemName, screenWord, unitWord } from "@/lib/moncafe/languages";
 import { InstallGuide } from "./InstallGuide";
 import { Button, css, Sheet } from "./phoneParts";
-import { alertsText, showAlert, turnOnAlerts } from "./staffAlerts";
+import { alertsText, keepManagerAlerts, showAlert, stopManagerAlerts, turnOnAlerts } from "./staffAlerts";
 import { CallScreen, CountCard, NoMic, Ringing, useCall } from "./StaffCall";
 import { StaffChat } from "./StaffChat";
 import { StaffFirstRun } from "./StaffFirstRun";
@@ -68,7 +68,7 @@ export function StaffApp() {
     <main className={`${css.app} fixed inset-0 flex justify-center`}>
       <div data-staff-app className="relative h-full w-full max-w-[430px] overflow-hidden">
         {me !== undefined && (
-          <StaffFirstRun>
+          <StaffFirstRun manager={!!me?.gate && me.role === "manager"}>
             <Day me={me} />
           </StaffFirstRun>
         )}
@@ -101,6 +101,16 @@ function Day({ me }: { me: Me | null }) {
   const manager = !!me?.gate && me.role === "manager";
   const [managing, setManaging] = useState(manager);
   const mayManage = me?.role !== "staff";
+  /** The outlet an alert was about. `n` is new with every tap. */
+  const [counted, setCounted] = useState<{ outlet: string; n: number } | null>(() => {
+    const outlet = manager && new URLSearchParams(window.location.search).get("stock");
+    return outlet ? { outlet, n: 1 } : null;
+  });
+  // Their alerts are for whoever is signed in now.
+  const signedIn = !!me?.gate;
+  useEffect(() => {
+    if (signedIn) void (manager ? alertsText() === "On" && keepManagerAlerts() : stopManagerAlerts());
+  }, [signedIn, manager]);
   const [ringing, setRinging] = useState(false);
   const [noMic, setNoMic] = useState<"stock" | "shifts" | "deliveries" | null>(null);
   const [busy, setBusy] = useState<ChatId | null>(null);
@@ -162,16 +172,22 @@ function Day({ me }: { me: Me | null }) {
   // Tapping an alert: opened from it, or already open.
   useEffect(() => {
     const at = (v: unknown) => typeof v === "string" && v in now.current.chats && open(v as ChatId);
-    const said = (e: MessageEvent<{ chat?: string }>) => void at(e.data?.chat);
+    const said = (e: MessageEvent<{ chat?: string; stock?: string }>) => {
+      const outlet = e.data?.stock;
+      if (!outlet) return void at(e.data?.chat);
+      if (!manager) return;
+      setManaging(true);
+      setCounted((c) => ({ outlet, n: (c?.n ?? 0) + 1 }));
+    };
     navigator.serviceWorker?.addEventListener("message", said);
     const url = new URL(window.location.href);
     const t = url.searchParams.has("chat") ? setTimeout(() => at(url.searchParams.get("chat"))) : undefined;
-    if (t) window.history.replaceState(null, "", url.pathname);
+    if (t || url.searchParams.has("stock")) window.history.replaceState(null, "", url.pathname);
     return () => {
       clearTimeout(t);
       navigator.serviceWorker?.removeEventListener("message", said);
     };
-  }, [open]);
+  }, [open, manager]);
 
   // ── The server ──
   async function send<T>(url: string, fields: Record<string, string | Blob>): Promise<T> {
@@ -304,6 +320,7 @@ function Day({ me }: { me: Me | null }) {
     setTab("today");
   };
   const signOut = async () => {
+    await stopManagerAlerts();
     const res = await fetch("/api/access", { method: "DELETE" }).catch(() => null);
     if (!res?.ok) return setProblem("Couldn’t sign you out. Check your connection.");
     try {
@@ -396,7 +413,7 @@ function Day({ me }: { me: Me | null }) {
   return (
     <>
       {managing ? (
-        <ManagerApp onBack={() => go("out", () => setManaging(false))} me={manager ? me : null} problem={problem} onSignOut={() => void signOut()} />
+        <ManagerApp key={counted?.n} counted={counted?.outlet} onBack={() => go("out", () => setManaging(false))} me={manager ? me : null} problem={problem} onSignOut={() => void signOut()} />
       ) : calling ? (
         <CallScreen
           call={call}

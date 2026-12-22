@@ -11,7 +11,7 @@ import { isLowLine, type OutletStock, type StockLine } from "@/lib/moncafe/stock
 import { Card } from "./phoneParts";
 import { clock, Picture, staff } from "./staffParts";
 
-const LOW = "rounded-full bg-[#fff0e3] px-2 py-px text-[12px] leading-4 font-medium text-[#b84a06]";
+export const LOW = "shrink-0 rounded-full bg-[#fff0e3] px-2 py-px text-[12px] leading-4 font-medium text-[#b84a06]";
 
 /** `onFix`: a number can still be changed. Left out once it's shared. */
 export function StockCard({ card, onFix }: { card: CountCard; onFix?: (key: string) => void }) {
