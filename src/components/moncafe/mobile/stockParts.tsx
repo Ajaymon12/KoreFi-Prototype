@@ -1,15 +1,15 @@
 "use client";
 // The stock count as a card in the staff's chat, and the stock a manager sees once it's shared.
 
-import { useEffect, useState } from "react";
-import { Check, ChevronLeft, LogOut, Monitor, Smartphone } from "lucide-react";
+import { useEffect, useState, type ReactNode } from "react";
+import { Check } from "lucide-react";
 import { isLow, settled, zonesOf } from "@/lib/moncafe/countCall";
 import { itemName, screenWord, unitWord, zoneName } from "@/lib/moncafe/languages";
 import type { CountCard } from "@/lib/moncafe/staffPractice";
-import { FULL_COOKIE, type Me } from "@/lib/moncafe/people";
+import { isSample } from "@/lib/moncafe/managerPractice";
 import { isLowLine, type OutletStock, type StockLine } from "@/lib/moncafe/stock";
-import { Card, css, Notice, RoundButton, Row } from "./phoneParts";
-import { Art, clock, Picture, staff } from "./staffParts";
+import { Card } from "./phoneParts";
+import { clock, Picture, staff } from "./staffParts";
 
 const LOW = "rounded-full bg-[#fff0e3] px-2 py-px text-[12px] leading-4 font-medium text-[#b84a06]";
 
@@ -53,8 +53,8 @@ export function StockCard({ card, onFix }: { card: CountCard; onFix?: (key: stri
 
 const EVERY = 8_000;
 const day = (iso: string) => new Date(iso).toLocaleDateString("en-US", { month: "short", day: "numeric" });
-const when = (iso: string) => (new Date(iso).toDateString() === new Date().toDateString() ? `today at ${clock(Date.parse(iso))}` : `${day(iso)} at ${clock(Date.parse(iso))}`);
-const amount = (i: StockLine, n: number) => `${n}${i.unit ? ` ${n === 1 ? i.unit : i.units}` : ""}`;
+export const when = (iso: string) => (new Date(iso).toDateString() === new Date().toDateString() ? `today at ${clock(Date.parse(iso))}` : `${day(iso)} at ${clock(Date.parse(iso))}`);
+export const amount = (i: StockLine, n: number) => `${n}${i.unit ? ` ${n === 1 ? i.unit : i.units}` : ""}`;
 
 function Line({ i, last }: { i: StockLine; last: string }) {
   const old = i.count != null && i.at !== last;
@@ -72,18 +72,10 @@ function Line({ i, last }: { i: StockLine; last: string }) {
   );
 }
 
-const openFull = () => {
-  document.cookie = `${FULL_COOKIE}=1; path=/; samesite=lax`;
-  window.location.assign("/");
-};
-/**
- * Stock at each outlet, from the counts staff shared. Looks for a new one while it's open.
- * `me`: a manager who is signed in, for whom this is the first screen. Without: a look from the practice day.
- */
-export function ManagerStock({ onBack, me, problem: trouble, onSignOut }: { onBack: () => void; me: Me | null; problem: string; onSignOut: () => void }) {
+/** The newest stock at each outlet. Looks for a new count while the app is open. `all` null: still loading. */
+export function useStock() {
   const [all, setAll] = useState<OutletStock[] | null>(null);
   const [problem, setProblem] = useState("");
-  const [picked, setPicked] = useState("");
   useEffect(() => {
     let on = true;
     const load = async () => {
@@ -103,56 +95,22 @@ export function ManagerStock({ onBack, me, problem: trouble, onSignOut }: { onBa
       document.removeEventListener("visibilitychange", load);
     };
   }, []);
-  const s = all?.find((x) => x.outlet === picked) ?? all?.[0];
-  const low = s?.items.filter(isLowLine) ?? [];
-  const zones = s ? [...new Set(s.items.map((i) => i.place))] : [];
+  return { all, problem };
+}
+
+/** The stock at one outlet. `order`: what comes after the count: checking the order, or what was ordered. */
+export function StockAt({ s, order }: { s: OutletStock; order?: ReactNode }) {
+  const low = s.items.filter(isLowLine);
   return (
-    <div className={staff.screen}>
-      <div className={`${staff.scroll} ${staff.page}`} style={{ paddingTop: "env(safe-area-inset-top)", paddingBottom: "calc(24px + env(safe-area-inset-bottom))" }}>
-        <header className="flex items-center gap-3 px-4 pt-4 pb-3">
-          {!me && <RoundButton aria-label="Back" onClick={onBack}><ChevronLeft size={22} /></RoundButton>}
-          <div className="min-w-0 flex-1">
-            <h1 className="text-[28px] leading-9 font-medium">Stock</h1>
-            <p className="text-[15px] leading-5 text-[#6f6f6f]">{me ? `Hi ${me.name.split(" ")[0]}` : "Manager view"}{s ? `, ${s.outlet}` : ""}</p>
-          </div>
-        </header>
-        <div className="flex flex-col gap-3 px-4">
-          {problem && <Notice title={problem} />}
-          {all && all.length > 1 && (
-            <div className={`${staff.switch} overflow-x-auto`}>
-              {all.map((o) => <button key={o.outlet} type="button" aria-pressed={o === s} onClick={() => setPicked(o.outlet)} className="px-3 whitespace-nowrap">{o.outlet}</button>)}
-            </div>
-          )}
-          {all && !s && (
-            <section className={`${staff.now} flex items-center gap-3`}>
-              <div className="flex flex-1 flex-col gap-1">
-                <h2 className="text-[22px] leading-[29px] font-medium">No count yet</h2>
-                <p className="text-[15px] leading-5 text-[#6f6f6f]">The stock shows here as soon as staff share a count.</p>
-              </div>
-              <Art name="inventory-full" size={96} />
-            </section>
-          )}
-          {s && (
-            <>
-              <section className={`${staff.now} flex flex-col gap-1`} aria-live="polite">
-                <h2 className="text-[20px] leading-[26px] font-medium">{s.by.split(" ")[0]} shared a count</h2>
-                <p className="text-[15px] leading-5 text-[#6f6f6f]">{s.counted} of {s.items.length} items, {when(s.at)}</p>
-                <p className={`text-[15px] leading-5 ${low.length ? "text-[#b84a06]" : "text-[#6f6f6f]"}`}>{low.length ? `Low: ${low.map((i) => i.name.toLowerCase()).join(", ")}` : "Nothing is low"}</p>
-              </section>
-              {!!s.notes.length && <Card title="Notes from staff">{s.notes.map((n) => <p key={n} className="py-3 text-[16px]">{n}</p>)}</Card>}
-              {zones.map((z) => <Card key={z} title={z}>{s.items.filter((i) => i.place === z).map((i) => <Line key={i.key} i={i} last={s.at} />)}</Card>)}
-            </>
-          )}
-          {me && (
-            <div className={css.rows}>
-              <Row icon={Monitor} title="Full workspace" detail="Agents, dashboards and settings. Best on a computer" onClick={openFull} />
-              <Row icon={Smartphone} title="Try the staff app" detail="A practice day, as Nora" onClick={onBack} />
-              <Row icon={LogOut} title="Sign out" detail={me.email} onClick={onSignOut} />
-            </div>
-          )}
-          {trouble && <Notice title={trouble} />}
-        </div>
-      </div>
-    </div>
+    <>
+      <section className={`${staff.now} flex flex-col gap-1`} aria-live="polite">
+        <h2 className="text-[20px] leading-[26px] font-medium">{isSample(s) ? "Sample count" : `${s.by.split(" ")[0]} shared a count`}</h2>
+        <p className="text-[15px] leading-5 text-[#6f6f6f]">{s.counted} of {s.items.length} items, {when(s.at)}</p>
+        <p className={`text-[15px] leading-5 ${low.length ? "text-[#b84a06]" : "text-[#6f6f6f]"}`}>{low.length ? `Low: ${low.map((i) => i.name.toLowerCase()).join(", ")}` : "Nothing is low"}</p>
+        {order}
+      </section>
+      {!!s.notes.length && <Card title="Notes from staff">{s.notes.map((n) => <p key={n} className="py-3 text-[16px]">{n}</p>)}</Card>}
+      {[...new Set(s.items.map((i) => i.place))].map((z) => <Card key={z} title={z}>{s.items.filter((i) => i.place === z).map((i) => <Line key={i.key} i={i} last={s.at} />)}</Card>)}
+    </>
   );
 }

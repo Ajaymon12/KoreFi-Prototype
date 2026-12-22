@@ -42,7 +42,7 @@ export function TabBar({ tab, count, onTab, onAsk }: { tab: TabId; /** Unread me
   );
 }
 
-const Page = ({ title, detail, aside, children, room = 100 }: { title: string; detail?: string; aside?: ReactNode; children: ReactNode; /** Left clear at the bottom, for what floats there. */ room?: number }) => (
+export const Page = ({ title, detail, aside, children, room = 100 }: { title: string; detail?: string; aside?: ReactNode; children: ReactNode; /** Left clear at the bottom, for what floats there. */ room?: number }) => (
   <div className={`${staff.scroll} ${staff.page}`} style={{ paddingTop: "env(safe-area-inset-top)", paddingBottom: `calc(${room}px + env(safe-area-inset-bottom))` }}>
     <header className="flex items-center gap-3 px-4 pt-4 pb-3">
       <div className="min-w-0 flex-1">
@@ -202,7 +202,7 @@ export function PracticeSheet({ onManager, onPick, onRestart, onClose }: { onMan
     <Sheet title="Practice" detail="Pick what happens next. Only a stock count you share is saved, for the manager view. Nobody is messaged." onClose={onClose}>
       <div className={css.rows}>
         {MOMENTS.map((m) => <Row key={m.id} title={m.title} detail={m.detail} onClick={() => onPick(m.id)} />)}
-        {onManager && <Row title="Manager view" detail="The stock, once a count is shared" onClick={onManager} />}
+        {onManager && <Row title="Manager view" detail="Marcus’s day: shifts, requests, stock and orders" onClick={onManager} />}
       </div>
       <Button kind="glass" onClick={onRestart}>Start again from the first day</Button>
     </Sheet>
