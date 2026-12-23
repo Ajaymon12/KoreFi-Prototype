@@ -41,7 +41,7 @@ async function main() {
   const chat = await import("../src/app/api/moncafe/manager/ask/route.api");
   const shifts = await import("../src/app/api/moncafe/manager/shifts/route.api");
   const [mine] = outlets;
-  for (const [email, role, name, at] of [["mgr@x.test", "manager", "Priya", mine], ["staff@x.test", "staff", "Vikram", mine], ["far@x.test", "staff", "Farid", outlets[1]]]) tables.mc_connections.push({ id: email, org: "moncafe", piece: "workspace-person", name: email, secret: "", meta: { name, role, outlets: [at] }, created_at: "2026-01-01T00:00:00Z" });
+  for (const [email, role, name, at] of [["mgr@x.test", "manager", "Priya", mine], ["staff@x.test", "staff", "Vikram", mine], ["far@x.test", "staff", "Farid", outlets[1]], ["all@x.test", "manager", "Anika", ""]]) tables.mc_connections.push({ id: email, org: "moncafe", piece: "workspace-person", name: email, secret: "", meta: { name, role, outlets: at ? [at] : [] }, created_at: "2026-01-01T00:00:00Z" });
   const headers = async (who: string) => ({ host: "localhost", cookie: `kf_gate=${encodeURIComponent(await makeSession(who))}` });
   type Answer = { text: string; buttons?: { label: string; action: { do: string; week: string } }[]; error?: string };
   const history: { role: string; text: string }[] = [];
@@ -72,6 +72,7 @@ async function main() {
   // Who works here comes from Users and access: their outlet only, and no emails.
   const team = await ask("Who are my staff, and who is the manager?", { answer: "Vikram. Priya is the manager." });
   assert.ok(asked.at(-1)!.includes("Vikram") && asked.at(-1)!.includes("Priya") && !asked.at(-1)!.includes("Farid") && !asked.at(-1)!.includes("@x.test"));
+  assert.ok(asked.at(-1)!.includes(`${mine}: Priya and Anika`), "someone at every outlet is a manager here too");
   if (live) assert.ok(/Vikram/.test(team.text) && /Priya/.test(team.text), team.text);
 
   // Nothing to build it from: says what's missing, with no button that would only fail.
