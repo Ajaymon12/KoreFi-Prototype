@@ -33,7 +33,7 @@ export async function toBuild(now = new Date(), store?: Store): Promise<ToBuild 
   return { week, label: labelOf(week), staffList: await hasStaffList() };
 }
 
-export const NO_STAFF_LIST = "The staff list isn’t connected, so there’s nobody to put on shifts. Someone with admin access can connect it in the full workspace, under Integrations → Google Sheets, with “Staff” in its name.";
+export const NO_STAFF_LIST = "Users and access says who works here, but not each person’s job, days and hours, and a schedule needs those. Someone with admin access can connect a Google Sheet with them, named “Staff”, under Integrations in the full workspace.";
 
 /** Runs the agent and says how the week came out, at these outlets (empty: all). Staff aren't messaged by it. */
 export async function buildNow(week: string, outlets: string[] = [], now = new Date()): Promise<string> {
