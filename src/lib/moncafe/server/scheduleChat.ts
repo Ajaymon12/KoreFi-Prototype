@@ -9,11 +9,11 @@ import type { ChatModelId } from "../models";
 import type { ShiftRef } from "./cover";
 import type { Turn } from "./assistant";
 import { whoCanTake, type ScheduleAction } from "./invites";
-import { withKnowledge } from "./knowledge";
+import { getKnowledge, withKnowledge } from "./knowledge";
 import { localDay } from "./phrases";
 import { openInvites } from "./links";
 import { listPeople } from "./people";
-import { outletsText, sharesOutlet } from "../people";
+import { outletsText, sharesOutlet, worksAt } from "../people";
 import { dayText, shiftText } from "./schedule";
 import { NO_STAFF_LIST, toBuild, type ToBuild } from "./scheduleRun";
 import { scheduleView as wholeView, type ScheduleView, type WeekView } from "./weeks";
@@ -59,11 +59,13 @@ const NO_WEEK =
 
 /** Settings → Users and access: the staff and managers at these outlets (empty: all), invited ones too. No emails. */
 export async function teamText(only: string[]): Promise<string> {
-  const [people, invites] = await Promise.all([listPeople(), openInvites()]);
+  const [people, invites, known] = await Promise.all([listPeople(), openInvites(), getKnowledge()]);
   const here = new Set(people.map((p) => p.email));
   const all = [...people.map((p) => ({ ...p, invited: false })), ...invites.filter((i) => !here.has(i.email)).map((i) => ({ ...i, invited: true }))];
   const names = (role: "manager" | "staff") => all.filter((p) => p.role === role && sharesOutlet({ outlets: only }, p)).map((p) => `${p.name} (${p.outlets.length ? p.outlets.join(", ") : outletsText(p).toLowerCase()}${p.invited ? "; invited, hasn't signed in yet" : ""})`).join("; ") || "none added yet";
-  return `Staff and managers, from Users and access. For who works here and who manages an outlet this is right, even where the schedule or the knowledge base names someone else. It doesn't say anyone's job, days or hours.\nManagers: ${names("manager")}\nStaff: ${names("staff")}`;
+  // By outlet too: the AI leaves out whoever is at "every outlet" when asked about one.
+  const byOutlet = known.outlets.filter((o) => worksAt({ outlets: only }, o.name)).map((o) => `${o.name}: ${all.filter((p) => p.role === "manager" && worksAt(p, o.name)).map((p) => p.name).join(" and ") || "none"}`).join("; ");
+  return `Staff and managers, from Users and access. For who works here and who manages an outlet this is right, even where the schedule or the knowledge base names someone else. It doesn't say anyone's job, days or hours.\nManagers: ${names("manager")}\nManagers at each outlet (name all of them when asked): ${byOutlet}\nStaff: ${names("staff")}`;
 }
 
 type Said = { answer?: string; look?: string; view?: ScheduleFilter; change?: { do?: string; person?: string; date?: string; to?: string } };
