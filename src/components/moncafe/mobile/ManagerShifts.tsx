@@ -44,7 +44,7 @@ export function useShifts(on: boolean): Shifts {
     };
   }, [on]);
   const act = useCallback(async (a: ManagerShiftAction) => {
-    const res = await fetch(URL_, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(a), signal: AbortSignal.timeout(30_000) }).catch(() => null);
+    const res = await fetch(URL_, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(a), signal: AbortSignal.timeout(a.do === "build" ? 65_000 : 30_000) }).catch(() => null);
     const r = (await res?.json().catch(() => null)) as { text?: string; view?: ManagerShifts; error?: string } | null;
     if (!res) throw new Error("Check your connection, then look at the schedule before you try again.");
     if (!res.ok || !r?.text) throw new Error(res.status < 500 && r?.error ? r.error : "That didn’t go through. Look at the schedule before you try again.");

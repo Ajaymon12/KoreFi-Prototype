@@ -314,8 +314,9 @@ function guessKind(rows: Parameters<typeof checkFile>[1], knowledge: Awaited<Ret
 export const fileAsked = async () => (await readStore()).fileAsk?.kind;
 
 /** What the owner can do from KoreFi. The same steps as the buttons in Telegram, so both stay in step. */
-export type ScheduleAction = { week: string } & ({ do: "invite" } | { do: "out"; shift: ShiftRef } | { do: "take"; shift: ShiftRef; name: string });
-export async function fromKoreFi(a: ScheduleAction): Promise<string> {
+/** `build`: runs the Schedule agent (server/scheduleRun); the rest change a week that's there. */
+export type ScheduleAction = { week: string } & ({ do: "build" } | { do: "invite" } | { do: "out"; shift: ShiftRef } | { do: "take"; shift: ShiftRef; name: string });
+export async function fromKoreFi(a: Exclude<ScheduleAction, { do: "build" }>): Promise<string> {
   touch();
   const ctx = await context();
   return change((store) => {
@@ -325,7 +326,7 @@ export async function fromKoreFi(a: ScheduleAction): Promise<string> {
 }
 
 /** What a manager does from the phone app: the same steps, at their own outlets only. `outlets` empty: every outlet. */
-export async function fromPhone(a: ManagerShiftAction, outlets: string[]): Promise<string> {
+export async function fromPhone(a: Exclude<ManagerShiftAction, { do: "build" }>, outlets: string[]): Promise<string> {
   touch();
   const ctx: Ctx = { ...(await context()), outlets: outlets.length ? outlets : undefined };
   return change((store) => managerDoes(store, a, withWhatsApp(ctx, store, sendToPhone(store))));
