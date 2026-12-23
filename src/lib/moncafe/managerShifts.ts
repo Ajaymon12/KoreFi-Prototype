@@ -20,6 +20,7 @@ export type PhoneWeek = { start: string; label: string; when: "this" | "next" | 
 export type ManagerShifts = { weeks: PhoneWeek[]; lates: LateSeen[]; gaps: Gap[]; asks: Ask[]; canSend: boolean; last?: string };
 
 export type ManagerShiftAction =
+  | { do: "build"; week: string }
   | { do: "invite"; week: string }
   | { do: "out" | "mine" | "covered" | "next"; week: string; shift: ShiftRef }
   | { do: "take"; week: string; shift: ShiftRef; name: string }

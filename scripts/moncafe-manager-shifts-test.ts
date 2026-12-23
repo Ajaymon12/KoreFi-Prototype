@@ -26,7 +26,7 @@ async function main() {
     const log: string[] = [];
     const ctx: Ctx = { knowledge: STARTER, bots: new Map(), now, chat: "owner", chatFor: () => "owner", outlets: [here], io: { manager: async (_c, h) => log.push(h), editManager: async () => {}, group: async (h) => void log.push(h), staff: async (_p, h) => void log.push(h) } };
     const view = (outlets = [here], at = now) => managerView(store, outlets, { knowledge: STARTER, bots: ctx.bots, now: at, canSend: true });
-    return { store, ctx, log, view, does: (a: ManagerShiftAction) => managerDoes(store, a, ctx) };
+    return { store, ctx, log, view, does: (a: Exclude<ManagerShiftAction, { do: "build" }>) => managerDoes(store, a, ctx) };
   };
 
   // Only their outlets, everywhere.
@@ -61,7 +61,7 @@ async function main() {
   // Another manager's outlet: refused, and nothing changes or is sent.
   const other = t.store.weeks[week].shifts.find((x) => x.outlet === there && x.person)!;
   const [saved, sent] = [JSON.stringify(t.store), t.log.length];
-  for (const a of [{ do: "out", week, shift: refOf(other) }, { do: "take", week, shift: refOf(other), name: who }, { do: "mine", week, shift: refOf(other) }] as ManagerShiftAction[]) assert.match(await t.does(a), /Another manager/, a.do);
+  for (const a of [{ do: "out", week, shift: refOf(other) }, { do: "take", week, shift: refOf(other), name: who }, { do: "mine", week, shift: refOf(other) }] as Parameters<typeof t.does>[0][]) assert.match(await t.does(a), /Another manager/, a.do);
   t.store.dayOffs.push({ id: "d1", person: other.person!, date: other.date, state: "open" } as never);
   assert.deepEqual(t.view().asks, []);
   assert.equal(t.view([there]).asks[0].id, "d1");

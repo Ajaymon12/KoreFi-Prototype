@@ -62,7 +62,7 @@ export function managerView(store: Store, outlets: string[], o: { knowledge: Kno
 }
 
 /** One tap. `ctx.outlets` keeps it to their outlets. Returns what happened. */
-export async function managerDoes(store: Store, a: ManagerShiftAction, ctx: Ctx): Promise<string> {
+export async function managerDoes(store: Store, a: Exclude<ManagerShiftAction, { do: "build" }>, ctx: Ctx): Promise<string> {
   switch (a.do) {
     case "invite":
       return inviteStaff(store, a.week, ctx);
@@ -91,7 +91,7 @@ export function actionFrom(v: unknown): ManagerShiftAction | null {
   if (!a || typeof a !== "object") return null;
   if (a.do === "answer") return (a.kind === "swap" || a.kind === "off") && text(a.id) && typeof a.yes === "boolean" ? { do: "answer", kind: a.kind, id: a.id as string, yes: a.yes } : null;
   if (!text(a.week)) return null;
-  if (a.do === "invite") return { do: "invite", week: a.week as string };
+  if (a.do === "build" || a.do === "invite") return { do: a.do, week: a.week as string } as ManagerShiftAction;
   const s = a.shift;
   if (!s || !["date", "outlet", "part", "role"].every((k) => text(s[k])) || !(s.person === null || text(s.person))) return null;
   const shift = refOf(s as never);

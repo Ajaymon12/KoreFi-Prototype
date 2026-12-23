@@ -12,6 +12,7 @@ import { whoCanTake, type ScheduleAction } from "./invites";
 import { withKnowledge } from "./knowledge";
 import { localDay } from "./phrases";
 import { dayText, shiftText } from "./schedule";
+import { NO_STAFF_LIST, toBuild, type ToBuild } from "./scheduleRun";
 import { scheduleView as wholeView, type ScheduleView, type WeekView } from "./weeks";
 
 /** What the dashboard beside the chat shows. No outlets: all of them. */
@@ -20,11 +21,11 @@ export type ScheduleAnswer = { text: string; view?: ScheduleFilter; buttons?: { 
 
 const INSTRUCTIONS =
   "You answer a restaurant owner's questions about their staff schedule, in KoreFi's chat. Use only the schedule given. Reply with one JSON object and nothing else:\n" +
-  '{"answer": string, "look"?: "YYYY-MM-DD", "view"?: {"week"?: "YYYY-MM-DD", "outlets"?: string[]}, "change"?: {"do": "cover" | "out" | "invite", "person"?: string, "date"?: "YYYY-MM-DD", "to"?: string}}\n' +
+  '{"answer": string, "look"?: "YYYY-MM-DD", "view"?: {"week"?: "YYYY-MM-DD", "outlets"?: string[]}, "change"?: {"do": "cover" | "out" | "invite" | "build", "person"?: string, "date"?: "YYYY-MM-DD", "to"?: string}}\n' +
   "answer: 1 to 3 short plain sentences, the direct answer first. No markdown, no emoji. Write dates like Mon, Dec 7. If the schedule can't answer it, say so and say what you can answer.\n" +
   "look: you're given one week in full, and can open any other listed week. If the question is about another listed week, reply with only {\"look\": its Monday} and you'll be asked again with that week. Never say you don't have a listed week.\n" +
   "view: only when they want to see or filter the dashboard. outlets: the full names to show, or [] for all. To leave outlets out, list the others. week: a listed week's Monday.\n" +
-  "change: when they ask for a change, or who could take someone's shift. cover: someone else should take a person's shift (to: who, if they said). Use it for every \"who can cover…\" question too: KoreFi then works out who is free and shows the names. out: a person can't work. invite: send staff their shifts. person: the full name from the schedule. You can't make changes yourself, so never say one is done.\n" +
+  "change: when they ask for a change, or who could take someone's shift. cover: someone else should take a person's shift (to: who, if they said). Use it for every \"who can cover…\" question too: KoreFi then works out who is free and shows the names. out: a person can't work. invite: send staff their shifts. build: run the schedule agent now to make next week's schedule (also when they say yes to that). person: the full name from the schedule. You can't make changes yourself, so never say one is done.\n" +
   "If they ask when the schedule agent runs or sends, or to change that time, say they can write it like \"Run it every Thursday at 9 AM\" and you'll offer a button to change it. Don't say you can't.\n" +
   "Don't rank or judge anyone by sick days.";
 
@@ -45,6 +46,14 @@ function weekText(w: WeekView): string {
   return `Week of ${w.weekLabel} (${w.weekStart}), ${w.past ? "already worked" : "the agent's schedule"}, labor target ${w.target}:\n${lines.join("\n")}${w.busy?.length ? `\nBusy and quiet days:\n${w.busy.map((b) => b.text).join("\n")}` : ""}`;
 }
 
+/** Before there's any schedule. The knowledge base (hours, managers, staff per shift, rules) still answers a lot. */
+const NO_WEEK =
+  "You are KoreFi, talking with a restaurant manager in the Shifts chat. No staff schedule has been built yet. Reply with one JSON object and nothing else:\n" +
+  '{"answer": string, "change"?: {"do": "build"}}\n' +
+  "answer: 1 to 3 short plain sentences that answer what they just said, using the conversation. No markdown, no emoji. Don't repeat an earlier answer word for word.\n" +
+  "You can answer about opening hours, managers, how many people each shift needs and the schedule rules, from the knowledge base. You can't know who is working, who can cover or who has answered until a schedule is built: say that, and what you can do instead. If a message is vague, say what's missing and ask what they'd like. Never make up names or shifts.\n" +
+  "change: only when they ask you to run the schedule agent or make the schedule, or say yes to that. KoreFi then shows a button that does it. Never say it's running or done, and never tell them to run it themselves.";
+
 type Said = { answer?: string; look?: string; view?: ScheduleFilter; change?: { do?: string; person?: string; date?: string; to?: string } };
 /** The model's JSON, with or without a code fence. Plain text is taken as the answer. */
 export function parseSaid(text: string): Said {
@@ -56,6 +65,13 @@ export function parseSaid(text: string): Said {
 }
 
 const first = (n: string) => n.split(" ")[0];
+
+/** Building next week, as a button, or why it can't be done. */
+export function offerBuild(b: ToBuild | null): ScheduleAnswer {
+  if (!b) return { text: "Next week is already built, so there’s nothing to run." };
+  if (!b.staffList) return { text: `I can’t build ${b.label} yet. ${NO_STAFF_LIST}` };
+  return { text: `I can build next week, ${b.label}, now. It takes up to a minute and covers every outlet. Staff aren’t messaged until someone sends the invites.`, buttons: [{ label: "Build next week", action: { do: "build", week: b.week } }] };
+}
 
 /** A wanted change as buttons, or why it can't be done. */
 export async function offer(c: NonNullable<Said["change"]>, v: ScheduleView): Promise<ScheduleAnswer> {
@@ -108,34 +124,40 @@ export function narrow(v: ScheduleView, outlets: string[]): ScheduleView {
 export async function askSchedule(question: string, history: Turn[], seen: ScheduleFilter = {}, now = new Date(), only: string[] = [], model: ChatModelId = "free"): Promise<ScheduleAnswer> {
   const scheduleView = async (week: string | undefined, at: Date) => narrow(await wholeView(week, at), only);
   let v = await scheduleView(seen.week, now);
-  if (!v.week) return { text: "There's no schedule yet. Run the Schedule generation agent to build one." };
-  const instructions = await withKnowledge(INSTRUCTIONS);
+  const instructions = await withKnowledge(v.week ? INSTRUCTIONS : NO_WEEK);
+  const today = `Today is ${now.toDateString()} (${localDay(now)}).`;
+  const talk = `${history.length ? `Conversation so far:\n${history.slice(-6).map((t) => `${t.role === "user" ? "Owner" : "KoreFi"}: ${t.text}`).join("\n")}\n\n` : ""}Owner: ${question}`;
+  const reply = async (prompt: string) => {
+    const claude = model === "free" ? null : await askClaude(model, prompt, instructions);
+    if (claude) return parseSaid(claude);
+    // The AI service is sometimes busy for a moment.
+    const { text } = await ask({ instructions, prompt }).catch(async () => {
+      await new Promise((r) => setTimeout(r, 1500));
+      return ask({ instructions, prompt });
+    });
+    return parseSaid(text);
+  };
+  if (!v.week) {
+    const next = await toBuild(now);
+    const can = !next ? "Building a schedule isn't set up for this restaurant yet." : next.staffList ? `You can offer to build next week, ${next.label}.` : `Next week, ${next.label}, can't be built yet. ${NO_STAFF_LIST}`;
+    const r = await reply(`${today}\n${only.length ? `They manage: ${only.join(", ")}.\n` : ""}${can}\n\n${talk}`);
+    if (r.change?.do === "build" && next) return offerBuild(next);
+    return { text: r.answer?.trim() || "I couldn't work that out. Try asking another way." };
+  }
   const before = v.week.weekStart;
   const named = weekNamed(question, v.weeks);
   if (named && named !== before) {
     const other = await scheduleView(named, now);
     if (other.week) v = other;
   }
-  const said = async () => {
-    const input = {
-      instructions,
-      prompt: `Today is ${now.toDateString()} (${localDay(now)}).\nWeeks you can look at: ${v.weeks.map((w) => `${w.label} (${w.start})`).join(", ")}\n\n${weekText(v.week!)}\n\n${history.length ? `Conversation so far:\n${history.slice(-6).map((t) => `${t.role === "user" ? "Owner" : "KoreFi"}: ${t.text}`).join("\n")}\n\n` : ""}Owner: ${question}`,
-    };
-    const claude = model === "free" ? null : await askClaude(model, input.prompt, instructions);
-    if (claude) return parseSaid(claude);
-    // The AI service is sometimes busy for a moment.
-    const { text } = await ask(input).catch(async () => {
-      await new Promise((r) => setTimeout(r, 1500));
-      return ask(input);
-    });
-    return parseSaid(text);
-  };
+  const said = () => reply(`${today}\nWeeks you can look at: ${v.weeks.map((w) => `${w.label} (${w.start})`).join(", ")}\n\n${weekText(v.week!)}\n\n${talk}`);
   let r = await said();
   if (r.look && r.look !== v.week!.weekStart && v.weeks.some((w) => w.start === r.look)) {
     v = await scheduleView(r.look, now);
     r = await said();
   }
   const moved = v.week!.weekStart !== before;
+  if (r.change?.do === "build") return offerBuild(await toBuild(now));
   if (r.change?.do) return { ...(await offer(r.change, v)), ...(moved && { view: { week: v.week!.weekStart, outlets: seen.outlets } }) };
   const outlets = Array.isArray(r.view?.outlets) ? r.view.outlets.filter((n) => v.week!.outlets.some((o) => o.name === n)) : undefined;
   const week = v.weeks.some((w) => w.start === r.view?.week) ? r.view!.week : v.week!.weekStart;

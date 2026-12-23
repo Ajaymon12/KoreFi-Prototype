@@ -36,6 +36,7 @@ Ask (beside the tabs) sends a question to the right chat. You (the round button)
 | Order amounts | Worked out from the real count | A shelf amount for each item: now it only gets back to the minimum |
 | Approving an order | Practice, nothing is sent | The supplier's email address, and the manager's yes to send |
 | Shifts, late staff, cover, invites, replies | Real, from the Schedule agent, only their outlets. Read again every 30 seconds while the app is open | A planned week. To message staff: Telegram connected, with a manager chat and the staff group |
+| The Shifts chat | Real: every message is answered by the AI, also before there is a schedule. Asked to run the Schedule agent, it shows a Build next week button (`server/scheduleRun.ts`, `scripts/moncafe-schedule-ask-test.ts`). A week that is already built is never built again from the chat | The Staff sheet connected in Integrations |
 | Requests | Real, when staff ask the Schedule agent on Telegram | Requests from the staff phone app, which is still a practice day |
 | Short delivery | Practice | Delivery checks saved on the server |
 | Alert when staff share a count | Real, also while the app is closed. For managers who are signed in and turned alerts on. On an iPhone, KoreFi must be on the home screen | |
