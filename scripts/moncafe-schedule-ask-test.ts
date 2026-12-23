@@ -41,7 +41,7 @@ async function main() {
   const chat = await import("../src/app/api/moncafe/manager/ask/route.api");
   const shifts = await import("../src/app/api/moncafe/manager/shifts/route.api");
   const [mine] = outlets;
-  for (const [email, role] of [["mgr@x.test", "manager"], ["staff@x.test", "staff"]]) tables.mc_connections.push({ id: email, org: "moncafe", piece: "workspace-person", name: email, secret: "", meta: { name: "Test", role, outlets: [mine] }, created_at: "2026-01-01T00:00:00Z" });
+  for (const [email, role, name, at] of [["mgr@x.test", "manager", "Priya", mine], ["staff@x.test", "staff", "Vikram", mine], ["far@x.test", "staff", "Farid", outlets[1]]]) tables.mc_connections.push({ id: email, org: "moncafe", piece: "workspace-person", name: email, secret: "", meta: { name, role, outlets: [at] }, created_at: "2026-01-01T00:00:00Z" });
   const headers = async (who: string) => ({ host: "localhost", cookie: `kf_gate=${encodeURIComponent(await makeSession(who))}` });
   type Answer = { text: string; buttons?: { label: string; action: { do: string; week: string } }[]; error?: string };
   const history: { role: string; text: string }[] = [];
@@ -69,13 +69,18 @@ async function main() {
   await ask("How many baristas do we need on a weekend morning?", { answer: "Two." });
   assert.ok(asked.length === 2 && asked[1].includes("Tell me"));
 
+  // Who works here comes from Users and access: their outlet only, and no emails.
+  const team = await ask("Who are my staff, and who is the manager?", { answer: "Vikram. Priya is the manager." });
+  assert.ok(asked.at(-1)!.includes("Vikram") && asked.at(-1)!.includes("Priya") && !asked.at(-1)!.includes("Farid") && !asked.at(-1)!.includes("@x.test"));
+  if (live) assert.ok(/Vikram/.test(team.text) && /Priya/.test(team.text), team.text);
+
   // Nothing to build it from: says what's missing, with no button that would only fail.
   const cant = await ask("Can you run it for me", { change: { do: "build" } });
-  assert.ok(!cant.buttons && /staff list/i.test(cant.text), cant.text);
+  assert.ok(!cant.buttons && /job, days and hours/i.test(cant.text), cant.text);
 
   // With the staff list: a button. Asking built nothing.
   tables.mc_connections.push({ id: "sheet1", org: "moncafe", piece: "google-sheets", name: "Staff", secret: "", meta: { sheetUrl: "https://docs.google.com/spreadsheets/d/abcdefghijklmnopqrstuvwxyz0123456789/edit" }, created_at: "2026-01-01T00:00:00Z" });
-  const can = await ask("I connected the staff list. Can you run it for me?", { change: { do: "build" } });
+  const can = await ask("I connected the staff sheet. Can you run it for me?", { change: { do: "build" } });
   assert.equal(can.buttons?.[0].action.do, "build", can.text);
   assert.equal(tables.mc_runs.length, 0);
   const a = can.buttons![0].action;

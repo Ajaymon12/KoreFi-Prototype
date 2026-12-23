@@ -11,6 +11,9 @@ import type { Turn } from "./assistant";
 import { whoCanTake, type ScheduleAction } from "./invites";
 import { withKnowledge } from "./knowledge";
 import { localDay } from "./phrases";
+import { openInvites } from "./links";
+import { listPeople } from "./people";
+import { outletsText, sharesOutlet } from "../people";
 import { dayText, shiftText } from "./schedule";
 import { NO_STAFF_LIST, toBuild, type ToBuild } from "./scheduleRun";
 import { scheduleView as wholeView, type ScheduleView, type WeekView } from "./weeks";
@@ -20,7 +23,7 @@ export type ScheduleFilter = { week?: string; outlets?: string[] };
 export type ScheduleAnswer = { text: string; view?: ScheduleFilter; buttons?: { label: string; action: ScheduleAction }[] };
 
 const INSTRUCTIONS =
-  "You answer a restaurant owner's questions about their staff schedule, in KoreFi's chat. Use only the schedule given. Reply with one JSON object and nothing else:\n" +
+  "You answer a restaurant owner's questions about their staff schedule, in KoreFi's chat. Use only the schedule, and the staff and managers, given. Reply with one JSON object and nothing else:\n" +
   '{"answer": string, "look"?: "YYYY-MM-DD", "view"?: {"week"?: "YYYY-MM-DD", "outlets"?: string[]}, "change"?: {"do": "cover" | "out" | "invite" | "build", "person"?: string, "date"?: "YYYY-MM-DD", "to"?: string}}\n' +
   "answer: 1 to 3 short plain sentences, the direct answer first. No markdown, no emoji. Write dates like Mon, Dec 7. If the schedule can't answer it, say so and say what you can answer.\n" +
   "look: you're given one week in full, and can open any other listed week. If the question is about another listed week, reply with only {\"look\": its Monday} and you'll be asked again with that week. Never say you don't have a listed week.\n" +
@@ -51,8 +54,17 @@ const NO_WEEK =
   "You are KoreFi, talking with a restaurant manager in the Shifts chat. No staff schedule has been built yet. Reply with one JSON object and nothing else:\n" +
   '{"answer": string, "change"?: {"do": "build"}}\n' +
   "answer: 1 to 3 short plain sentences that answer what they just said, using the conversation. No markdown, no emoji. Don't repeat an earlier answer word for word.\n" +
-  "You can answer about opening hours, managers, how many people each shift needs and the schedule rules, from the knowledge base. You can't know who is working, who can cover or who has answered until a schedule is built: say that, and what you can do instead. If a message is vague, say what's missing and ask what they'd like. Never make up names or shifts.\n" +
+  "You can answer about opening hours, managers, how many people each shift needs and the schedule rules, from the knowledge base, and about who the staff and managers are, from Users and access. You can't know who is working on a day, who can cover or who has answered until a schedule is built: say that, and what you can do instead. If a message is vague, say what's missing and ask what they'd like. Never make up names or shifts.\n" +
   "change: only when they ask you to run the schedule agent or make the schedule, or say yes to that. KoreFi then shows a button that does it. Never say it's running or done, and never tell them to run it themselves.";
+
+/** Settings → Users and access: the staff and managers at these outlets (empty: all), invited ones too. No emails. */
+export async function teamText(only: string[]): Promise<string> {
+  const [people, invites] = await Promise.all([listPeople(), openInvites()]);
+  const here = new Set(people.map((p) => p.email));
+  const all = [...people.map((p) => ({ ...p, invited: false })), ...invites.filter((i) => !here.has(i.email)).map((i) => ({ ...i, invited: true }))];
+  const names = (role: "manager" | "staff") => all.filter((p) => p.role === role && sharesOutlet({ outlets: only }, p)).map((p) => `${p.name} (${p.outlets.length ? p.outlets.join(", ") : outletsText(p).toLowerCase()}${p.invited ? "; invited, hasn't signed in yet" : ""})`).join("; ") || "none added yet";
+  return `Staff and managers, from Users and access. For who works here and who manages an outlet this is right, even where the schedule or the knowledge base names someone else. It doesn't say anyone's job, days or hours.\nManagers: ${names("manager")}\nStaff: ${names("staff")}`;
+}
 
 type Said = { answer?: string; look?: string; view?: ScheduleFilter; change?: { do?: string; person?: string; date?: string; to?: string } };
 /** The model's JSON, with or without a code fence. Plain text is taken as the answer. */
@@ -124,8 +136,12 @@ export function narrow(v: ScheduleView, outlets: string[]): ScheduleView {
 export async function askSchedule(question: string, history: Turn[], seen: ScheduleFilter = {}, now = new Date(), only: string[] = [], model: ChatModelId = "free"): Promise<ScheduleAnswer> {
   const scheduleView = async (week: string | undefined, at: Date) => narrow(await wholeView(week, at), only);
   let v = await scheduleView(seen.week, now);
-  const instructions = await withKnowledge(v.week ? INSTRUCTIONS : NO_WEEK);
-  const today = `Today is ${now.toDateString()} (${localDay(now)}).`;
+  const [instructions, team] = await Promise.all([
+    withKnowledge(v.week ? INSTRUCTIONS : NO_WEEK),
+    // The schedule can still be answered from without it.
+    teamText(only).catch((e) => (console.warn("[moncafe] people not read:", e instanceof Error ? e.message : e), "")),
+  ]);
+  const today = `Today is ${now.toDateString()} (${localDay(now)}).\n${team}`;
   const talk = `${history.length ? `Conversation so far:\n${history.slice(-6).map((t) => `${t.role === "user" ? "Owner" : "KoreFi"}: ${t.text}`).join("\n")}\n\n` : ""}Owner: ${question}`;
   const reply = async (prompt: string) => {
     const claude = model === "free" ? null : await askClaude(model, prompt, instructions);
@@ -139,7 +155,7 @@ export async function askSchedule(question: string, history: Turn[], seen: Sched
   };
   if (!v.week) {
     const next = await toBuild(now);
-    const can = !next ? "Building a schedule isn't set up for this restaurant yet." : next.staffList ? `You can offer to build next week, ${next.label}.` : `Next week, ${next.label}, can't be built yet. ${NO_STAFF_LIST}`;
+    const can = !next ? "Building a schedule isn't set up for this restaurant yet." : next.staffList ? `You can offer to build next week, ${next.label}.` : `Next week, ${next.label}, can't be built yet, so never offer to build it. ${NO_STAFF_LIST}`;
     const r = await reply(`${today}\n${only.length ? `They manage: ${only.join(", ")}.\n` : ""}${can}\n\n${talk}`);
     if (r.change?.do === "build" && next) return offerBuild(next);
     return { text: r.answer?.trim() || "I couldn't work that out. Try asking another way." };
