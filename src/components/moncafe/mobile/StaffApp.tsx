@@ -22,6 +22,7 @@ import { StaffFirstRun } from "./StaffFirstRun";
 import { Opening } from "./Summary";
 import { Art, staff } from "./staffParts";
 import { ManagerApp, MANAGER_KEY } from "./ManagerApp";
+import { liveSheet } from "./liveSheet";
 import { AskSheet, BuildingNext, Chats, DayOffSheet, ManagerLooking, PracticeSheet, Shifts, STAFF_TABS, TabBar, Today, You, type TabId } from "./StaffTabs";
 
 type Kept = { email: string; state: StaffState; count: CountCallReply | null };
@@ -77,6 +78,8 @@ function Day({ me }: { me: Me | null }) {
   // The newest of both, for what runs after a wait.
   const now = useRef(state);
   const sealed = useRef(saved?.count?.state ?? "");
+  /** The Google Sheet while they count. */
+  const [live] = useState(() => liveSheet());
 
   const [tab, setTab] = useState<TabId>(() => {
     try {
@@ -206,6 +209,7 @@ function Day({ me }: { me: Me | null }) {
       if (what === "ask") return r;
       sealed.current = r.state;
       setCount(r);
+      live.note(r);
       if (r.end && r.done) keepLastCount(outlet, r.items);
       return r;
     };
@@ -243,6 +247,7 @@ function Day({ me }: { me: Me | null }) {
       void wait("stock", async () => {
         try {
           if (!count?.end) await counting("end");
+          await live.stop();
           const { sheet } = await send<{ sheet?: "updated" | "failed" | "off" }>("/api/moncafe/stock", { state: sealed.current, only: "sheet" });
           apply({ do: "final", sheet });
         } catch (e) {
@@ -255,6 +260,7 @@ function Day({ me }: { me: Me | null }) {
       void wait("stock", async () => {
         try {
           if (!count?.end) await counting("end");
+          await live.stop();
           const { to, sheet } = await send<{ to?: string; sheet?: "updated" | "failed" | "off" }>("/api/moncafe/stock", { state: sealed.current });
           apply({ do: "shared", look: mayManage, to, sheet });
         } catch (e) {
@@ -305,6 +311,7 @@ function Day({ me }: { me: Me | null }) {
       return setRinging(true);
     }
     if (id === "count") {
+      void live.stop();
       sealed.current = "";
       setCount(null);
     }
@@ -316,6 +323,7 @@ function Day({ me }: { me: Me | null }) {
     void showAlert(r.alert);
   };
   const restart = () => {
+    void live.stop();
     sealed.current = "";
     setCount(null);
     set(fresh());
@@ -345,6 +353,7 @@ function Day({ me }: { me: Me | null }) {
   };
   /** Begins a new count when none is waiting, without the alert that announces one, and goes straight into it. */
   const begin = (how?: "voice" | "call") => {
+    void live.stop();
     sealed.current = "";
     setCount(null);
     set(moment(now.current, "count", new Date()).state);
@@ -479,7 +488,7 @@ function Day({ me }: { me: Me | null }) {
       )}
       {ringing && <Ringing outlet={state.outlet} onDecline={() => (setRinging(false), void apply({ do: "missed" }), open("shifts"))} onAccept={() => (setRinging(false), talk("shifts"))} />}
       {sheet === "ask" && <AskSheet state={state} onSend={{ text: sayTo, voice: (b, n) => sendNote("shifts", b, n) }} onClose={() => setSheet(null)} />}
-      {sheet === "practice" && <PracticeSheet outlet={state.outlet} onManager={mayManage ? toManager : undefined} onPick={happens} onRestart={restart} onClose={() => setSheet(null)} />}
+      {sheet === "practice" && <PracticeSheet outlet={state.outlet} beforeRestart={live.stop} onManager={mayManage ? toManager : undefined} onPick={happens} onRestart={restart} onClose={() => setSheet(null)} />}
       {sheet === "day-off" && <DayOffSheet from={new Date(Date.parse(state.date) + 86_400_000).toISOString().slice(0, 10)} onPick={(iso) => sayTo(dayOffText(iso))} onClose={() => setSheet(null)} />}
       {sheet === "voice" && <VoicePicker who={voice} onPick={(v) => (setVoice(v), keepVoice(v))} onClose={() => setSheet(null)} />}
       {sheet === "alerts" && (
