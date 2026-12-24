@@ -6,6 +6,7 @@
 import { useCallback, useEffect, useRef, useState, type CSSProperties } from "react";
 import { settled, type CountCallReply } from "@/lib/moncafe/countCall";
 import type { Me } from "@/lib/moncafe/people";
+import { useDemoLock } from "@/lib/moncafe/demoLock";
 import { act, chatName, dayOffText, first, hoursText, moment, newDay, openAsk, tick, unread, weekday, withUnit, type Action, type ChatId, type Effect, type MomentId, type StaffState } from "@/lib/moncafe/staffPractice";
 import type { Line } from "./countVoice";
 import { Fix, keepVoice, keptChatModel, keptHearing, keptVoice, VoicePicker, keepLastCount, keptLang, lastCount } from "./countSheets";
@@ -20,7 +21,7 @@ import { StaffChat } from "./StaffChat";
 import { StaffFirstRun } from "./StaffFirstRun";
 import { Art, staff } from "./staffParts";
 import { ManagerApp, MANAGER_KEY } from "./ManagerApp";
-import { AskSheet, Chats, DayOffSheet, ManagerLooking, PracticeSheet, Shifts, STAFF_TABS, TabBar, Today, You, type TabId } from "./StaffTabs";
+import { AskSheet, BuildingNext, Chats, DayOffSheet, ManagerLooking, PracticeSheet, Shifts, STAFF_TABS, TabBar, Today, You, type TabId } from "./StaffTabs";
 
 type Kept = { email: string; state: StaffState; count: CountCallReply | null };
 const KEY = "kf-staff-practice";
@@ -102,6 +103,8 @@ function Day({ me }: { me: Me | null }) {
   const [busy, setBusy] = useState<ChatId | null>(null);
   const [problem, setProblem] = useState("");
   const [sounds, setSounds] = useState<Record<number, string>>({});
+  /** Only the count is open, for a customer demo. */
+  const locked = useDemoLock();
   const [sheet, setSheet] = useState<"practice" | "day-off" | "voice" | "alerts" | "ask" | null>(null);
   const [fixing, setFixing] = useState<string | null>(null);
   const [banner, setBanner] = useState<{ chat: ChatId; title: string; body: string } | null>(null);
@@ -387,7 +390,7 @@ function Day({ me }: { me: Me | null }) {
     void wait("stock", async () => void apply({ do: "counted", reply: await fix() }));
   };
   const item = count?.items.find((i) => i.key === fixing);
-  const total = (Object.keys(state.chats) as ChatId[]).reduce((n, c) => n + unread(state, c), 0);
+  const total = (Object.keys(state.chats) as ChatId[]).reduce((n, c) => n + (locked && c !== "stock" ? 0 : unread(state, c)), 0);
   const toManager = () => (setSheet(null), go("in", () => setManaging(true)));
   const sayTo = (text: string) => sayIn("shifts", text);
   const listing = calling === "stock" && !!count?.listing;
@@ -434,11 +437,12 @@ function Day({ me }: { me: Me | null }) {
       ) : (
         <div className={staff.screen} style={signedIn && mayManage ? ({ "--top": "0px" } as CSSProperties) : undefined}>
           {signedIn && mayManage && <ManagerLooking onBack={toManager} />}
-          {tab === "today" && <Today state={state} onOpen={open} onCall={() => talk("stock")} onPractice={() => setSheet("practice")} onAsk={sayTo} />}
-          {tab === "shifts" && <Shifts state={state} onSay={sayTo} onDayOff={() => setSheet("day-off")} />}
+          {tab === "today" && <Today state={state} onOpen={open} onCall={() => talk("stock")} onStart={() => happens("count")} onPractice={() => setSheet("practice")} onAsk={sayTo} />}
+          {tab === "shifts" && locked && <BuildingNext title="Shifts" />}
+          {tab === "shifts" && !locked && <Shifts state={state} onSay={sayTo} onDayOff={() => setSheet("day-off")} />}
           {tab === "chats" && <Chats state={state} onOpen={open} />}
           {tab === "you" && <You state={state} me={me} alerts={alerts} voice={voice} problem={problem} install={<InstallGuide />} onAlerts={() => setSheet("alerts")} onShifts={() => setTab("shifts")} onHelp={() => open("shifts")} onVoice={() => setSheet("voice")} onPractice={() => setSheet("practice")} onSignOut={() => void signOut()} />}
-          <TabBar tabs={STAFF_TABS} tab={tab} badges={{ chats: total }} onTab={(t) => (setTab(t), setProblem(""))} onAsk={() => setSheet("ask")} />
+          <TabBar tabs={STAFF_TABS} tab={tab} badges={{ chats: total }} onTab={(t) => (setTab(t), setProblem(""))} onAsk={() => (locked ? open("stock") : setSheet("ask"))} />
         </div>
       )}
       {banner && !calling && !ringing && (

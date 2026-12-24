@@ -4,6 +4,7 @@
 import { CardTray, SearchBox, bad, good, grid, gridTable, headRowOf, nameCellOf, reportCard, rowCls, useScrolled } from "@/components/finance/reportParts";
 import { isLowLine, orderOf, type OutletStock, type StockLine } from "@/lib/moncafe/stock";
 import { cn } from "@/lib/utils";
+import { useLocked } from "./DemoLock";
 import { useState } from "react";
 
 const { title, sub, big } = reportCard;
@@ -29,13 +30,14 @@ function OutletCount({ o, items, scrolled }: { o: OutletStock; items: StockLine[
   const cell = cn(grid, "h-11 px-3 text-left align-middle tabular-nums");
   const figure = cn(cell, "text-right");
   const order = orderOf(o);
+  const locked = useLocked();
   const nameCell = nameCellOf(scrolled);
   return (
     <section aria-label={o.outlet} className="space-y-2">
       <div className="flex flex-wrap items-baseline gap-x-2 px-4">
         <h2 className="text-heading-sm text-(--color-text-primary)">{o.outlet}</h2>
         <span className="text-body-sm text-(--color-text-secondary)">
-          Counted by {o.by}, {when(o.at)}, {o.counted} of {o.items.length} items. {order ? `Order approved by ${order.by}, ${when(order.at)}. Not sent to the supplier.` : lowsOf(o).length ? "Waiting for a manager to approve the order." : "Nothing is low."}
+          Counted by {o.by}, {when(o.at)}, {o.counted} of {o.items.length} items. {order ? `Order approved by ${order.by}, ${when(order.at)}. ${locked ? "The supplier’s email is ready." : "Not sent to the supplier."}` : lowsOf(o).length ? "Waiting for a manager to approve the order." : "Nothing is low."}
         </span>
         {o.notes.length > 0 && <p className="w-full text-body-sm text-(--color-text-primary)">Notes from staff: {o.notes.join("; ")}</p>}
       </div>

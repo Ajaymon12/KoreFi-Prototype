@@ -13,6 +13,7 @@ import { FULL_COOKIE, worksAt, namesText, type Me, type TeamView } from "@/lib/m
 import { newDay, shortDay, weekday } from "@/lib/moncafe/staffPractice";
 import { COUNT_ITEMS } from "@/lib/moncafe/stockList";
 import { isLowLine, type OutletStock } from "@/lib/moncafe/stock";
+import { NEXT, useDemoLock } from "@/lib/moncafe/demoLock";
 import { keptChatModel, keptHearing } from "./countSheets";
 import { InstallGuide } from "./InstallGuide";
 import { AsksScreen, Done, GapScreen, InviteScreen, Muted, Nothing, OutletScreen, RealShifts, Screen, useShifts } from "./ManagerShifts";
@@ -21,7 +22,7 @@ import { Button, Card, css, Notice, RoundButton, Row, Sheet } from "./phoneParts
 import { alertsText, testManagerAlert, turnOnManagerAlerts } from "./staffAlerts";
 import { ChatScreen, Composer } from "./StaffChat";
 import { Art, clock, DateTile, Picture, staff, TabIcon } from "./staffParts";
-import { Asking, ChatRow, Heading, NowText, Page, TabBar } from "./StaffTabs";
+import { Asking, BuildingNext, ChatRow, LockedChat, Heading, NowText, Page, TabBar } from "./StaffTabs";
 import { useStock } from "../useStock";
 import { amount, LOW, StockAt, when } from "./stockParts";
 
@@ -88,7 +89,9 @@ export function ManagerApp({ counted, onBack, me, problem: trouble, onSignOut }:
   /** null: loading. "": couldn't. */
   const [team, setTeam] = useState<TeamView | null | "">(me ? null : PRACTICE_TEAM);
   /** The real schedule, unless they're trying the made-up one. */
-  const real = !!me && !practising(state);
+  /** Only the stock is open, for a customer demo. */
+  const locked = useDemoLock();
+  const real = locked || (!!me && !practising(state));
   const shifts = useShifts(!!me);
 
   const seeStock = (o: string) => {
@@ -183,12 +186,12 @@ export function ManagerApp({ counted, onBack, me, problem: trouble, onSignOut }:
   }, [banner]);
 
   // ── What needs them ──
-  const day: Item[] = todos(seen, stocks).map((t) => {
+  const day: Item[] = todos(seen, stocks).filter((t) => !locked || t.to === "stock").map((t) => {
     const o = t.to === "stock" ? stocks.find((x) => x.outlet === t.outlet) : undefined;
     const stock = t.to === "stock" || t.to === "delivery";
     return { key: `${t.to}|${o ? stockKey(o) : t.title}`, chat: stock ? "stock" : "shifts", title: t.title, detail: o ? `Shared ${when(o.at)}` : t.detail, facts: t.facts, go: t.go, art: stock ? "inventory-full" : "shifts-full", open: () => show(t.to, t.outlet) };
   });
-  const theirs = real && shifts.view ? shiftTodos(shifts.view).map((t) => ({ urgent: t.urgent, item: { ...t, chat: "shifts", art: "shifts-full", open: () => {
+  const theirs = real && !locked && shifts.view ? shiftTodos(shifts.view).map((t) => ({ urgent: t.urgent, item: { ...t, chat: "shifts", art: "shifts-full", open: () => {
     setSheet(null);
     setBanner(null);
     if (t.open.at === "shifts") return setViews([]), setTab("shifts");
@@ -353,8 +356,8 @@ export function ManagerApp({ counted, onBack, me, problem: trouble, onSignOut }:
         <OrderScreen key={stockKey(ordering)} s={seen} stock={ordering} act={act} approve={approve} onBack={back} />
       ) : (
         <>
-          {tab === "today" && <Today s={seen} real={real} items={items} stocks={stocks} loading={!all && !stockProblem} problem={stockProblem} aside={<div className="flex items-center gap-2"><button type="button" className={staff.practice} onClick={() => setSheet("practice")}>Practice</button>{profile}</div>} trying={trying} onAlerts={me && alerts !== "On" ? () => setSheet("alerts") : undefined} onStock={seeStock} />}
-          {tab === "shifts" && (real ? <RealShifts s={shifts} aside={profile} onOutlet={(week, o) => push({ at: "real-outlet", week, outlet: o })} onGap={toGap} onAsks={() => push({ at: "real-asks" })} onInvite={(week) => push({ at: "real-invite", week })} onFull={openFull} onPractice={() => setSheet("practice")} /> : <Shifts s={state} aside={profile} trying={trying} onShow={show} onOutlet={(o) => push({ at: "outlet", outlet: o })} />)}
+          {tab === "today" && <Today s={seen} real={real} items={items} stocks={stocks} loading={!all && !stockProblem} problem={stockProblem} aside={<div className="flex items-center gap-2">{!locked && <button type="button" className={staff.practice} onClick={() => setSheet("practice")}>Practice</button>}{profile}</div>} trying={trying} onAlerts={me && alerts !== "On" ? () => setSheet("alerts") : undefined} onStock={seeStock} />}
+          {tab === "shifts" && (locked ? <BuildingNext title="Shifts" aside={profile} /> : real ? <RealShifts s={shifts} aside={profile} onOutlet={(week, o) => push({ at: "real-outlet", week, outlet: o })} onGap={toGap} onAsks={() => push({ at: "real-asks" })} onInvite={(week) => push({ at: "real-invite", week })} onFull={openFull} onPractice={() => setSheet("practice")} /> : <Shifts s={state} aside={profile} trying={trying} onShow={show} onOutlet={(o) => push({ at: "outlet", outlet: o })} />)}
           {tab === "stock" && (
             <Page title="Stock" detail={s?.outlet} aside={profile}>
               <div className="flex flex-col gap-3 px-4">
@@ -371,14 +374,15 @@ export function ManagerApp({ counted, onBack, me, problem: trouble, onSignOut }:
           {tab === "chats" && (
             <Page title="Chats" detail={outletCount(state)} aside={profile}>
               <div className="px-4">
-                {(Object.keys(MANAGER_CHATS) as ManagerChatId[]).sort((a, b) => (chats.msgs[b].at(-1)?.at ?? 0) - (chats.msgs[a].at(-1)?.at ?? 0)).map((id) => {
+                {(Object.keys(MANAGER_CHATS) as ManagerChatId[]).filter((id) => !locked || id === "stock").sort((a, b) => (chats.msgs[b].at(-1)?.at ?? 0) - (chats.msgs[a].at(-1)?.at ?? 0)).map((id) => {
                   const m = chats.msgs[id].at(-1);
                   return <ChatRow key={id} name={MANAGER_CHATS[id]} art={id === "shifts" ? "shifts-small" : "inventory-small"} said={m?.text?.split("\n")[0] ?? "Voice note"} at={m?.at} unread={unreadIn(chats, id)} onOpen={() => openChat(id)} />;
                 })}
+                {locked && <LockedChat name={MANAGER_CHATS.shifts} art="shifts-small" />}
               </div>
             </Page>
           )}
-          <TabBar tabs={TABS} tab={tab} badges={{ today: items.length, chats: unreadIn(chats, "shifts") + unreadIn(chats, "stock") }} onTab={setTab} onAsk={() => setSheet("ask")} />
+          <TabBar tabs={TABS} tab={tab} badges={{ today: items.length, chats: (locked ? 0 : unreadIn(chats, "shifts")) + unreadIn(chats, "stock") }} onTab={setTab} onAsk={() => (locked ? openChat("stock") : setSheet("ask"))} />
         </>
       )}
       {banner && (
@@ -419,14 +423,15 @@ const TryingOut = ({ onStop }: { onStop: () => void }) => (
 );
 
 function YouScreen({ name, me, team, alerts, trouble, onTeam, onAlerts, onPractice, onStaff, onLeave, onBack }: { name: string; me: Me | null; team: TeamView | null | ""; alerts: string; trouble: string; onTeam: () => void; onAlerts: () => void; onPractice: () => void; onStaff: () => void; onLeave: () => void; onBack: () => void }) {
+  const locked = useDemoLock();
   return (
     <Screen title={name} detail={me ? `Manager, ${me.email}` : "Manager, practice"} onBack={onBack} actions={me && <Button kind="glass" onClick={onLeave}>Sign out</Button>}>
       <div className={staff.plain}>
-        <Row icon={UsersRound} title="Your team" detail={team ? `${team.staff.length} staff at ${team.outlets.length === 1 ? team.outlets[0] : `${team.outlets.length} outlets`}` : team === null ? "Loading" : "Couldn’t load it. Open KoreFi again."} onClick={team ? onTeam : undefined} />
+        <Row icon={UsersRound} title="Your team" detail={locked ? NEXT : team ? `${team.staff.length} staff at ${team.outlets.length === 1 ? team.outlets[0] : `${team.outlets.length} outlets`}` : team === null ? "Loading" : "Couldn’t load it. Open KoreFi again."} onClick={team && !locked ? onTeam : undefined} />
         {me && <Row icon={Bell} title="Alerts" detail={alerts === "On" ? "On, when staff share a stock count" : alerts} onClick={onAlerts} />}
-        <Row icon={ClipboardList} title="Practice" detail="Try a late shift, a request or an order" onClick={onPractice} />
-        {me && <Row icon={Monitor} title="Full workspace" detail="Agents, dashboards and settings. Best on a computer" onClick={openFull} />}
-        <Row icon={Smartphone} title={me ? "Try the staff app" : "Back to the staff app"} detail="A practice day, as Nora" onClick={onStaff} />
+        {!locked && <Row icon={ClipboardList} title="Practice" detail="Try a late shift, a request or an order" onClick={onPractice} />}
+        {me && !locked && <Row icon={Monitor} title="Full workspace" detail="Agents, dashboards and settings. Best on a computer" onClick={openFull} />}
+        <Row icon={Smartphone} title={me ? "Try the staff app" : "Back to the staff app"} detail={locked ? "What staff see when they count" : "A practice day, as Nora"} onClick={onStaff} />
       </div>
       <InstallGuide />
       {trouble && <Notice title={trouble} />}
@@ -778,12 +783,14 @@ function DeliveryScreen({ s, act, onBack }: { s: ManagerState; act: Act; onBack:
 
 /** Under the count: the order still to check, or what was approved. */
 function AfterCount({ s, stock, onOpen }: { s: ManagerState; stock: OutletStock; onOpen: () => void }) {
+  const locked = useDemoLock();
   const o = s.orders[stock.id];
-  if (o) return <div className="mt-1 border-t border-[#e9e5e2]"><Row title="Order approved" detail={isSample(stock) ? `${clock(o.at)}. Practice, not sent` : `${clock(o.at)}, by ${stock.order?.by}. Not sent to the supplier`} onClick={onOpen} /></div>;
+  if (o) return <div className="mt-1 border-t border-[#e9e5e2]"><Row title="Order approved" detail={isSample(stock) ? `${clock(o.at)}. Practice, not sent` : `${clock(o.at)}, by ${stock.order?.by}. ${locked ? "The supplier’s email is ready" : "Not sent to the supplier"}`} onClick={onOpen} /></div>;
   return stock.items.some(isLowLine) ? <Button kind="orange" className="mt-2" onClick={onOpen}>Check the order</Button> : null;
 }
 
 function OrderScreen({ s, stock, act, approve, onBack }: { s: ManagerState; stock: OutletStock; act: Act; /** Gives back what to say about the Google Sheet. */ approve: (stock: OutletStock, cases: Record<string, number>) => Promise<string>; onBack: () => void }) {
+  const locked = useDemoLock();
   const [all] = useState(() => orderLines(stock));
   const [cases, setCases] = useState<Record<string, number>>(() => Object.fromEntries(all.filter((l) => l.cases).map((l) => [l.line.key, l.cases])));
   const [sheet, setSheet] = useState<"add" | "send" | null>(null);
@@ -811,7 +818,7 @@ function OrderScreen({ s, stock, act, approve, onBack }: { s: ManagerState; stoc
   return (
     <Screen
       title={order ? "Order approved" : `Order for ${stock.outlet}`}
-      detail={order ? isSample(stock) ? `${stock.outlet}, ${clock(order.at)}. This is practice, so nothing was sent to ${suppliers}.` : `${stock.outlet}, ${clock(order.at)}, by ${stock.order?.by}. Saved, not sent to ${suppliers}.${said && ` ${said}`}` : `From ${isSample(stock) ? "a sample count" : `${firstName(stock.by)}’s count`}, ${when(stock.at)}. Enough to get back to the minimum.`}
+      detail={order ? isSample(stock) ? `${stock.outlet}, ${clock(order.at)}. This is practice, so nothing was sent to ${suppliers}.` : `${stock.outlet}, ${clock(order.at)}, by ${stock.order?.by}. ${locked ? `The email to ${suppliers} is ready.` : `Saved, not sent to ${suppliers}.`}${said && ` ${said}`}` : `From ${isSample(stock) ? "a sample count" : `${firstName(stock.by)}’s count`}, ${when(stock.at)}. Enough to get back to the minimum.`}
       onBack={onBack}
       actions={
         order ? undefined : (
@@ -856,7 +863,7 @@ function OrderScreen({ s, stock, act, approve, onBack }: { s: ManagerState; stoc
       {sheet === "send" && (
         <Sheet title={`Approve the order for ${suppliers}?`} detail={`${stock.outlet}, ${items}`} onClose={() => setSheet(null)}>
           <div className={css.rows}>{chosen.map((l) => <Row key={l.line.key} title={l.line.name} value={casesText(l, picked[l.line.key])} />)}</div>
-          <Muted>{isSample(stock) ? `This is practice: nothing is sent to ${suppliers} yet.` : `This saves your approval. Nothing is sent to ${suppliers} yet.`}</Muted>
+          <Muted>{isSample(stock) ? `This is practice: nothing is sent to ${suppliers} yet.` : locked ? `This saves your approval and gets the email to ${suppliers} ready.` : `This saves your approval. Nothing is sent to ${suppliers} yet.`}</Muted>
           {problem && <Notice title={problem} />}
           <Button kind="orange" disabled={saving} onClick={() => void yes()}>{saving ? "Saving" : "Yes, approve it"}</Button>
         </Sheet>
