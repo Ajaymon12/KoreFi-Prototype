@@ -52,7 +52,7 @@ function Open({ m, onBack }: { m: SupplierEmail; onBack: () => void }) {
             <p className="text-[12px] text-[#5f6368]">to {SUPPLIER}</p>
           </div>
         </div>
-        <div className="mt-6 space-y-4 text-[15px] leading-6 text-[#1f1f1f]">
+        {m.text ? <p className="mt-6 text-[15px] leading-6 [overflow-wrap:anywhere] whitespace-pre-line text-[#1f1f1f]">{m.text}</p> : <div className="mt-6 space-y-4 text-[15px] leading-6 text-[#1f1f1f]">
           <p>{m.hello}</p>
           <p>{m.intro}</p>
           <table className="w-full max-w-[520px] border-collapse">
@@ -62,7 +62,7 @@ function Open({ m, onBack }: { m: SupplierEmail; onBack: () => void }) {
           <p>{m.approved}</p>
           <p>{m.bye}</p>
           <p>Thank you,<br />{RESTAURANT}, {m.outlet}</p>
-        </div>
+        </div>}
       </article>
     </div>
   );
