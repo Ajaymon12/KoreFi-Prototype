@@ -97,7 +97,7 @@ export async function disconnect(): Promise<string | null> {
 const word = (s: string) => `=?UTF-8?B?${Buffer.from(s.replace(/[\r\n]+/g, " ")).toString("base64")}?=`;
 /** A long line of base64 in lines of 76, as email wants. */
 const body64 = (s: string) => Buffer.from(s).toString("base64").replace(/.{76}/g, "$&\r\n");
-const isAddress = (s: string) => /^[^\s@<>,;:"]+@[^\s@<>,;:"]+\.[^\s@<>,;:"]+$/.test(s);
+export const isAddress = (s: string) => /^[^\s@<>,;:"]+@[^\s@<>,;:"]+\.[^\s@<>,;:"]+$/.test(s);
 /** Long subjects are split between characters: each piece has to stand on its own. */
 const subjectOf = (s: string) => (Array.from(s.slice(0, 200)).join("").match(/[\s\S]{1,18}/gu) ?? [""]).map(word).join("\r\n ");
 

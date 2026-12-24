@@ -1,15 +1,16 @@
 // Each outlet's stock, updated when staff share a count. Kept as one mc_connections row an outlet (piece "stock-now"), so
 // no new table is needed. On a developer's computer without a database it's kept in memory until the app restarts.
 // Apart from the Inventory agent's own counts (server/inventory): sharing one doesn't order anything, and approving an
-// order here saves it without sending it to a supplier. Server only.
+// order here only saves it: the route emails the supplier (server/vendors). Server only.
 import { randomUUID } from "node:crypto";
 import { unitName } from "../inventory";
 import { casesText, orderLines } from "../managerPractice";
-import type { OrderMessage } from "../orderMessage";
+import { priceOf, type OrderMessage } from "../orderMessage";
 import { orderOf, type OutletStock, type StockOrder } from "../stock";
 import { db, dbConfigured } from "./db";
 import type { StockCount } from "./inventory";
 import { STOCK_PIECE } from "./people";
+import { pricesAt, savedPrices } from "./vendors";
 
 /** `v` changes on every save, so two people sharing at once can't undo each other. */
 type Row = { id: string; name: string; meta: { v: string; stock: OutletStock } };
@@ -44,18 +45,34 @@ export const shareCount = (c: StockCount, by: string, now: Date) => change(c.out
 export class OrderError extends Error {}
 
 /** The stock with this order approved. An order that's approved already stays as it is. */
-export function withOrder(o: OutletStock | null, want: { id: string; at: string; cases: Record<string, unknown>; message?: OrderMessage | null }, by: string, at: string): OutletStock {
+export function withOrder(o: OutletStock | null, want: { id: string; at: string; cases: Record<string, unknown>; message?: OrderMessage | null; prices?: Record<string, number>; /** Who it's ordered from, when the manager picked. */ supplier?: string }, by: string, at: string): OutletStock {
   if (!o || o.id !== want.id || o.at !== want.at) throw new OrderError("There’s a newer count. Check it, then approve again.");
   if (orderOf(o)) return o;
   const lines: StockOrder["lines"] = orderLines(o).flatMap((l) => {
     const n = want.cases[l.line.key] ?? 0;
     if (!Number.isInteger(n) || (n as number) < 0 || (n as number) > 99) throw new OrderError("Pick whole numbers from 0 to 99.");
-    return n ? [{ key: l.line.key, name: l.line.name, supplier: l.supplier, cases: n as number, amount: casesText(l, n as number), count: l.line.count!, low: l.line.low }] : [];
+    return n ? [{ key: l.line.key, name: l.line.name, supplier: want.supplier ?? l.supplier, cases: n as number, price: priceOf({ name: l.line.name, price: want.prices?.[l.line.name] }) ?? undefined, amount: casesText(l, n as number), count: l.line.count!, low: l.line.low }] : [];
   });
   if (!lines.length) throw new OrderError("Nothing to order yet. Add an item first.");
   return { ...o, order: { id: o.id, at, by, lines, ...(want.message && { message: want.message }) } };
 }
-export const approveOrder = (outlet: string, want: Parameters<typeof withOrder>[1], by: string, now: Date) => change(outlet, (old) => withOrder(old, want, by, now.toISOString()));
+export async function approveOrder(outlet: string, want: Parameters<typeof withOrder>[1], by: string, now: Date): Promise<OutletStock> {
+  const prices = want.supplier ? await pricesAt(want.supplier) : await savedPrices();
+  if (!prices) throw new OrderError(`${want.supplier} isn’t on the vendor list any more. Pick another vendor.`);
+  return change(outlet, (old) => withOrder(old, { ...want, prices }, by, now.toISOString()));
+}
+/** With what things cost: what an approved order was approved at, or else today's price. */
+export async function priced(stocks: OutletStock[]): Promise<OutletStock[]> {
+  const prices = await savedPrices();
+  return stocks.map((o) => ({ ...o, items: o.items.map((i) => ({ ...i, price: orderOf(o)?.lines.find((l) => l.key === i.key)?.price ?? prices[i.name] })) }));
+}
+
+/** Keeps how emailing this approval went. */
+export const orderEmailed = (outlet: string, approvedAt: string, email: NonNullable<StockOrder["email"]>) =>
+  change(outlet, (old) => {
+    if (!old) throw new Error("There's no stock to update.");
+    return old.order?.at === approvedAt ? { ...old, order: { ...old.order, email } } : old;
+  });
 
 async function change(outlet: string, next: (old: OutletStock | null) => OutletStock): Promise<OutletStock> {
   if (!dbConfigured()) {

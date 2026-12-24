@@ -42,9 +42,9 @@ export function AccountProvider({ children }: { children: React.ReactNode }) {
   const [picked, setPicked] = useState<string | null>(null);
   // Worked out once, on load: the tab's saved pick, else Taco Pros when the link was its Home.
   const restored = useMemo(() => (hydrated ? (read() ?? (/^\/home\/?$/.test(window.location.pathname) ? HOME_ID : null)) : null), [hydrated]);
-  // A customer demo is always Mon' Cafe, whatever this browser had open before.
+  // On the customer demo's site a new tab starts at Mon' Cafe. Any account can still be picked.
   const locked = useDemoLock();
-  const account = ACCOUNTS.find((a) => a.id === (locked ? "moncafe" : (picked ?? restored))) ?? DEFAULT_ACCOUNT;
+  const account = ACCOUNTS.find((a) => a.id === (picked ?? restored ?? (locked ? "moncafe" : null))) ?? DEFAULT_ACCOUNT;
   const setAccount = useCallback((id: string) => {
     const next = ACCOUNTS.find((a) => a.id === id) ?? DEFAULT_ACCOUNT;
     setPicked(next.id);
@@ -66,8 +66,6 @@ export function AccountSwitcher() {
   const ref = useRef<HTMLDivElement>(null);
   const close = useCallback(() => setOpen(false), []);
   useDismiss(ref, open, close);
-  const locked = useDemoLock() && account.id === "moncafe";
-  if (locked) return <span className="truncate text-body-md text-(--color-text-primary)">{account.name}</span>;
 
   return (
     <div ref={ref} className="relative">

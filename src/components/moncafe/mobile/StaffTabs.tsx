@@ -11,7 +11,8 @@ import { voiceName } from "./countSheets";
 import type { VoiceId } from "@/lib/moncafe/countVoices";
 import { Button, css, Notice, Row, Sheet } from "./phoneParts";
 import { Composer, type Send } from "./StaffChat";
-import { Art, type ArtName, clock, Picture, ShiftLine, staff, TabIcon } from "./staffParts";
+import { dayIndex, LockedTile, Tile, Tiles, ToDo, WeekBars } from "./Summary";
+import { Art, type ArtName, clock, ShiftLine, staff, TabIcon } from "./staffParts";
 
 export type TabId = "today" | "shifts" | "chats" | "you";
 type Tab<T extends string> = { id: T; label: string; icon: ReactNode };
@@ -136,7 +137,14 @@ function about(s: StaffState, t: Task, milkLate: boolean): { chat: ChatId; title
   }
 }
 
-export function Today({ state: s, onOpen, onCall, onStart, onPractice, onAsk }: { state: StaffState; /** Begins a stock count. */ onStart: () => void; onOpen: (c: ChatId, record?: boolean) => void; onCall: () => void; onPractice: () => void; onAsk: (q: string) => void }) {
+const CountBy = ({ onVoice, onCall }: { onVoice: () => void; onCall: () => void }) => (
+  <div className="mt-4 flex gap-2">
+    <Button kind="glass" className="!px-2" onClick={onVoice}><Mic size={20} strokeWidth={1.75} aria-hidden /> Voice note</Button>
+    <Button kind="orange" className="!px-2" onClick={onCall}><Phone size={20} strokeWidth={1.75} aria-hidden /> Call KoreFi</Button>
+  </div>
+);
+
+export function Today({ state: s, onOpen, onCall, onStart, onPractice, onAsk, onShifts }: { state: StaffState; onShifts: () => void; /** Begins a stock count, by voice note or call. Neither: only makes it the next thing to do. */ onStart: (how?: "voice" | "call") => void; onOpen: (c: ChatId, record?: boolean) => void; onCall: () => void; onPractice: () => void; onAsk: (q: string) => void }) {
   const locked = useDemoLock();
   // Only the count, while the rest isn’t open.
   const tasks = locked ? s.tasks.filter((t) => t.id === "count") : s.tasks;
@@ -149,43 +157,39 @@ export function Today({ state: s, onOpen, onCall, onStart, onPractice, onAsk }: 
   const tomorrow = new Date(`${s.date}T00:00:00Z`).getTime() + 86_400_000 === new Date(`${next.date}T00:00:00Z`).getTime();
   const toShare = now?.id === "count" && openAsk(s, "stock")?.ask === "count";
   const a = now && about(s, now, milkLate);
+  const list = s.chats.shifts.findLast((m) => m.tasks)?.tasks ?? [];
+  const head =
+    now && a ? [toShare ? "Share your count" : a.title, toShare ? "Your manager can’t see it yet" : now.id === "count" ? `${a.detail}. ${dailyCount(s.date)}` : a.detail]
+    : locked ? (done.length ? ["Stock counted", "Your manager can see it"] : ["Count the stock", `${STOCK_NAMES.length} items. ${dailyCount(s.date)}`])
+    : s.day === "over" ? ["All done for today", `See you ${tomorrow ? "tomorrow" : `on ${when}`}, ${first(s)}.`]
+    : s.day === "sick" ? ["You’re off today", s.today.by ? `${s.today.by.split(" ")[0]} is working your shift. Rest up.` : "I’m finding cover for your shift. Rest up."]
+    : ["Nothing to do yet", s.day === "new" ? "I’ll ask about next week’s shifts later today." : "I’ll tell you when something comes up."];
   const place = s.day === "new" ? `Barista, ${s.outlet}` : s.day === "on" ? `On shift until ${s.today.to}, ${s.outlet}` : s.outlet;
   return (
     <>
-      <Page title={s.day === "new" ? `Welcome, ${first(s)}` : `Hi ${first(s)}`} detail={place} aside={!locked && <button type="button" className={staff.practice} onClick={onPractice}>Practice</button>}>
+      <Page title={s.day === "new" && !locked ? `Welcome, ${first(s)}` : `Hi ${first(s)}`} detail={place} aside={!locked && <button type="button" className={staff.practice} onClick={onPractice}>Practice</button>}>
         <div className="flex flex-col gap-3 px-4">
-          <section className={`${staff.now} flex flex-col gap-4`}>
+          <ToDo done={done.length} total={locked ? Math.max(1, tasks.length) : tasks.length} label={now || (locked && !done.length) ? "Next" : ""} title={head[0]} detail={head[1]}>
             {now && a ? (
-              <>
-                <NowText now title={toShare ? "Share your count" : a.title} detail={toShare ? "Your manager can’t see it yet" : a.detail} day={now.id === "count" ? dailyCount(s.date) : undefined} art={<Art name={a.art} size={96} />} />
-                {now.id === "count" && !toShare ? (
-                  <>
-                    <div className="flex justify-between" aria-hidden>{STOCK_NAMES.slice(0, 6).map((i) => <span key={i} className={`${staff.tile} size-10`}><Picture name={i} /></span>)}<span className={`${staff.tile} size-10 text-[14px] font-medium`}>+{STOCK_NAMES.length - 6}</span></div>
-                    <div className="flex flex-col gap-2">
-                      <Button kind="orange" onClick={onCall}><Phone size={20} strokeWidth={1.75} aria-hidden /> Call KoreFi</Button>
-                      <Button kind="glass" onClick={() => onOpen("stock", true)}><Mic size={20} strokeWidth={1.75} aria-hidden /> Send a voice note</Button>
-                    </div>
-                  </>
-                ) : (
-                  <Button kind="orange" onClick={() => onOpen(a.chat)}>{toShare ? "See the count" : a.go}</Button>
-                )}
-              </>
-            ) : locked ? (
-              <>
-                <NowText title={done.length ? "Stock counted" : "Count the stock"} detail={done.length ? "Your manager can see it" : `${STOCK_NAMES.length} items`} day={dailyCount(s.date)} art={<Art name="inventory-full" size={96} />} />
-                <Button kind={done.length ? "glass" : "orange"} onClick={onStart}>{done.length ? "Count again" : "Start the count"}</Button>
-              </>
-            ) : s.day === "over" ? (
-              <NowText title="All done for today" detail={`See you ${tomorrow ? "tomorrow" : `on ${when}`}, ${first(s)}.`} art={<Art name="korefi-chef" size={96} />} />
-            ) : s.day === "sick" ? (
-              <NowText title="You’re off today" detail={s.today.by ? `${s.today.by.split(" ")[0]} is working your shift. Rest up.` : "I’m finding cover for your shift. Rest up."} art={<Art name="korefi-chef" size={96} />} />
+              now.id === "count" && !toShare ? (
+                <CountBy onVoice={() => onOpen("stock", true)} onCall={onCall} />
+              ) : (
+                <Button kind="orange" className="mt-4" onClick={() => onOpen(a.chat)}>{toShare ? "See the count" : a.go}</Button>
+              )
             ) : (
-              <NowText title="Nothing to do yet" detail={s.day === "new" ? "I’ll ask about next week’s shifts later today." : "I’ll tell you when something comes up."} art={<Art name="korefi-chef" size={96} />} />
+              locked && (done.length ? <Button kind="glass" className="mt-4" onClick={() => onStart()}>Count again</Button> : <CountBy onVoice={() => onStart("voice")} onCall={() => onStart("call")} />)
             )}
-            {s.day === "over" && !now && !locked && (
-              <div className="flex items-center gap-3 border-t border-[#e9e5e2] pt-4"><ShiftLine shift={next} detail="Your next shift, Barista" /></div>
+          </ToDo>
+          <Tiles>
+            {locked ? (
+              <><LockedTile title="Deliveries" /><LockedTile title="Checklist" /><LockedTile title="Shifts" /><LockedTile title="Requests" /></>
+            ) : (
+              <>
+                <Tile title="Checklist" label="Opening" value={list.length ? `${list.filter((x) => x.done).length} of ${list.length} done` : "Not yet"} onOpen={list.length ? () => onOpen("shifts") : undefined}><span className="flex h-10 items-center gap-1.5" aria-hidden>{list.map((x, i) => <span key={i} className="h-5 max-w-3 flex-1 rounded" style={{ background: x.done ? "#d9a878" : "#f4e6db" }} />)}</span></Tile>
+                <Tile title="Shifts" label={tomorrow ? "Next one, tomorrow" : `Next one, ${when}`} value={hoursText(next)} onOpen={onShifts}><WeekBars on={shifts(s).filter((x) => mondayOf(x.date) === mondayOf(next.date) && (x.state === "on" || x.state === "asked")).map((x) => dayIndex(x.date))} /></Tile>
+              </>
             )}
-          </section>
+          </Tiles>
           {s.day === "new" && !locked && (
             <>
               <Heading>Try asking me</Heading>

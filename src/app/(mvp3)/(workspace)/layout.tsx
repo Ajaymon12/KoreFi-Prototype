@@ -7,7 +7,6 @@ import { AgentsProvider } from "@/components/mvp3/AgentsProvider";
 import { OnboardingProvider } from "@/components/mvp3/Onboarding";
 import { Mvp3MobileNav, Mvp3Sidebar } from "@/components/mvp3/Mvp3Sidebar";
 import { AccountProvider, AccountSwitcher } from "@/components/mvp3/AccountSwitcher";
-import { LockedPages } from "@/components/moncafe/DemoLock";
 
 // MVP 3: KoreFi as always-on agents (after ChatGPT Dots), in MVP 2's frame (app/(mvp2)/mvp2/layout.tsx):
 // the global bar, then one bordered panel holding the sidebar (Workspace, Agents, Chats; Integrations and
@@ -23,7 +22,7 @@ export default function Mvp3Layout({ children }: { children: React.ReactNode }) 
           <div data-module="mvp" className="flex min-h-0 flex-1 flex-col gap-2 overflow-y-auto px-0 pt-0 pb-0 sm:px-2 sm:pb-2 lg:flex-row lg:gap-3 lg:overflow-visible lg:pt-1">
             <div className="flex min-h-0 min-w-0 flex-1 overflow-hidden border-t border-(--color-border-default) bg-(--color-background-secondary) sm:rounded-medium sm:border">
               <Mvp3Sidebar />
-              <DockArea><LockedPages>{children}</LockedPages></DockArea>
+              <DockArea>{children}</DockArea>
             </div>
             {/* A page can put a second card here, beside the panel (the agent editor's workflow, Figma 1663:11254). Empty on every other page. */}
             <div id="mvp3-beside" className="contents" />

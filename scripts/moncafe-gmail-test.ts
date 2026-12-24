@@ -116,6 +116,71 @@ async function main() {
   assert.ok(m.html.includes("Need &lt;b&gt;cornstarch&lt;/b&gt;") && !m.html.includes("<b>corn"), "notes can't add HTML");
   assert.ok(!/^(To|Bcc):.*vimal/m.test(m.head));
 
+  // The vendor's address: only an admin saves it, and it isn't listed as a connection.
+  const vendors = await import("../src/app/api/moncafe/vendors/route.api");
+  const send = async (who: string, method: string, body: unknown) => new Request("https://site.test/api/x", { method, headers: (await req(who)).headers, body: JSON.stringify(body) });
+  const prices = Object.fromEntries(COUNT_ITEMS.map((i) => [i.name, 10.5]));
+  const setVendor = async (who: string, email: string, name = "SJ Distributor", p: Record<string, unknown> = prices) => (await vendors.PUT(await send(who, "PUT", { name, email, prices: p }))).status;
+  assert.deepEqual([await setVendor("nitish@x.test", "v@x.test"), await setVendor("vimal@x.test", "v@x.test"), await setVendor("boss@x.test", "nope"), await setVendor("boss@x.test", "a@b.test, c@d.test"), await setVendor("boss@x.test", "v@x.test", "Nobody"), await setVendor("boss@x.test", "v@x.test", undefined, { ...prices, Tofu: -1 }), await setVendor("boss@x.test", "v@x.test", undefined, {})], [403, 403, 400, 400, 400, 400, 400]);
+  type Saved = { stock: { id: string; at: string; order?: { at: string; email?: { to: string; ok: boolean } } }; mine: boolean };
+  const now = () => (rows.find((r) => r.piece === "stock-now")!.meta as unknown as Saved).stock;
+  const approve = async (who = "nitish@x.test", supplier?: string) => {
+    const r = await stock.PUT(await send(who, "PUT", { outlet: "Hyde Park", id: now().id, at: now().at, cases: { [oil.key]: 1 }, message: { subject: "Order for Hyde Park", text: "Hi SJ,\n\nVegetable oil <b>1</b>" }, supplier }));
+    return { status: r.status, ...((await r.json()) as Saved) };
+  };
+  // No address: approved, and nobody is emailed.
+  const none = await approve();
+  assert.deepEqual([none.status, none.mine, none.stock.order!.email, google.sent.length], [200, true, undefined, 0]);
+  assert.equal(await setVendor("boss@x.test", " vendor@x.test "), 204);
+  const listed = (await (await vendors.GET(await req("nitish@x.test"))).json()) as { vendors: { name: string; email: string; checked: boolean; items: { price: number }[] }[]; sending: boolean };
+  assert.deepEqual([listed.sending, listed.vendors.length, listed.vendors[0].email, listed.vendors[0].checked, listed.vendors[0].items.length], [true, 1, "vendor@x.test", true, COUNT_ITEMS.length]);
+  assert.ok(listed.vendors[0].items.every((i) => i.price === 10.5));
+  assert.ok(!JSON.stringify(await (await conns.GET(await req("boss@x.test"))).json()).includes("vendor@x.test"));
+  // Saving the address doesn't send an order approved before it.
+  await approve();
+  assert.equal(google.sent.length, 0);
+  // To the vendor only, the manager's own words, once.
+  assert.equal(await share("v1", { [oil.key]: 1 }), 200);
+  google.sent = [];
+  const went = await approve();
+  assert.deepEqual([went.mine, went.stock.order!.email, now().order!.email], [true, { to: "vendor@x.test", ok: true }, { to: "vendor@x.test", ok: true }]);
+  // Approved at the saved price, which a later change leaves alone.
+  const priceNow = async () => ((await (await stock.GET(await req("nitish@x.test"))).json()) as { outlets: { items: { key: string; price?: number }[] }[] }).outlets[0].items.map((i) => i.price).slice(0, 2);
+  assert.equal(await setVendor("boss@x.test", "vendor@x.test", undefined, { ...prices, [oil.name]: 99, [shallot.name]: 99 }), 204);
+  assert.deepEqual(await priceNow(), [10.5, 99]);
+  assert.equal((await approve("ajay@x.test")).mine, false);
+  assert.equal(google.sent.length, 1, "approving twice emails once");
+  const v = decode(google.sent.pop()!);
+  assert.deepEqual([v.to, v.subject, v.text], ["vendor@x.test", "Order for Hyde Park", "Hi SJ,\n\nVegetable oil <b>1</b>"]);
+  assert.ok(v.html.includes("Hi SJ,<br><br>Vegetable oil &lt;b&gt;1"));
+  // Gmail down: still approved, and it can be sent again.
+  assert.equal(await share("v2", { [oil.key]: 1 }), 200);
+  google.send = 500;
+  const down = await approve();
+  assert.deepEqual([down.status, down.stock.order!.email], [200, { to: "vendor@x.test", ok: false }]);
+  google.send = 200;
+  google.sent = [];
+  const again = await approve();
+  assert.deepEqual([again.stock.order!.at, again.stock.order!.email!.ok, google.sent.length], [down.stock.order!.at, true, 1]);
+  assert.equal(await setVendor("boss@x.test", ""), 204);
+  assert.equal(await share("v3", { [oil.key]: 1 }), 200);
+  google.sent = [];
+  assert.deepEqual([(await approve()).stock.order!.email, google.sent.length], [undefined, 0], "no address: not emailed");
+
+  // Another vendor: added once, picked for an order at its own prices, then removed.
+  const edit = async (who: string, method: "POST" | "DELETE", body: object) => (await vendors[method](await send(who, method, body))).status;
+  assert.deepEqual([await edit("nitish@x.test", "POST", { name: "Green Farm" }), await edit("nitish@x.test", "DELETE", { name: "SJ Distributor" })], [403, 403]);
+  assert.deepEqual([await edit("boss@x.test", "POST", { name: " Green  Farm ", email: "farm@x.test" }), await edit("boss@x.test", "POST", { name: "green farm" }), await edit("boss@x.test", "POST", { name: "sj distributor" }), await edit("boss@x.test", "POST", { name: " " }), await edit("boss@x.test", "POST", { name: "Bad", email: "bad" })], [204, 400, 400, 400, 400]);
+  assert.equal(await setVendor("boss@x.test", "farm@x.test", "Green Farm", { ...prices, [oil.name]: 7 }), 204);
+  assert.equal(await share("v4", { [oil.key]: 1 }), 200);
+  assert.deepEqual(await priceNow(), [10.5, 10.5], "another vendor's prices don't change the usual ones");
+  assert.equal((await approve(undefined, "Nobody")).status, 409);
+  google.sent = [];
+  const farm = (await approve(undefined, "Green Farm")).stock.order as unknown as { email: object; lines: { supplier: string; price: number }[] };
+  assert.deepEqual([farm.email, farm.lines[0].supplier, farm.lines[0].price, decode(google.sent[0]).to, google.sent.length], [{ to: "farm@x.test", ok: true }, "Green Farm", 7, "farm@x.test", 1]);
+  assert.deepEqual([await edit("boss@x.test", "DELETE", { name: "Green Farm" }), await edit("boss@x.test", "DELETE", { name: "SJ Distributor" })], [204, 400]);
+  assert.equal(((await (await vendors.GET(await req("boss@x.test"))).json()) as { vendors: object[] }).vendors.length, 1);
+
   // Gmail down, then the connection ended by Google: the count is still saved, and Integrations says so.
   google.send = 500;
   assert.equal(await share("3", { [oil.key]: 3 }), 200);
@@ -140,6 +205,6 @@ async function main() {
   assert.ok(odd.split("\r\n").every((l) => l.length <= 200));
   assert.equal(decode(odd).text, "é".repeat(400));
   assert.ok(decode(odd).subject.startsWith("Café 🥑 Café 🥑"));
-  console.log("✓ Gmail: connecting safely, only sending, the right managers, and a count is saved whatever Gmail does");
+  console.log("✓ Gmail: connecting safely, only sending, the right managers, orders to the vendor once, and counts and approvals are saved whatever Gmail does");
 }
 void main();

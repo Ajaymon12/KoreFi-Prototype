@@ -3,8 +3,11 @@
 // base (lib/moncafe/knowledge) plus the P&L's costs. What's about the owner and their account is in Settings
 // (AccountSettings). Each section says which agents use it.
 import { useCallback, useEffect, useState } from "react";
+import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { ListChecks, Package, Store, Users, Wallet } from "lucide-react";
+import { ListChecks, Package, Plus, Store, Truck, Users, Wallet } from "lucide-react";
+import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle } from "@/components/shadcn/alert-dialog";
+import { Button } from "@/components/shadcn/button";
 import { Skeleton } from "@/components/shadcn/skeleton";
 import { Initials, NumberInput, PickOne, TextArea, TextInput } from "@/components/mvp3/controls";
 import { useAccount } from "@/components/mvp3/AccountSwitcher";
@@ -12,6 +15,9 @@ import { Toast } from "@/components/ui/Toast";
 import { saveCostSettings, settingText } from "@/lib/finance/costSettings";
 import { mc, useMc, type CostsView } from "@/lib/moncafe/client";
 import { FIELD_MAX, LIMIT_KEYS, LIMITS, noteMax, NOTES, ROLE_IDS, ROLES, SHIFT_KEYS, SHIFTS, type Knowledge, type Limits, type Manager, type NoteKey, type OutletInfo, type Pay, type ShiftNeeds } from "@/lib/moncafe/knowledge";
+import { money } from "@/lib/moncafe/orderMessage";
+import { allows } from "@/lib/moncafe/people";
+import type { Vendor } from "@/lib/moncafe/vendors";
 import { SetupNotice } from "./parts";
 import { Detail, EditRow, heading, rows, SectionPage } from "./SectionPage";
 
@@ -49,6 +55,7 @@ function Page() {
             { id: "outlets", label: "Outlets", Icon: Store, about: "What you do, and each outlet's hours and manager. Used by every agent.", content: body(OutletsPanel) },
             { id: "team", label: "Team and shifts", Icon: Users, about: "Who manages, how many people each shift needs, pay and rules. Used by the Schedule and Labor agents.", content: body(TeamPanel) },
             { id: "stock", label: "Menu and stock", Icon: Package, about: "What you sell, what it's made from and who supplies it. Used by the Inventory agent.", content: body(StockPanel) },
+            { id: "vendors", label: "Vendors", Icon: Truck, about: "Who you order from, where orders are emailed, and what each item costs. Managers pick from this list when they approve an order in the phone app.", content: <VendorsPanel onSaved={() => setToast("Saved")} /> },
             { id: "guide", label: "Staff guide", Icon: ListChecks, about: "How things are done. The Schedule agent answers staff questions from it, and sends the opening checklist and upkeep reminders.", content: body(GuidePanel) },
             { id: "costs", label: "Costs", Icon: Wallet, about: "What the P&L takes off your sales. Used by the Daily P&L agent and the P&L page.", content: <CostsPanel onSaved={() => setToast("Saved")} /> },
           ],
@@ -124,6 +131,135 @@ function StockPanel({ data, save }: PanelProps) {
         <Notes keys={["bigOrders"]} data={data} save={save} />
       </div>
     </div>
+  );
+}
+
+function NewVendor({ onAdded, onClose }: { onAdded: () => void; onClose: () => void }) {
+  const [name, setName] = useState("");
+  const [email, setEmail] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  const add = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setBusy(true);
+    setError("");
+    try {
+      await mc.addVendor({ name, email });
+      onAdded();
+    } catch (err) {
+      setError((err as Error).message);
+      setBusy(false);
+    }
+  };
+  return (
+    <li className="p-4">
+      <form aria-label="Add a vendor" onSubmit={add}>
+        <div className="grid gap-4 sm:grid-cols-2">
+          <TextInput label="Name" autoFocus autoComplete="off" maxLength={60} required value={name} onChange={setName} />
+          <TextInput label="Email for orders" type="email" autoComplete="off" spellCheck={false} placeholder="orders@vendor.com" value={email} onChange={setEmail} />
+        </div>
+        {error && <p role="alert" className="mt-3 text-body-md text-(--color-text-danger)">{error}</p>}
+        <div className="mt-4 flex justify-end gap-2">
+          <Button variant="ghost" size="sm" type="button" disabled={busy} onClick={onClose}>Cancel</Button>
+          <Button size="sm" type="submit" loading={busy}>Add</Button>
+        </div>
+      </form>
+    </li>
+  );
+}
+
+function VendorsPanel({ onSaved }: { onSaved: () => void }) {
+  const { data, error, setData, reload } = useMc(() => mc.vendors());
+  const me = useMc(() => mc.me()).data;
+  const [adding, setAdding] = useState(false);
+  const [removing, setRemoving] = useState<string | null>(null);
+  const [problem, setProblem] = useState("");
+  const remove = async (name: string) => {
+    setRemoving(null);
+    setProblem("");
+    try {
+      await mc.removeVendor(name);
+      reload();
+      onSaved();
+    } catch (e) {
+      setProblem((e as Error).message);
+    }
+  };
+  if (error) return <SetupNotice error={error.message} />;
+  if (!data || !me) return <Skeleton className="h-80 w-full" />;
+  const admin = allows(me, "admin");
+  const save = async (v: Vendor) => {
+    const next = { ...v, email: v.email.trim(), checked: true };
+    await mc.saveVendor({ name: next.name, email: next.email, prices: Object.fromEntries(next.items.map((i) => [i.name, i.price])) });
+    setData({ ...data, vendors: data.vendors.map((x) => (x.name === v.name ? next : x)) });
+    onSaved();
+  };
+  const shown = (v: Vendor) => (
+    <>
+      <p className="text-body-md font-medium text-(--color-text-primary)">{v.name}</p>
+      <p className="text-body-md [overflow-wrap:anywhere] text-(--color-text-secondary)">{v.email || "No email yet, so orders aren’t emailed"}</p>
+      <dl className="mt-3 max-w-[480px] text-body-md">
+        {v.items.map((i) => (
+          <div key={i.name} className="flex justify-between gap-4 py-1">
+            <dt className="text-(--color-text-primary)">{i.name} <span className="text-(--color-text-secondary)">per {i.per}</span></dt>
+            <dd className="text-(--color-text-primary) tabular-nums">{money(i.price)}</dd>
+          </div>
+        ))}
+      </dl>
+      {!v.checked && <p className="mt-3 text-body-sm text-(--color-text-secondary)">These are starting prices, not {v.name}’s own. Put in the real ones.</p>}
+    </>
+  );
+  return (
+    <>
+      <ul className={rows}>
+        {data.vendors.map((v) =>
+          admin ? (
+            <EditRow<Vendor>
+              key={v.name}
+              name={v.name}
+              value={v}
+              save={save}
+              onRemove={v.usual ? undefined : () => setRemoving(v.name)}
+              fields={(d, set) => (
+                <div className="space-y-4">
+                  <TextInput label="Email for orders" type="email" autoFocus autoComplete="off" spellCheck={false} placeholder="orders@vendor.com" value={d.email} onChange={(email) => set({ ...d, email })} />
+                  <fieldset>
+                    <legend className="mb-2 text-body-md text-(--color-text-primary)">Prices in dollars</legend>
+                    <div className="grid gap-4 sm:grid-cols-2">
+                      {d.items.map((i) => (
+                        <NumberInput key={i.name} label={`${i.name}, per ${i.per}`} min={0} max={100_000} step={0.5} value={i.price} onChange={(price) => set({ ...d, items: d.items.map((x) => (x.name === i.name ? { ...x, price } : x)) })} />
+                      ))}
+                    </div>
+                  </fieldset>
+                </div>
+              )}
+            >
+              {shown(v)}
+            </EditRow>
+          ) : (
+            <li key={v.name} className="px-4 py-3.5">{shown(v)}</li>
+          ),
+        )}
+        {adding && <NewVendor onClose={() => setAdding(false)} onAdded={() => (setAdding(false), reload(), onSaved())} />}
+      </ul>
+      {problem && <p role="alert" className="mt-3 text-body-md text-(--color-text-danger)">{problem}</p>}
+      {admin && !adding && <Button variant="outline" className="mt-4" onClick={() => setAdding(true)}><Plus aria-hidden />Add a vendor</Button>}
+      {removing && (
+        <AlertDialog open onOpenChange={(v) => !v && setRemoving(null)}>
+          <AlertDialogContent>
+            <AlertDialogHeader>
+              <AlertDialogTitle>{`Remove ${removing}?`}</AlertDialogTitle>
+              <AlertDialogDescription>Its email and prices are deleted, and managers can’t pick it any more. Orders already approved stay as they are.</AlertDialogDescription>
+            </AlertDialogHeader>
+            <AlertDialogFooter>
+              <AlertDialogCancel variant="ghost">Cancel</AlertDialogCancel>
+              <AlertDialogAction variant="destructive" onClick={() => void remove(removing)}>Remove</AlertDialogAction>
+            </AlertDialogFooter>
+          </AlertDialogContent>
+        </AlertDialog>
+      )}
+      {!data.sending && <p className="mt-3 text-body-sm text-(--color-text-secondary)">Orders are emailed once Gmail is connected, in <Link href="/integrations?app=gmail" className="text-(--color-text-primary) underline underline-offset-2">Integrations</Link>.</p>}
+    </>
   );
 }
 

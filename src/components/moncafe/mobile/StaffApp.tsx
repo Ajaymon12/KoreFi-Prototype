@@ -19,6 +19,7 @@ import { alertsText, keepManagerAlerts, showAlert, stopManagerAlerts, turnOnAler
 import { CallScreen, CountCard, NoMic, Ringing, useCall } from "./StaffCall";
 import { StaffChat } from "./StaffChat";
 import { StaffFirstRun } from "./StaffFirstRun";
+import { Opening } from "./Summary";
 import { Art, staff } from "./staffParts";
 import { ManagerApp, MANAGER_KEY } from "./ManagerApp";
 import { AskSheet, BuildingNext, Chats, DayOffSheet, ManagerLooking, PracticeSheet, Shifts, STAFF_TABS, TabBar, Today, You, type TabId } from "./StaffTabs";
@@ -54,7 +55,7 @@ export function StaffApp() {
   return (
     <main className={`${css.app} fixed inset-0 flex justify-center`}>
       <div data-staff-app className="relative h-full w-full max-w-[430px] overflow-hidden">
-        {me !== undefined && (
+        {me === undefined ? <Opening /> : (
           <StaffFirstRun manager={!!me?.gate && me.role === "manager"}>
             <Day me={me} />
           </StaffFirstRun>
@@ -330,6 +331,14 @@ function Day({ me }: { me: Me | null }) {
     const note = `Counted so far: ${of(r.items.filter((i) => i.count != null))}. Not counted yet: ${of(r.items.filter((i) => !settled(i)))}. Not here today: ${of(r.items.filter((i) => i.na))}.`;
     return { answer: inLanguage(r.answer, r.lang), sig: r.lang === "en" ? r.sig : "", lang: r.lang, end: r.end, listing: r.listing, loose: r.loose, note };
   };
+  /** Begins a new count when none is waiting, without the alert that announces one, and goes straight into it. */
+  const begin = (how?: "voice" | "call") => {
+    sealed.current = "";
+    setCount(null);
+    set(moment(now.current, "count", new Date()).state);
+    if (how === "voice") open("stock", true);
+    if (how === "call") talk("stock");
+  };
   const talk = (id: "stock" | "shifts" | "deliveries") => {
     setNoMic(null);
     setProblem("");
@@ -439,7 +448,7 @@ function Day({ me }: { me: Me | null }) {
       ) : (
         <div className={staff.screen} style={signedIn && mayManage ? ({ "--top": "0px" } as CSSProperties) : undefined}>
           {signedIn && mayManage && <ManagerLooking onBack={toManager} />}
-          {tab === "today" && <Today state={state} onOpen={open} onCall={() => talk("stock")} onStart={() => happens("count")} onPractice={() => setSheet("practice")} onAsk={sayTo} />}
+          {tab === "today" && <Today state={state} onOpen={open} onCall={() => talk("stock")} onStart={begin} onPractice={() => setSheet("practice")} onAsk={sayTo} onShifts={() => setTab("shifts")} />}
           {tab === "shifts" && locked && <BuildingNext title="Shifts" />}
           {tab === "shifts" && !locked && <Shifts state={state} onSay={sayTo} onDayOff={() => setSheet("day-off")} />}
           {tab === "chats" && <Chats state={state} onOpen={open} />}
