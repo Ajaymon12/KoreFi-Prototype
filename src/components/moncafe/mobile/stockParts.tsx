@@ -106,7 +106,8 @@ export function useStock(onNew?: (o: OutletStock) => void) {
       document.removeEventListener("visibilitychange", load);
     };
   }, []);
-  return { all, problem };
+  const update = (o: OutletStock) => setAll((l) => (l ?? []).map((x) => (x.outlet === o.outlet ? o : x)));
+  return { all, problem, update };
 }
 
 /** The stock at one outlet. `order`: what comes after the count: checking the order, or what was ordered. */

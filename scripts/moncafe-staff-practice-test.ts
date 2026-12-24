@@ -263,6 +263,11 @@ const done = (name: string, p: ReturnType<typeof phone>) => {
   p.run({ do: "shared", look: false });
   p.wait();
   assert.match(p.last("stock"), /Send me the rest when you can\.$/);
+  for (const [sheet, line] of [["updated", /updated\. The Google Sheet is updated too\. Thanks/], ["failed", /The Google Sheet may not have updated\./], ["off", /the stock is updated\. Thanks/]] as const) {
+    p.run({ do: "shared", look: false, sheet });
+    p.wait();
+    assert.match(p.last("stock"), line);
+  }
   done("The stock count", p);
 }
 {

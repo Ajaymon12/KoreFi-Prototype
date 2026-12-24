@@ -319,7 +319,7 @@ export type Action =
   | { do: "missed" }
   | { do: "counted"; reply: CountCallReply; /** After a call, not in the chat. */ call?: boolean }
   /** The manager has the count. `look`: whoever this is may see the manager's side. */
-  | { do: "shared"; look: boolean; /** Who got it, by first name. */ to?: string }
+  | { do: "shared"; look: boolean; /** Who got it, by first name. */ to?: string; /** The Google Sheet with the count. */ sheet?: "updated" | "failed" | "off" }
   /** It didn't go through: ask again. */
   | { do: "not-shared" }
   | { do: "read"; chat: ChatId };
@@ -386,7 +386,8 @@ export function act(was: StaffState, a: Action, now: Date): Result {
       m.picked ??= "yes";
       const to = a.to || MANAGER;
       if (all) finish(s, "count", `Shared with ${to}`);
-      const text = `Shared with ${to}, and the stock is updated. Thanks, ${name}.${all ? "" : " Send me the rest when you can."}`;
+      const sheet = a.sheet === "updated" ? " The Google Sheet is updated too." : a.sheet === "failed" ? " The Google Sheet may not have updated." : "";
+      const text = `Shared with ${to}, and the stock is updated.${sheet} Thanks, ${name}.${all ? "" : " Send me the rest when you can."}`;
       reply(s, "stock", inLanguage(text, m.card!.lang), t, a.look ? { ask: "look", choices: [{ id: "look", label: `See what ${MANAGER} sees` }] } : {});
       return { state: s };
     }

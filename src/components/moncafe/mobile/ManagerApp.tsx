@@ -7,7 +7,7 @@
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import { Bell, ChevronRight, ClipboardList, Minus, Monitor, Package, Plus, Smartphone, UserRound, UsersRound } from "lucide-react";
 import { chatFor, MANAGER_CHATS, newChats, pick, practiceShiftAnswer, put, readChat, stockAnswer, tell, unreadIn, type ManagerChatId, type ManagerChats, type ManagerMsg, type Told } from "@/lib/moncafe/managerChat";
-import { after, casesText, dayOfMonth, daysNextWeek, firstName, FREE, homeOutlet, isSample, managerAct, MANAGER_MOMENTS, managerMoment, managerTick, lowRows, NEARBY, newManager, nextWeek, orderLines, outletCount, outletRows, outletsNextWeek, outletsToday, PRACTICE_TEAM, practising, requestText, stockKey, stocksFor, todos, type ManagerAction, type ManagerMoment, type ManagerState, type OrderLine, type Place } from "@/lib/moncafe/managerPractice";
+import { after, casesText, dayOfMonth, daysNextWeek, firstName, FREE, homeOutlet, isSample, managerAct, MANAGER_MOMENTS, managerMoment, managerTick, lowRows, NEARBY, newManager, nextWeek, orderLines, outletCount, outletRows, outletsNextWeek, outletsToday, PRACTICE_TEAM, practising, requestText, stockKey, stocksFor, todos, withOrders, type ManagerAction, type ManagerMoment, type ManagerState, type OrderLine, type Place } from "@/lib/moncafe/managerPractice";
 import { shiftTodos, type Gap, type ManagerShiftAction } from "@/lib/moncafe/managerShifts";
 import { FULL_COOKIE, worksAt, namesText, type Me, type TeamView } from "@/lib/moncafe/people";
 import { newDay, shortDay, weekday } from "@/lib/moncafe/staffPractice";
@@ -97,7 +97,7 @@ export function ManagerApp({ counted, onBack, me, problem: trouble, onSignOut }:
     setOutlet(o);
     setTab("stock");
   };
-  const { all, problem: stockProblem } = useStock((o) => {
+  const { all, problem: stockProblem, update } = useStock((o) => {
     const low = o.items.filter(isLowLine).length;
     setBanner({ title: `${firstName(o.by)} counted ${o.outlet}`, body: `${o.counted} of ${o.items.length} items. ${low ? `${low} low` : "Nothing is low"}`, stock: true, open: () => seeStock(o.outlet) });
   });
@@ -134,6 +134,17 @@ export function ManagerApp({ counted, onBack, me, problem: trouble, onSignOut }:
 
   const act: Act = (a) => set(managerAct(now.current, a, new Date()));
   const stocks = stocksFor(state, all ?? []);
+  const seen = withOrders(state, stocks);
+  /** Approves an order. A real count's is saved for everyone; the sample's stays on this phone. */
+  const approve = async (stock: OutletStock, cases: Record<string, number>): Promise<string> => {
+    if (isSample(stock)) return act({ do: "order", stock, cases }), "";
+    const res = await fetch("/api/moncafe/stock", { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ outlet: stock.outlet, id: stock.id, at: stock.at, cases }), signal: AbortSignal.timeout(30_000) }).catch(() => null);
+    const r = (await res?.json().catch(() => null)) as { stock?: OutletStock; mine?: boolean; sheet?: "updated" | "failed" | "off"; error?: string } | null;
+    if (!r?.stock) throw new Error(!res ? "Check your connection, then try again." : res.status < 500 && r?.error ? r.error : "The approval wasn’t saved. Try again in a minute.");
+    update(r.stock);
+    if (r.mine) act({ do: "order", stock, cases });
+    return r.sheet === "updated" ? "The Google Sheet is updated." : r.sheet === "failed" ? "The Google Sheet may not have updated." : "";
+  };
   const push = (v: View) => go("in", () => setViews((l) => [...l, v]));
   const back = () => go("out", () => (setViews((l) => l.slice(0, -1)), setProblem("")));
   const show = (to: Place, at?: string) => {
@@ -171,7 +182,7 @@ export function ManagerApp({ counted, onBack, me, problem: trouble, onSignOut }:
   }, [banner]);
 
   // ── What needs them ──
-  const day: Item[] = todos(state, stocks).map((t) => {
+  const day: Item[] = todos(seen, stocks).map((t) => {
     const o = t.to === "stock" ? stocks.find((x) => x.outlet === t.outlet) : undefined;
     const stock = t.to === "stock" || t.to === "delivery";
     return { key: `${t.to}|${o ? stockKey(o) : t.title}`, chat: stock ? "stock" : "shifts", title: t.title, detail: o ? `Shared ${when(o.at)}` : t.detail, facts: t.facts, go: t.go, art: stock ? "inventory-full" : "shifts-full", open: () => show(t.to, t.outlet) };
@@ -338,10 +349,10 @@ export function ManagerApp({ counted, onBack, me, problem: trouble, onSignOut }:
       ) : view?.at === "you" ? (
         <YouScreen name={state.name} me={me} team={team} alerts={alerts} trouble={trouble} onTeam={() => push({ at: "team" })} onAlerts={() => setSheet("alerts")} onPractice={() => setSheet("practice")} onStaff={onBack} onLeave={() => setSheet("leave")} onBack={back} />
       ) : ordering ? (
-        <OrderScreen key={ordering.id} s={state} stock={ordering} act={act} onBack={back} />
+        <OrderScreen key={stockKey(ordering)} s={seen} stock={ordering} act={act} approve={approve} onBack={back} />
       ) : (
         <>
-          {tab === "today" && <Today s={state} real={real} items={items} stocks={stocks} loading={!all && !stockProblem} problem={stockProblem} aside={<div className="flex items-center gap-2"><button type="button" className={staff.practice} onClick={() => setSheet("practice")}>Practice</button>{profile}</div>} trying={trying} onAlerts={me && alerts !== "On" ? () => setSheet("alerts") : undefined} onStock={seeStock} />}
+          {tab === "today" && <Today s={seen} real={real} items={items} stocks={stocks} loading={!all && !stockProblem} problem={stockProblem} aside={<div className="flex items-center gap-2"><button type="button" className={staff.practice} onClick={() => setSheet("practice")}>Practice</button>{profile}</div>} trying={trying} onAlerts={me && alerts !== "On" ? () => setSheet("alerts") : undefined} onStock={seeStock} />}
           {tab === "shifts" && (real ? <RealShifts s={shifts} aside={profile} onOutlet={(week, o) => push({ at: "real-outlet", week, outlet: o })} onGap={toGap} onAsks={() => push({ at: "real-asks" })} onInvite={(week) => push({ at: "real-invite", week })} onFull={openFull} onPractice={() => setSheet("practice")} /> : <Shifts s={state} aside={profile} trying={trying} onShow={show} onOutlet={(o) => push({ at: "outlet", outlet: o })} />)}
           {tab === "stock" && (
             <Page title="Stock" detail={s?.outlet} aside={profile}>
@@ -352,7 +363,7 @@ export function ManagerApp({ counted, onBack, me, problem: trouble, onSignOut }:
                     {stocks.map((o) => <button key={o.outlet} type="button" aria-pressed={o === s} onClick={() => setOutlet(o.outlet)} className="px-3 whitespace-nowrap">{o.outlet}</button>)}
                   </div>
                 )}
-                {s ? <StockAt s={s} order={<AfterCount s={state} stock={s} onOpen={() => push({ at: "order", outlet: s.outlet })} />} /> : all && <Nothing title="No count yet" detail="The stock shows here as soon as staff share a count." art="inventory-full" />}
+                {s ? <StockAt s={s} order={<AfterCount s={seen} stock={s} onOpen={() => push({ at: "order", outlet: s.outlet })} />} /> : all && <Nothing title="No count yet" detail="The stock shows here as soon as staff share a count." art="inventory-full" />}
               </div>
             </Page>
           )}
@@ -518,7 +529,7 @@ function Today({ s, real, items, stocks, loading, problem, aside, trying, onAler
                     <span className="text-[15px] leading-[1.4] font-medium">{line.name}</span>
                     <span className="text-[13px] leading-[1.4] text-[#6f6f6f]">{several ? `${outlet}. ` : ""}Minimum {line.low}</span>
                   </span>
-                  <span className="shrink-0 text-right text-[15px]">{ordered ? <span className="text-[#6f6f6f]">Practice order</span> : amount(line, line.count!)}</span>
+                  <span className="shrink-0 text-right text-[15px]">{ordered ? <span className="text-[#6f6f6f]">{outlet && stocks.some((o) => o.outlet === outlet && isSample(o)) ? "Practice order" : "Approved"}</span> : amount(line, line.count!)}</span>
                 </button>
               ))}
               {low.length > LOW_SHOWN && !more && <button type="button" className="min-h-12 w-full text-[15px] font-medium text-[#b84a06]" onClick={() => setMore(true)}>Show {low.length - LOW_SHOWN} more</button>}
@@ -767,14 +778,28 @@ function DeliveryScreen({ s, act, onBack }: { s: ManagerState; act: Act; onBack:
 /** Under the count: the order still to check, or what was approved. */
 function AfterCount({ s, stock, onOpen }: { s: ManagerState; stock: OutletStock; onOpen: () => void }) {
   const o = s.orders[stock.id];
-  if (o) return <div className="mt-1 border-t border-[#e9e5e2]"><Row title="Order approved" detail={`${clock(o.at)}. Practice, not sent`} onClick={onOpen} /></div>;
+  if (o) return <div className="mt-1 border-t border-[#e9e5e2]"><Row title="Order approved" detail={isSample(stock) ? `${clock(o.at)}. Practice, not sent` : `${clock(o.at)}, by ${stock.order?.by}. Not sent to the supplier`} onClick={onOpen} /></div>;
   return stock.items.some(isLowLine) ? <Button kind="orange" className="mt-2" onClick={onOpen}>Check the order</Button> : null;
 }
 
-function OrderScreen({ s, stock, act, onBack }: { s: ManagerState; stock: OutletStock; act: Act; onBack: () => void }) {
+function OrderScreen({ s, stock, act, approve, onBack }: { s: ManagerState; stock: OutletStock; act: Act; /** Gives back what to say about the Google Sheet. */ approve: (stock: OutletStock, cases: Record<string, number>) => Promise<string>; onBack: () => void }) {
   const [all] = useState(() => orderLines(stock));
   const [cases, setCases] = useState<Record<string, number>>(() => Object.fromEntries(all.filter((l) => l.cases).map((l) => [l.line.key, l.cases])));
   const [sheet, setSheet] = useState<"add" | "send" | null>(null);
+  const [saving, setSaving] = useState(false);
+  const [problem, setProblem] = useState("");
+  const [said, setSaid] = useState("");
+  const yes = async () => {
+    setSaving(true);
+    setProblem("");
+    try {
+      setSaid(await approve(stock, cases));
+      setSheet(null);
+    } catch (e) {
+      setProblem((e as Error).message);
+    }
+    setSaving(false);
+  };
   const order = s.orders[stock.id];
   const picked = order?.cases ?? cases;
   const shown = all.filter((l) => l.line.key in picked);
@@ -785,7 +810,7 @@ function OrderScreen({ s, stock, act, onBack }: { s: ManagerState; stock: Outlet
   return (
     <Screen
       title={order ? "Order approved" : `Order for ${stock.outlet}`}
-      detail={order ? `${stock.outlet}, ${clock(order.at)}. This is practice, so nothing was sent to ${suppliers}.` : `From ${isSample(stock) ? "a sample count" : `${firstName(stock.by)}’s count`}, ${when(stock.at)}. Enough to get back to the minimum.`}
+      detail={order ? isSample(stock) ? `${stock.outlet}, ${clock(order.at)}. This is practice, so nothing was sent to ${suppliers}.` : `${stock.outlet}, ${clock(order.at)}, by ${stock.order?.by}. Saved, not sent to ${suppliers}.${said && ` ${said}`}` : `From ${isSample(stock) ? "a sample count" : `${firstName(stock.by)}’s count`}, ${when(stock.at)}. Enough to get back to the minimum.`}
       onBack={onBack}
       actions={
         order ? undefined : (
@@ -830,8 +855,9 @@ function OrderScreen({ s, stock, act, onBack }: { s: ManagerState; stock: Outlet
       {sheet === "send" && (
         <Sheet title={`Approve the order for ${suppliers}?`} detail={`${stock.outlet}, ${items}`} onClose={() => setSheet(null)}>
           <div className={css.rows}>{chosen.map((l) => <Row key={l.line.key} title={l.line.name} value={casesText(l, picked[l.line.key])} />)}</div>
-          <Muted>This is practice: nothing is sent to {suppliers} yet.</Muted>
-          <Button kind="orange" onClick={() => (act({ do: "order", stock, cases }), setSheet(null))}>Yes, approve it</Button>
+          <Muted>{isSample(stock) ? `This is practice: nothing is sent to ${suppliers} yet.` : `This saves your approval. Nothing is sent to ${suppliers} yet.`}</Muted>
+          {problem && <Notice title={problem} />}
+          <Button kind="orange" disabled={saving} onClick={() => void yes()}>{saving ? "Saving" : "Yes, approve it"}</Button>
         </Sheet>
       )}
     </Screen>

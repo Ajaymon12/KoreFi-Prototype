@@ -237,8 +237,8 @@ function Day({ me }: { me: Me | null }) {
       void wait("stock", async () => {
         try {
           if (!count?.end) await counting("end");
-          const { to } = await send<{ to?: string }>("/api/moncafe/stock", { state: sealed.current });
-          apply({ do: "shared", look: mayManage, to });
+          const { to, sheet } = await send<{ to?: string; sheet?: "updated" | "failed" | "off" }>("/api/moncafe/stock", { state: sealed.current });
+          apply({ do: "shared", look: mayManage, to, sheet });
         } catch (e) {
           apply({ do: "not-shared" });
           throw e;
