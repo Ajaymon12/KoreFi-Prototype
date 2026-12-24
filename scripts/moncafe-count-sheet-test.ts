@@ -49,14 +49,14 @@ async function main() {
   assert.equal(await update(), "updated");
   assert.equal(sent!.id, "1TestSheetTestSheetTestSheetTestSheetTest");
   assert.deepEqual(sent!.tabs.map((t) => t.tab), ["Manager approvals", "Hyde Park"], "the other outlet's tab is left alone");
-  assert.equal(sent!.tabs[0].rows.length, 1, "nothing approved yet");
+  assert.ok(sent!.tabs[0].rows.slice(1).every((r) => !r[7] && !r[9]), "nothing approved yet");
   assert.equal(sent!.tabs[1].rows.find((r) => r[1] === a.name)![3], 7);
 
-  // Final but not shared: only the outlet's tab, saying so, and the stock stays as it was.
+  // Final but not shared: both tabs say so, and the stock stays as it was.
   assert.equal(await withOrg(DEMO_ORG, () => finalCountSheet(count("8", { [a.key]: 2 }), "Vimal", new Date())), "updated");
-  assert.deepEqual(sent!.tabs.map((x) => x.tab), ["Hyde Park"]);
-  assert.match(String(sent!.tabs[0].rows[0][0]), /counted by Vimal .* Not shared with the manager yet$/);
-  assert.equal(sent!.tabs[0].rows.find((r) => r[1] === a.name)![3], 2);
+  assert.deepEqual(sent!.tabs.map((x) => x.tab), ["Manager approvals", "Hyde Park"]);
+  assert.match(String(sent!.tabs[1].rows[0][0]), /counted by Vimal .* Not shared with the manager yet$/);
+  assert.equal(sent!.tabs[1].rows.find((r) => r[1] === a.name)![3], 2);
   await update();
   assert.equal(sent!.tabs[1].rows.find((r) => r[1] === a.name)![3], 7);
 
@@ -83,6 +83,12 @@ async function main() {
   const next = withCount(done, count("5", { [a.key]: 0 }), "Omar Haddad", "2026-12-25T15:00:00.000Z");
   assert.equal(orderOf(next), undefined, "a new count needs its own approval");
   assert.equal(next.order!.by, "Ajay", "the last approval is kept until then");
+  // The sheet follows the latest count: the older approval is gone from it, and what's low waits.
+  const after = approvalsTab([next], "America/Chicago").rows.slice(1);
+  assert.ok(after.length && !JSON.stringify(after).includes("Ajay") && !JSON.stringify(after).includes("Order total"));
+  assert.deepEqual([after[0][1], after[0][3]], [a.name, 0]);
+  assert.match(String(after[0][5]), /^Waiting for approval \(.+ suggested\)$/);
+  assert.match(String(approvalsTab([next], "America/Chicago", "Hyde Park").rows[1][5]), /^Not shared with the manager yet/);
   const s = newManager("Ajay", ["Hyde Park"], "2026-12-24");
   const before = todos(withOrders({ ...s, orders: { "4": { at: 1, cases: { [a.key]: 1 } } } }, [low]), [low]).length;
   assert.equal(before, low.items.some((i) => i.low != null && i.count === 0) ? 1 : 0, "an old practice approval of a real count doesn't hide it");
@@ -92,7 +98,7 @@ async function main() {
     await approveOrder("Hyde Park", { id: o.id, at: o.at, cases: { [a.key]: 3 } }, "Ajay", new Date());
   });
   assert.equal(await update(), "updated");
-  assert.equal(sent!.tabs[0].rows.length, 3, "the item and the total");
+  assert.equal(sent!.tabs[0].rows.filter((r) => r[0] === "Hyde Park").length, 2, "the item and the total");
   ok = false;
   assert.equal(await update(), "failed");
   assert.equal(await withOrg({ id: "other", name: "Other" }, () => updateCountSheet("Hyde Park")), "off", "another restaurant");
