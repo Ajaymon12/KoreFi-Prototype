@@ -235,14 +235,14 @@ export function Today({ state: s, onOpen, onCall, onStart, onAsk, onShifts }: { 
 }
 
 /** Starts the things that happen in a real day, one at a time. */
-export function PracticeSheet({ outlet, onManager, onPick, onRestart, onClose }: { outlet: string; onManager?: () => void; onPick: (m: MomentId) => void; onRestart: () => void; onClose: () => void }) {
+export function PracticeSheet({ outlet, beforeRestart, onManager, onPick, onRestart, onClose }: { outlet: string; beforeRestart: () => Promise<void>; onManager?: () => void; onPick: (m: MomentId) => void; onRestart: () => void; onClose: () => void }) {
   return (
     <Sheet title="Practice" detail="Pick what happens next. Only a stock count you share is saved, for the manager view. Nobody is messaged. Starting again also clears that count and empties the Google Sheet." onClose={onClose}>
       <div className={css.rows}>
         {MOMENTS.map((m) => <Row key={m.id} title={m.title} detail={m.detail} onClick={() => onPick(m.id)} />)}
         {onManager && <Row title="Manager view" detail="A manager’s day: shifts, requests, stock and orders" onClick={onManager} />}
       </div>
-      <ClearStock outlets={[outlet]} onCleared={onRestart}>Start again from the first day</ClearStock>
+      <ClearStock outlets={[outlet]} before={beforeRestart} onCleared={onRestart}>Start again from the first day</ClearStock>
     </Sheet>
   );
 }

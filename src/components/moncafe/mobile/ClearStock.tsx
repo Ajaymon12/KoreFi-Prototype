@@ -3,12 +3,13 @@
 import { useState, type ReactNode } from "react";
 import { Button } from "./phoneParts";
 
-export function ClearStock({ outlets, onCleared, children }: { outlets: string[]; onCleared: () => void; children: ReactNode }) {
+export function ClearStock({ outlets, before, onCleared, children }: { outlets: string[]; /** Waited for first. */ before?: () => Promise<void>; onCleared: () => void; children: ReactNode }) {
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState("");
   const clear = async () => {
     setBusy(true);
     setProblem("");
+    await before?.();
     const res = await fetch("/api/moncafe/stock", { method: "DELETE", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ outlets }), signal: AbortSignal.timeout(30_000) }).catch(() => null);
     const r = (await res?.json().catch(() => null)) as { sheet?: "updated" | "failed" | "off"; error?: string } | null;
     setBusy(false);
