@@ -3,7 +3,7 @@
 // them. It's a practice day for now: what KoreFi says comes from lib/moncafe/staffPractice, and the state stays on this
 // phone. The stock count, the staff guide and reading a photo are the real ones. Design: Figma "Staff" 884:30144.
 
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState, type CSSProperties } from "react";
 import { settled, type CountCallReply } from "@/lib/moncafe/countCall";
 import type { Me } from "@/lib/moncafe/people";
 import { act, chatName, dayOffText, first, hoursText, moment, newDay, openAsk, tick, unread, weekday, withUnit, type Action, type ChatId, type Effect, type MomentId, type StaffState } from "@/lib/moncafe/staffPractice";
@@ -20,7 +20,7 @@ import { StaffChat } from "./StaffChat";
 import { StaffFirstRun } from "./StaffFirstRun";
 import { Art, staff } from "./staffParts";
 import { ManagerApp, MANAGER_KEY } from "./ManagerApp";
-import { AskSheet, Chats, DayOffSheet, PracticeSheet, Shifts, STAFF_TABS, TabBar, Today, You, type TabId } from "./StaffTabs";
+import { AskSheet, Chats, DayOffSheet, ManagerLooking, PracticeSheet, Shifts, STAFF_TABS, TabBar, Today, You, type TabId } from "./StaffTabs";
 
 type Kept = { email: string; state: StaffState; count: CountCallReply | null };
 const KEY = "kf-staff-practice";
@@ -388,6 +388,7 @@ function Day({ me }: { me: Me | null }) {
   };
   const item = count?.items.find((i) => i.key === fixing);
   const total = (Object.keys(state.chats) as ChatId[]).reduce((n, c) => n + unread(state, c), 0);
+  const toManager = () => (setSheet(null), go("in", () => setManaging(true)));
   const sayTo = (text: string) => sayIn("shifts", text);
   const listing = calling === "stock" && !!count?.listing;
   const lang = count?.lang ?? "en";
@@ -431,7 +432,8 @@ function Day({ me }: { me: Me | null }) {
           onSend={{ text: (t) => sayIn(chat.id, t), voice: (b, n) => sendNote(chat.id, b, n), photo: (f) => sendPhoto(chat.id, f) }}
         />
       ) : (
-        <div className={staff.screen}>
+        <div className={staff.screen} style={signedIn && mayManage ? ({ "--top": "0px" } as CSSProperties) : undefined}>
+          {signedIn && mayManage && <ManagerLooking onBack={toManager} />}
           {tab === "today" && <Today state={state} onOpen={open} onCall={() => talk("stock")} onPractice={() => setSheet("practice")} onAsk={sayTo} />}
           {tab === "shifts" && <Shifts state={state} onSay={sayTo} onDayOff={() => setSheet("day-off")} />}
           {tab === "chats" && <Chats state={state} onOpen={open} />}
@@ -450,7 +452,7 @@ function Day({ me }: { me: Me | null }) {
       )}
       {ringing && <Ringing outlet={state.outlet} onDecline={() => (setRinging(false), void apply({ do: "missed" }), open("shifts"))} onAccept={() => (setRinging(false), talk("shifts"))} />}
       {sheet === "ask" && <AskSheet state={state} onSend={{ text: sayTo, voice: (b, n) => sendNote("shifts", b, n) }} onClose={() => setSheet(null)} />}
-      {sheet === "practice" && <PracticeSheet onManager={mayManage ? () => (setSheet(null), go("in", () => setManaging(true))) : undefined} onPick={happens} onRestart={restart} onClose={() => setSheet(null)} />}
+      {sheet === "practice" && <PracticeSheet onManager={mayManage ? toManager : undefined} onPick={happens} onRestart={restart} onClose={() => setSheet(null)} />}
       {sheet === "day-off" && <DayOffSheet from={new Date(Date.parse(state.date) + 86_400_000).toISOString().slice(0, 10)} onPick={(iso) => sayTo(dayOffText(iso))} onClose={() => setSheet(null)} />}
       {sheet === "voice" && <VoicePicker who={voice} onPick={(v) => (setVoice(v), keepVoice(v))} onClose={() => setSheet(null)} />}
       {sheet === "alerts" && (
