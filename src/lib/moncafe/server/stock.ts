@@ -1,9 +1,11 @@
 // Each outlet's stock, updated when staff share a count. Kept as one mc_connections row an outlet (piece "stock-now"), so
 // no new table is needed. On a developer's computer without a database it's kept in memory until the app restarts.
-// Apart from the Inventory agent's own counts (server/inventory): sharing one doesn't order anything. Server only.
+// Apart from the Inventory agent's own counts (server/inventory): sharing one doesn't order anything, and approving an
+// order here saves it without sending it to a supplier. Server only.
 import { randomUUID } from "node:crypto";
 import { unitName } from "../inventory";
-import type { OutletStock } from "../stock";
+import { casesText, orderLines } from "../managerPractice";
+import { orderOf, type OutletStock, type StockOrder } from "../stock";
 import { db, dbConfigured } from "./db";
 import type { StockCount } from "./inventory";
 import { STOCK_PIECE } from "./people";
@@ -24,6 +26,7 @@ export function withCount(old: OutletStock | null, c: StockCount, by: string, at
     at,
     counted: c.items.filter((i) => i.key in c.counts || i.key in (c.na ?? {})).length,
     notes: c.notes ?? [],
+    ...(old?.order && { order: old.order }),
     items: c.items.map((i) => {
       const had = old?.items.find((x) => x.key === i.key);
       const counted = i.key in c.counts;
@@ -34,24 +37,42 @@ export function withCount(old: OutletStock | null, c: StockCount, by: string, at
   };
 }
 
-export async function shareCount(c: StockCount, by: string, now: Date): Promise<OutletStock> {
-  const at = now.toISOString();
+export const shareCount = (c: StockCount, by: string, now: Date) => change(c.outlet, (old) => withCount(old, c, by, now.toISOString()));
+
+/** For the manager to read. */
+export class OrderError extends Error {}
+
+/** The stock with this order approved. An order that's approved already stays as it is. */
+export function withOrder(o: OutletStock | null, want: { id: string; at: string; cases: Record<string, unknown> }, by: string, at: string): OutletStock {
+  if (!o || o.id !== want.id || o.at !== want.at) throw new OrderError("There’s a newer count. Check it, then approve again.");
+  if (orderOf(o)) return o;
+  const lines: StockOrder["lines"] = orderLines(o).flatMap((l) => {
+    const n = want.cases[l.line.key] ?? 0;
+    if (!Number.isInteger(n) || (n as number) < 0 || (n as number) > 99) throw new OrderError("Pick whole numbers from 0 to 99.");
+    return n ? [{ key: l.line.key, name: l.line.name, supplier: l.supplier, cases: n as number, amount: casesText(l, n as number), count: l.line.count!, low: l.line.low }] : [];
+  });
+  if (!lines.length) throw new OrderError("Nothing to order yet. Add an item first.");
+  return { ...o, order: { id: o.id, at, by, lines } };
+}
+export const approveOrder = (outlet: string, want: Parameters<typeof withOrder>[1], by: string, now: Date) => change(outlet, (old) => withOrder(old, want, by, now.toISOString()));
+
+async function change(outlet: string, next: (old: OutletStock | null) => OutletStock): Promise<OutletStock> {
   if (!dbConfigured()) {
-    const stock = withCount(memory.get(c.outlet) ?? null, c, by, at);
-    memory.set(c.outlet, stock);
+    const stock = next(memory.get(outlet) ?? null);
+    memory.set(outlet, stock);
     return stock;
   }
   for (let i = 0; i < 4; i++) {
-    const [row] = await rows({ name: `eq.${c.outlet}`, limit: "1" });
-    const stock = withCount(row?.meta.stock ?? null, c, by, at);
+    const [row] = await rows({ name: `eq.${outlet}`, limit: "1" });
+    const stock = next(row?.meta.stock ?? null);
     const meta = { v: randomUUID(), stock };
     if (!row) {
-      await db.insert("mc_connections", { piece: STOCK_PIECE, name: c.outlet, secret: "", meta });
+      await db.insert("mc_connections", { piece: STOCK_PIECE, name: outlet, secret: "", meta });
       return stock;
     }
     if ((await db.updateWhere("mc_connections", { id: `eq.${row.id}`, "meta->>v": `eq.${row.meta.v}` }, { meta })).length) return stock;
   }
-  throw new Error("Someone else is sharing a count right now.");
+  throw new Error("Someone else is changing this stock right now.");
 }
 
 /** Every outlet's stock, the newest count first. `outlets`: only these; empty: all. */

@@ -5,7 +5,7 @@
 import { matchName } from "./inventory";
 import { dailyCount, dayOfMonth, mondayOf, weekday } from "./staffPractice";
 import type { TeamView } from "./people";
-import { isLowLine, type OutletStock, type StockLine } from "./stock";
+import { isLowLine, orderOf, type OutletStock, type StockLine } from "./stock";
 import { COUNT_ITEMS } from "./stockList";
 import { DAY, isoDay, weekLabel } from "./time";
 
@@ -227,6 +227,16 @@ export const outletCount = (s: ManagerState) => (s.outlets.length === 1 ? s.outl
 export const isSample = (o: OutletStock) => o.id.startsWith("sample-");
 /** Shared counts first; the sample one only when there are none. */
 export const stocksFor = (s: ManagerState, real: OutletStock[]) => (real.length || !s.sample ? real : [s.sample]);
+
+/** With the approved orders of real counts, which are saved with the stock. Only the sample's is kept on this phone. */
+export function withOrders(s: ManagerState, stocks: OutletStock[]): ManagerState {
+  const orders = Object.fromEntries(Object.entries(s.orders).filter(([id]) => id.startsWith("sample-")));
+  for (const o of stocks) {
+    const order = orderOf(o);
+    if (order) orders[o.id] = { at: Date.parse(order.at), cases: Object.fromEntries(order.lines.map((l) => [l.key, l.cases])) };
+  }
+  return { ...s, orders };
+}
 
 export type Todo = { to: Place; title: string; detail: string; go: string; facts: [string, string][]; /** The outlet, for stock. */ outlet?: string };
 /** What needs the manager, the most urgent first. */

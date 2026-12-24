@@ -126,7 +126,7 @@ function writerError(body: string): string | null {
 }
 
 /** Rewrites tabs of a sheet in one call to the Sheets writer. */
-export async function writeSheetTabs(sheetUrl: string, tabs: TabWrite[]): Promise<{ tabs: string[]; rows: number }> {
+export async function writeSheetTabs(sheetUrl: string, tabs: TabWrite[], signal?: AbortSignal): Promise<{ tabs: string[]; rows: number }> {
   if (!isDemoOrg()) throw new SheetError("Writing to Google Sheets isn't set up for this restaurant yet.");
   const hook = process.env.MONCAFE_SHEETS_WEBHOOK?.trim();
   if (!hook) throw new SheetError("The Sheets writer isn't set up (MONCAFE_SHEETS_WEBHOOK).");
@@ -136,6 +136,7 @@ export async function writeSheetTabs(sheetUrl: string, tabs: TabWrite[]): Promis
     body: JSON.stringify({ token: process.env.MONCAFE_SHEETS_TOKEN ?? "", id: sheetId(sheetUrl), tabs }),
     redirect: "follow",
     cache: "no-store",
+    signal,
   });
   const text = await res.text();
   let out: { ok?: boolean; error?: string; rows?: number } = {};

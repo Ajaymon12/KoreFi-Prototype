@@ -287,6 +287,8 @@ const LINES: [RegExp, string, string][] = [
   [/^You counted (\d+) of (\d+)\.$/, "Contaste $1 de $2.", "นับแล้ว $1 จาก $2"],
   [/^Can I share that with (.+)\?$/, "¿Lo comparto con $1?", "ส่งให้ $1 เลยไหม"],
   [/^Shared with (.+), and the stock is updated\.$/, "Compartido con $1, y el inventario está actualizado.", "ส่งให้ $1 แล้ว และอัปเดตสต็อกแล้ว"],
+  [/^The Google Sheet is updated too\.$/, "La hoja de Google también está actualizada.", "อัปเดต Google Sheet แล้วด้วย"],
+  [/^The Google Sheet may not have updated\.$/, "Puede que la hoja de Google no se haya actualizado.", "Google Sheet อาจยังไม่อัปเดต"],
   [/^Carry on when you're ready\.$/, "Sigue cuando quieras.", "นับต่อได้เมื่อพร้อม"],
   [/^Did you say ([\d.,]+) (units|bags|bundles) of (.+)\?$/, "¿Dijiste $1 $2 de $3?", "$3 $1 $2 ใช่ไหม"],
   [/^Did you say ([\d.,]+) (.+)\?$/, "¿Dijiste $1 $2?", "$2 $1 ใช่ไหม"],

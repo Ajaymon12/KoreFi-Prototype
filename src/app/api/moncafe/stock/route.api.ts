@@ -1,4 +1,5 @@
 import { allows, namesText, worksAt } from "@/lib/moncafe/people";
+import { updateCountSheet } from "@/lib/moncafe/server/countSheet";
 import { dbConfigured } from "@/lib/moncafe/server/db";
 import { fail } from "@/lib/moncafe/server/http";
 import type { StockCount } from "@/lib/moncafe/server/inventory";
@@ -8,7 +9,7 @@ import { tellManagers } from "@/lib/moncafe/server/phones";
 import { practiceGuard } from "@/lib/moncafe/server/practice";
 import { unseal } from "@/lib/moncafe/server/seal";
 import { siteOf } from "@/lib/moncafe/server/site";
-import { shareCount, stockNow } from "@/lib/moncafe/server/stock";
+import { approveOrder, OrderError, shareCount, stockNow } from "@/lib/moncafe/server/stock";
 
 export const dynamic = "force-dynamic";
 
@@ -36,15 +37,41 @@ export async function POST(req: Request) {
     if (me.outlets.length && !me.outlets.includes(c.outlet)) return Response.json({ error: `You don't work at ${c.outlet}.` }, { status: 403 });
     if (!c.items.some((i) => i.key in c.counts || i.key in (c.na ?? {}))) return Response.json({ error: "Nothing is counted yet." }, { status: 400 });
     // A staff member's own name. Anyone else is practising as the person in the count.
-    const { at, to } = await withOrg(me.org, async () => {
+    const { at, to, sheet } = await withOrg(me.org, async () => {
       const stock = await shareCount(c, me.role === "staff" ? me.name : c.person, new Date());
       // Who can see it now, by name. The count is saved either way.
       const managers = !dbConfigured() ? Promise.resolve([]) : listPeople().then((all) => all.filter((p) => p.role === "manager" && worksAt(p, stock.outlet)).map((p) => p.name.split(" ")[0]), () => []);
-      const [names] = await Promise.all([managers, tellManagers(stock, me, siteOf(req))]);
-      return { at: stock.at, to: names.length > 3 ? "your managers" : namesText(names) };
+      const [names, sheet] = await Promise.all([managers, updateCountSheet(stock.outlet), tellManagers(stock, me, siteOf(req))]);
+      return { at: stock.at, to: names.length > 3 ? "your managers" : namesText(names), sheet };
     });
-    return Response.json({ at, to });
+    return Response.json({ at, to, sheet });
   } catch (e) {
+    return fail(e);
+  }
+}
+
+/** A manager approves the order from a count: { outlet, id, at, cases }. It's saved, and nothing is sent to a supplier. */
+export async function PUT(req: Request) {
+  const blocked = await practiceGuard(req);
+  if (blocked) return blocked;
+  try {
+    const me = (await whoIs(req))!;
+    if (!allows(me, "editor")) return Response.json({ error: "Only managers can approve an order." }, { status: 403 });
+    const b = (await req.json().catch(() => null)) as { outlet?: unknown; id?: unknown; at?: unknown; cases?: unknown } | null;
+    if (!b || typeof b.outlet !== "string" || typeof b.id !== "string" || typeof b.at !== "string" || !b.cases || typeof b.cases !== "object") return Response.json({ error: "Send the count and the amounts." }, { status: 400 });
+    const { outlet, id, at } = b;
+    const cases = b.cases as Record<string, unknown>;
+    if (!worksAt(me, outlet)) return Response.json({ error: `You don't work at ${outlet}.` }, { status: 403 });
+    return Response.json(
+      await withOrg(me.org, async () => {
+        const now = new Date();
+        const stock = await approveOrder(outlet, { id, at, cases }, me.name || "Manager", now);
+        // Someone else may have approved it first: theirs is the one that counts.
+        return { stock, mine: stock.order!.at === now.toISOString(), sheet: await updateCountSheet(outlet) };
+      }),
+    );
+  } catch (e) {
+    if (e instanceof OrderError) return Response.json({ error: e.message }, { status: 409 });
     return fail(e);
   }
 }
