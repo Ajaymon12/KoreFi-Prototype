@@ -1,12 +1,12 @@
 "use client";
 // The stock count as a card in the staff's chat, and the stock a manager sees once it's shared.
 
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import type { ReactNode } from "react";
 import { Check } from "lucide-react";
 import { isLow, settled, zonesOf } from "@/lib/moncafe/countCall";
 import { itemName, screenWord, unitWord, zoneName } from "@/lib/moncafe/languages";
 import type { CountCard } from "@/lib/moncafe/staffPractice";
-import { isSample, stockKey } from "@/lib/moncafe/managerPractice";
+import { isSample } from "@/lib/moncafe/managerPractice";
 import { isLowLine, type OutletStock, type StockLine } from "@/lib/moncafe/stock";
 import { Card } from "./phoneParts";
 import { clock, Picture, staff } from "./staffParts";
@@ -51,7 +51,6 @@ export function StockCard({ card, onFix }: { card: CountCard; onFix?: (key: stri
 
 // ───────── The manager's side ─────────
 
-const EVERY = 8_000;
 const day = (iso: string) => new Date(iso).toLocaleDateString("en-US", { month: "short", day: "numeric" });
 export const when = (iso: string) => (new Date(iso).toDateString() === new Date().toDateString() ? `today at ${clock(Date.parse(iso))}` : `${day(iso)} at ${clock(Date.parse(iso))}`);
 export const amount = (i: StockLine, n: number) => `${n}${i.unit ? ` ${n === 1 ? i.unit : i.units}` : ""}`;
@@ -70,44 +69,6 @@ function Line({ i, last }: { i: StockLine; last: string }) {
       <span className={`shrink-0 text-[16px] ${i.count == null ? "text-[#6f6f6f]" : ""}`}>{i.count == null ? (i.na ? "Not there today" : "Not counted") : amount(i, i.count)}</span>
     </div>
   );
-}
-
-/** The newest stock at each outlet. Looks for a new count while the app is open. `all` null: still loading. */
-/** `onNew`: a count that came in while the app was open. */
-export function useStock(onNew?: (o: OutletStock) => void) {
-  const news = useRef(onNew);
-  const known = useRef<Set<string> | null>(null);
-  useEffect(() => {
-    news.current = onNew;
-  });
-  const [all, setAll] = useState<OutletStock[] | null>(null);
-  const [problem, setProblem] = useState("");
-  useEffect(() => {
-    let on = true;
-    const load = async () => {
-      if (document.hidden) return;
-      const res = await fetch("/api/moncafe/stock", { cache: "no-store", signal: AbortSignal.timeout(10_000) }).catch(() => null);
-      const r = (await res?.json().catch(() => null)) as { outlets?: OutletStock[]; error?: string } | null;
-      if (!on) return;
-      if (r?.outlets) {
-        setAll(r.outlets);
-        const fresh = known.current && r.outlets.find((o) => !known.current!.has(stockKey(o)));
-        known.current = new Set(r.outlets.map(stockKey));
-        if (fresh) news.current?.(fresh);
-      }
-      setProblem(r?.outlets ? "" : res && res.status < 500 && r?.error ? r.error : "Couldn’t load the stock. Trying again.");
-    };
-    void load();
-    const t = setInterval(load, EVERY);
-    document.addEventListener("visibilitychange", load);
-    return () => {
-      on = false;
-      clearInterval(t);
-      document.removeEventListener("visibilitychange", load);
-    };
-  }, []);
-  const update = (o: OutletStock) => setAll((l) => (l ?? []).map((x) => (x.outlet === o.outlet ? o : x)));
-  return { all, problem, update };
 }
 
 /** The stock at one outlet. `order`: what comes after the count: checking the order, or what was ordered. */
