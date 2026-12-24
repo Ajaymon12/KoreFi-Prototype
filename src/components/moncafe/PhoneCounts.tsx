@@ -3,6 +3,7 @@
 // Part of Stock & orders (InventoryDashboard), laid out like it. Report only: approving is done on the phone.
 import { CardTray, SearchBox, bad, good, grid, gridTable, headRowOf, nameCellOf, reportCard, rowCls, useScrolled } from "@/components/finance/reportParts";
 import { isLowLine, orderOf, sentText, type OutletStock, type StockLine } from "@/lib/moncafe/stock";
+import { after, casesText, orderLines } from "@/lib/moncafe/managerPractice";
 import { cn } from "@/lib/utils";
 import { useDemoLock } from "@/lib/moncafe/demoLock";
 import { useState } from "react";
@@ -30,6 +31,7 @@ function OutletCount({ o, items, scrolled }: { o: OutletStock; items: StockLine[
   const cell = cn(grid, "h-11 px-3 text-left align-middle tabular-nums");
   const figure = cn(cell, "text-right");
   const order = orderOf(o);
+  const lines = orderLines(o);
   const locked = useDemoLock();
   const nameCell = nameCellOf(scrolled);
   return (
@@ -48,14 +50,21 @@ function OutletCount({ o, items, scrolled }: { o: OutletStock; items: StockLine[
               <th className={nameCell}>Item</th>
               <th className={cell}>Place</th>
               <th className={figure}>Count</th>
-              <th className={figure}>Minimum</th>
+              <th className={figure}>Buffer (minimum)</th>
               <th className={cell}>Status</th>
+              <th className={cell}>Suggested order</th>
               <th className={cell}>Approved order</th>
+              <th className={figure}>After delivery</th>
             </tr>
           </thead>
           <tbody>
             {items.map((i) => {
               const s = status(i);
+              const line = lines.find((l) => l.line.key === i.key);
+              const approved = order?.lines.find((l) => l.key === i.key);
+              // What's coming: what the manager approved, or the suggestion until then.
+              const coming = order ? (approved?.cases ?? 0) : (line?.cases ?? 0);
+              const then = line && coming ? after(line, coming) : null;
               return (
                 <tr key={i.key} className={rowCls}>
                   <th scope="row" className={nameCell}>{i.name}</th>
@@ -66,7 +75,9 @@ function OutletCount({ o, items, scrolled }: { o: OutletStock; items: StockLine[
                   </td>
                   <td className={figure}>{i.low ?? "–"}</td>
                   <td className={cn(cell, s.tone)}>{s.label}</td>
-                  <td className={cell}>{order?.lines.find((l) => l.key === i.key)?.amount ?? ""}</td>
+                  <td className={cell}>{line?.cases ? casesText(line, line.cases) : ""}</td>
+                  <td className={cell}>{approved?.amount ?? ""}</td>
+                  <td className={figure}>{then == null ? "" : `${then} ${then === 1 ? i.unit : i.units}`}</td>
                 </tr>
               );
             })}
