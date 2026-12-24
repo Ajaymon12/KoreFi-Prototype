@@ -1,4 +1,5 @@
 import { allows, namesText, worksAt } from "@/lib/moncafe/people";
+import { emailManagers } from "@/lib/moncafe/server/countEmail";
 import { updateCountSheet } from "@/lib/moncafe/server/countSheet";
 import { dbConfigured } from "@/lib/moncafe/server/db";
 import { fail } from "@/lib/moncafe/server/http";
@@ -8,6 +9,7 @@ import { listPeople, whoIs } from "@/lib/moncafe/server/people";
 import { tellManagers } from "@/lib/moncafe/server/phones";
 import { practiceGuard } from "@/lib/moncafe/server/practice";
 import { unseal } from "@/lib/moncafe/server/seal";
+import { siteUrl } from "@/lib/moncafe/server/mail";
 import { siteOf } from "@/lib/moncafe/server/site";
 import { approveOrder, OrderError, shareCount, stockNow } from "@/lib/moncafe/server/stock";
 
@@ -41,7 +43,7 @@ export async function POST(req: Request) {
       const stock = await shareCount(c, me.role === "staff" ? me.name : c.person, new Date());
       // Who can see it now, by name. The count is saved either way.
       const managers = !dbConfigured() ? Promise.resolve([]) : listPeople().then((all) => all.filter((p) => p.role === "manager" && worksAt(p, stock.outlet)).map((p) => p.name.split(" ")[0]), () => []);
-      const [names, sheet] = await Promise.all([managers, updateCountSheet(stock.outlet), tellManagers(stock, me, siteOf(req))]);
+      const [names, sheet] = await Promise.all([managers, updateCountSheet(stock.outlet), tellManagers(stock, me, siteOf(req)), emailManagers(stock, me, siteUrl(req))]);
       return { at: stock.at, to: names.length > 3 ? "your managers" : namesText(names), sheet };
     });
     return Response.json({ at, to, sheet });

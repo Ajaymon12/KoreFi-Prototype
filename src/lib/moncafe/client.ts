@@ -16,6 +16,7 @@ import type { Access, InviteView, LinkSent, LogEntry, Me, PersonView } from "./p
 import type { SalesPreview, SalesSummary } from "./sales";
 import type { Messaging, ReadResult, SetupAnswer, SetupView } from "./setup";
 import { DEFAULT_TZ, tzOr } from "./time";
+import type { GmailView } from "./gmail";
 import type { FlowEditReply } from "./flowEdit";
 import type { ConnectionView, FlowDefinition, FlowView, RunView, StatusView, Step, StepRun } from "./pieces";
 
@@ -99,6 +100,10 @@ export const mc = {
   payoutOrders: (week: string) => api<OrderRow[]>(`/payouts/orders?week=${week}`),
   whatsapp: () => api<PhoneView>("/whatsapp"),
   sendblue: () => api<PhoneView>("/sendblue"),
+  /** The Gmail KoreFi sends from. Connecting it is a page of Google's: /api/moncafe/gmail/start. */
+  gmail: () => api<GmailView>("/gmail"),
+  testGmail: () => api<{ to: string }>("/gmail/test", { method: "POST" }),
+  disconnectGmail: () => api<void>("/gmail", { method: "DELETE" }),
   /** A restaurant's own Sendblue account. Texts `to` a test before it's saved. */
   connectSendblue: (p: { keyId: string; secret: string; from: string; to: string }) => api<{ number: string }>("/sendblue", { method: "POST", json: p }),
   connections: () => api<ConnectionView[]>("/connections"),

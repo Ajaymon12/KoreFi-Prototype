@@ -38,6 +38,21 @@ export function WhatsAppMark({ size = 40 }: { size?: number }) {
 }
 
 /** A small spreadsheet grid in Google Sheets green, on the directory's white tile (matches TelegramMark). */
+export function GmailMark({ size = 40 }: { size?: number }) {
+  const inner = Math.round(size * 0.58);
+  return (
+    <span aria-hidden className="grid shrink-0 place-items-center rounded-circle border border-(--color-border-default) bg-white" style={{ width: size, height: size }}>
+      <svg viewBox="0 0 24 18" width={inner} height={inner * 0.75} fill="none">
+        <path d="M0 2.6V16.4C0 17.3.7 18 1.6 18H5.5V8.2L0 4Z" fill="#4285F4" />
+        <path d="M18.5 18h3.9c.9 0 1.6-.7 1.6-1.6V4l-5.5 4.2Z" fill="#34A853" />
+        <path d="M18.5 1.8v6.4L24 4V2.4C24 .4 21.7-.7 20.1.5Z" fill="#FBBC04" />
+        <path d="M5.5 8.2V1.8L12 6.7l6.5-4.9v6.4L12 13.1Z" fill="#EA4335" />
+        <path d="M0 2.4V4l5.5 4.2V1.8L3.9.5C2.3-.7 0 .4 0 2.4Z" fill="#C5221F" />
+      </svg>
+    </span>
+  );
+}
+
 export function GoogleSheetsMark({ size = 40 }: { size?: number }) {
   const inner = Math.round(size * 0.56);
   return (

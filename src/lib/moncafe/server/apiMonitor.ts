@@ -1,4 +1,5 @@
 // The API monitor's figures: the saved hours (server/apiCalls) added up by service. Server only.
+import { gmailSetUp } from "./gmail";
 import type { FailureView, MonitorView, OpView, ServiceStatus, ServiceView } from "@/lib/admin/apiMonitor";
 import { aiConfigured, aiName } from "./ai";
 import { liveHours, type HourCalls, type OpCount } from "./apiCalls";
@@ -18,6 +19,7 @@ const SERVICES: { id: string; name: string; use: string; setUp: () => boolean }[
   { id: "twilio", name: "Twilio", use: "WhatsApp and phone calls", setUp: () => whatsappConfigured() || voiceConfigured() },
   { id: "sendblue", name: "Sendblue", use: "iMessage and SMS", setUp: () => !!process.env.SENDBLUE_API_KEY_ID },
   { id: "resend", name: "Resend", use: "Supplier orders, invites and password links", setUp: () => !!process.env.RESEND_API_KEY?.trim() },
+  { id: "gmail", name: "Gmail", use: "Stock counts to managers", setUp: gmailSetUp },
   { id: "sheets", name: "Google Sheets", use: "Reading and writing sheets", setUp: () => true },
   { id: "linear", name: "Linear", use: "Feature requests", setUp: linearConfigured },
   { id: "web", name: "Web requests", use: "Addresses called by a flow's web request step", setUp: () => true },

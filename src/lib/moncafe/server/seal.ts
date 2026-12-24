@@ -1,5 +1,5 @@
 // Things KoreFi hands to a browser and takes back unchanged: readable, but signed, so an edited one is refused. Server only.
-import { createHmac, randomBytes, timingSafeEqual } from "node:crypto";
+import { createCipheriv, createDecipheriv, createHash, createHmac, randomBytes, timingSafeEqual } from "node:crypto";
 
 // Without GATE_SECRET (a developer's computer) a key made at start-up does: what it signed ends with a restart.
 const g = globalThis as unknown as { __kfSealKey?: string };
@@ -24,4 +24,23 @@ export function unseal<T>(kind: string, sealed: string): T | null {
   if (!body || !sig || !signed(kind, body, sig)) return null;
   const { until, value } = JSON.parse(Buffer.from(body, "base64url").toString()) as { until: number; value: T };
   return until > Date.now() ? value : null;
+}
+
+// For keys KoreFi keeps in the database (a Gmail account's): unreadable without GATE_SECRET, so a copy of the database isn't enough to use them.
+const boxKey = () => createHash("sha256").update(`box\n${key()}`).digest();
+export function lock(text: string): string {
+  const iv = randomBytes(12);
+  const c = createCipheriv("aes-256-gcm", boxKey(), iv);
+  return Buffer.concat([iv, c.update(text, "utf8"), c.final(), c.getAuthTag()]).toString("base64url");
+}
+/** Null when it was locked with another GATE_SECRET, or changed. */
+export function unlock(locked: string): string | null {
+  try {
+    const b = Buffer.from(locked, "base64url");
+    const d = createDecipheriv("aes-256-gcm", boxKey(), b.subarray(0, 12), { authTagLength: 16 });
+    d.setAuthTag(b.subarray(-16));
+    return Buffer.concat([d.update(b.subarray(12, -16)), d.final()]).toString("utf8");
+  } catch {
+    return null;
+  }
 }
