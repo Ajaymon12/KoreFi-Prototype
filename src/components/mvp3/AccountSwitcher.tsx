@@ -7,6 +7,7 @@ import { BrandMark } from "@/components/onboarding/marks";
 import type { Brand } from "@/lib/org/types";
 import { ACCOUNTS, DEFAULT_ACCOUNT, type Account } from "@/lib/mvp3/accounts";
 import { ACCOUNT_KEY } from "@/lib/mvp3/startAccount";
+import { useDemoLock } from "@/lib/moncafe/demoLock";
 
 // /mvp3's top-bar switcher: which restaurant account is open (lib/mvp3/accounts). Just the restaurant name,
 // no branch step: agents always look across every outlet. Switching resets the chats to that account's.
@@ -63,6 +64,8 @@ export function AccountSwitcher() {
   const ref = useRef<HTMLDivElement>(null);
   const close = useCallback(() => setOpen(false), []);
   useDismiss(ref, open, close);
+  const locked = useDemoLock() && account.id === "moncafe";
+  if (locked) return <span className="truncate text-body-md text-(--color-text-primary)">{account.name}</span>;
 
   return (
     <div ref={ref} className="relative">

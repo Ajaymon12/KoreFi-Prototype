@@ -11,6 +11,7 @@ import { Note } from "@/components/mvp3/pageParts";
 import { PageHeader } from "@/components/shell/PageHeader";
 import { PhoneCounts } from "./PhoneCounts";
 import { useStock } from "./useStock";
+import { useLocked } from "./DemoLock";
 import { Tabs, TabsList, TabsTrigger } from "@/components/shadcn/tabs";
 import { Skeleton } from "@/components/shadcn/skeleton";
 import type { InventoryReport } from "@/lib/moncafe/server/inventory";
@@ -37,11 +38,12 @@ const STATE: Record<string, string> = { asked: "Counting", counted: "Counted", l
 const EMAIL: Record<string, string> = { sent: "Emailed", draft: "Draft saved", failed: "Not sent" };
 
 function Page({ d, actions, children }: Props & { children: React.ReactNode }) {
+  const locked = useLocked();
   return (
     <>
       <PageHeader
         title={d.title}
-        actions={
+        actions={!locked &&
           <div className="flex items-center gap-1.5">
             <ScheduleControl d={d} />
             <PinButton d={d} />
@@ -126,7 +128,9 @@ const EVERY = 4_000;
 export function InventoryDashboard({ d, actions }: Props) {
   const { all, problem } = useStock(undefined, EVERY);
   const [picked, setPicked] = useState<"phone" | "agent" | null>(null);
-  const ran = !!(d.live?.data as InventoryReport | undefined)?.outlets;
+  // Only the phone counts, while the agents aren't shown.
+  const locked = useLocked();
+  const ran = !locked && !!(d.live?.data as InventoryReport | undefined)?.outlets;
   if (!all && !problem)
     return (
       <Page d={d} actions={actions}>
@@ -147,6 +151,14 @@ export function InventoryDashboard({ d, actions }: Props) {
       </TabsList>
     </Tabs>
   );
+  if (locked && !all?.length)
+    return (
+      <Page d={d}>
+        <div className="p-4">
+          <Note title="No stock counted yet" text={problem || "Counts staff share from the phone app show here straight away."} />
+        </div>
+      </Page>
+    );
   if (view === "agent") return <AgentRun d={d} actions={actions} tabs={tabs} />;
   return (
     <Page d={d} actions={actions}>

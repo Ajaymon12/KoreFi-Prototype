@@ -4,6 +4,7 @@
 import { useEffect, useState, type ReactNode } from "react";
 import { Bell, CalendarClock, CalendarDays, Check, ChevronRight, ClipboardList, MessageCircle, Mic, Phone, UserRound, Volume2 } from "lucide-react";
 import type { Me } from "@/lib/moncafe/people";
+import { NEXT, useDemoLock } from "@/lib/moncafe/demoLock";
 import { cantText, CHATS, chatName, dailyCount, dayOfMonth, due, first, hoursText, MOMENTS, mondayOf, nextShift, openAsk, shifts, unread, weekday, weekOf, type ChatId, type MomentId, type Shift, type StaffState, type Task } from "@/lib/moncafe/staffPractice";
 import { STOCK_NAMES } from "@/lib/moncafe/stockList";
 import { voiceName } from "./countSheets";
@@ -55,6 +56,13 @@ export const Page = ({ title, detail, aside, children, room = 100 }: { title: st
     {children}
   </div>
 );
+/** A section that isn't open yet, in a customer demo (lib/moncafe/demoLock). */
+export const BuildingNext = ({ title, aside }: { title: string; aside?: ReactNode }) => (
+  <Page title={title} aside={aside}>
+    <div className="px-4"><section className={staff.now}><NowText title={NEXT} detail="For now, I count the stock and get the order ready." art={<Art name="korefi-chef" size={96} />} /></section></div>
+  </Page>
+);
+export const LockedChat = ({ name, art }: { name: string; art?: ArtName }) => <div className="opacity-60"><ChatRow name={name} art={art} said={NEXT} unread={0} /></div>;
 export const Heading = ({ children, aside }: { children: ReactNode; aside?: string }) => (
   <div className="mt-3 flex items-baseline justify-between gap-3">
     <h2 className="text-[17px] leading-[22px] font-medium">{children}</h2>
@@ -128,12 +136,15 @@ function about(s: StaffState, t: Task, milkLate: boolean): { chat: ChatId; title
   }
 }
 
-export function Today({ state: s, onOpen, onCall, onPractice, onAsk }: { state: StaffState; onOpen: (c: ChatId, record?: boolean) => void; onCall: () => void; onPractice: () => void; onAsk: (q: string) => void }) {
-  const now = due(s);
+export function Today({ state: s, onOpen, onCall, onStart, onPractice, onAsk }: { state: StaffState; /** Begins a stock count. */ onStart: () => void; onOpen: (c: ChatId, record?: boolean) => void; onCall: () => void; onPractice: () => void; onAsk: (q: string) => void }) {
+  const locked = useDemoLock();
+  // Only the count, while the rest isn’t open.
+  const tasks = locked ? s.tasks.filter((t) => t.id === "count") : s.tasks;
+  const now = locked ? tasks.findLast((t) => !t.done) : due(s);
   const milkLate = useMilkLate();
   const next = nextShift(s);
-  const rest = s.tasks.filter((t) => !t.done && t !== now);
-  const done = s.tasks.filter((t) => t.done);
+  const rest = tasks.filter((t) => !t.done && t !== now);
+  const done = tasks.filter((t) => t.done);
   const when = weekday(next.date);
   const tomorrow = new Date(`${s.date}T00:00:00Z`).getTime() + 86_400_000 === new Date(`${next.date}T00:00:00Z`).getTime();
   const toShare = now?.id === "count" && openAsk(s, "stock")?.ask === "count";
@@ -141,7 +152,7 @@ export function Today({ state: s, onOpen, onCall, onPractice, onAsk }: { state: 
   const place = s.day === "new" ? `Barista, ${s.outlet}` : s.day === "on" ? `On shift until ${s.today.to}, ${s.outlet}` : s.outlet;
   return (
     <>
-      <Page title={s.day === "new" ? `Welcome, ${first(s)}` : `Hi ${first(s)}`} detail={place} aside={<button type="button" className={staff.practice} onClick={onPractice}>Practice</button>}>
+      <Page title={s.day === "new" ? `Welcome, ${first(s)}` : `Hi ${first(s)}`} detail={place} aside={!locked && <button type="button" className={staff.practice} onClick={onPractice}>Practice</button>}>
         <div className="flex flex-col gap-3 px-4">
           <section className={`${staff.now} flex flex-col gap-4`}>
             {now && a ? (
@@ -159,6 +170,11 @@ export function Today({ state: s, onOpen, onCall, onPractice, onAsk }: { state: 
                   <Button kind="orange" onClick={() => onOpen(a.chat)}>{toShare ? "See the count" : a.go}</Button>
                 )}
               </>
+            ) : locked ? (
+              <>
+                <NowText title={done.length ? "Stock counted" : "Count the stock"} detail={done.length ? "Your manager can see it" : `${STOCK_NAMES.length} items`} day={dailyCount(s.date)} art={<Art name="inventory-full" size={96} />} />
+                <Button kind={done.length ? "glass" : "orange"} onClick={onStart}>{done.length ? "Count again" : "Start the count"}</Button>
+              </>
             ) : s.day === "over" ? (
               <NowText title="All done for today" detail={`See you ${tomorrow ? "tomorrow" : `on ${when}`}, ${first(s)}.`} art={<Art name="korefi-chef" size={96} />} />
             ) : s.day === "sick" ? (
@@ -166,11 +182,11 @@ export function Today({ state: s, onOpen, onCall, onPractice, onAsk }: { state: 
             ) : (
               <NowText title="Nothing to do yet" detail={s.day === "new" ? "I’ll ask about next week’s shifts later today." : "I’ll tell you when something comes up."} art={<Art name="korefi-chef" size={96} />} />
             )}
-            {s.day === "over" && !now && (
+            {s.day === "over" && !now && !locked && (
               <div className="flex items-center gap-3 border-t border-[#e9e5e2] pt-4"><ShiftLine shift={next} detail="Your next shift, Barista" /></div>
             )}
           </section>
-          {s.day === "new" && (
+          {s.day === "new" && !locked && (
             <>
               <Heading>Try asking me</Heading>
               <div className={staff.list}>
@@ -178,7 +194,7 @@ export function Today({ state: s, onOpen, onCall, onPractice, onAsk }: { state: 
               </div>
             </>
           )}
-          {(s.day === "on" || !!rest.length) && (
+          {!locked && (s.day === "on" || !!rest.length) && (
             <>
               <Heading>{s.day === "over" ? "Still to answer" : "Coming up"}</Heading>
               <div className={staff.plain}>
@@ -311,8 +327,8 @@ export function DayOffSheet({ from, onPick, onClose }: { from: string; onPick: (
 // ───────── Chats ─────────
 
 /** One chat in the list. No `art`: a group of people. */
-export const ChatRow = ({ name, art, said, at, unread: n, onOpen }: { name: string; art?: ArtName; said: string; at?: number; unread: number; onOpen: () => void }) => (
-  <button type="button" onClick={onOpen} className="flex w-full items-center gap-3 py-3 text-left">
+export const ChatRow = ({ name, art, said, at, unread: n, onOpen }: { name: string; art?: ArtName; said: string; at?: number; unread: number; /** None: it can’t be opened yet. */ onOpen?: () => void }) => (
+  <button type="button" disabled={!onOpen} onClick={onOpen} className="flex w-full items-center gap-3 py-3 text-left">
     <span className="grid size-[52px] shrink-0 place-items-center overflow-hidden rounded-full border border-[#e9e5e2] bg-[#f4f0ed]">
       {art ? <Art name={art} size={46} /> : <span className={staff.tab} style={{ flex: "none" }}><TabIcon name="users" /></span>}
     </span>
@@ -329,8 +345,9 @@ export const ChatRow = ({ name, art, said, at, unread: n, onOpen }: { name: stri
   </button>
 );
 export function Chats({ state: s, onOpen }: { state: StaffState; onOpen: (c: ChatId) => void }) {
+  const locked = useDemoLock();
   const last = (c: ChatId) => s.chats[c].at(-1);
-  const ids = (Object.keys(CHATS) as ChatId[]).sort((a, b) => (last(b)?.at ?? 0) - (last(a)?.at ?? 0));
+  const ids = (Object.keys(CHATS) as ChatId[]).filter((c) => !locked || c === "stock").sort((a, b) => (last(b)?.at ?? 0) - (last(a)?.at ?? 0));
   return (
     <Page title="Chats" detail={s.outlet}>
       <div className="px-4">
@@ -340,6 +357,7 @@ export function Chats({ state: s, onOpen }: { state: StaffState; onOpen: (c: Cha
           const said = m?.text?.split("\n")[0] ?? (m?.voice != null ? "Voice note" : m?.call != null ? "Voice call" : m?.photo ? "Photo" : "");
           return <ChatRow key={c} name={chatName(s, c)} art={c === "team" ? undefined : c === "shifts" ? "shifts-small" : "inventory-small"} said={`${c === "team" && m && m.who !== "korefi" ? `${m.who === "you" ? "You" : m.who}: ` : ""}${said}`} at={m?.at} unread={n} onOpen={() => onOpen(c)} />;
         })}
+        {locked && (Object.keys(CHATS) as ChatId[]).filter((c) => c !== "stock").map((c) => <LockedChat key={c} name={chatName(s, c)} art={c === "team" ? undefined : c === "shifts" ? "shifts-small" : "inventory-small"} />)}
       </div>
     </Page>
   );
@@ -348,6 +366,7 @@ export function Chats({ state: s, onOpen }: { state: StaffState; onOpen: (c: Cha
 // ───────── You ─────────
 
 export function You({ state: s, me, alerts, voice, problem, install, onAlerts, onShifts, onHelp, onVoice, onPractice, onSignOut }: { state: StaffState; me: Me | null; alerts: string; voice: VoiceId; problem: string; install: ReactNode; onAlerts: () => void; onShifts: () => void; onHelp: () => void; onVoice: () => void; onPractice: () => void; onSignOut: () => void }) {
+  const locked = useDemoLock();
   const [login, setLogin] = useState(false);
   const [leaving, setLeaving] = useState(false);
   return (
@@ -355,11 +374,11 @@ export function You({ state: s, me, alerts, voice, problem, install, onAlerts, o
       <Page title={first(s)} detail={`Barista, ${s.outlet}`} room={me?.gate ? 180 : 100}>
         <div className={`${staff.plain} px-4`}>
           <Row icon={Bell} title="Alerts" detail={alerts} onClick={onAlerts} />
-          <Row icon={CalendarClock} title="My shifts" detail={weekOf(s.week.some((x) => x.state !== "asked") ? s.week[0].date : s.date)} onClick={onShifts} />
+          <Row icon={CalendarClock} title="My shifts" detail={locked ? NEXT : weekOf(s.week.some((x) => x.state !== "asked") ? s.week[0].date : s.date)} onClick={locked ? undefined : onShifts} />
           <Row icon={UserRound} title="Name and password" detail={me?.email || "Practice, not signed in"} onClick={() => setLogin(true)} />
           <Row icon={Volume2} title="KoreFi’s voice" detail={voiceName(voice)} onClick={onVoice} />
-          <Row icon={ClipboardList} title="Practice" detail="Pick what happens next" onClick={onPractice} />
-          <Row icon={MessageCircle} title="Help" detail="Ask KoreFi" onClick={onHelp} />
+          {!locked && <Row icon={ClipboardList} title="Practice" detail="Pick what happens next" onClick={onPractice} />}
+          {!locked && <Row icon={MessageCircle} title="Help" detail="Ask KoreFi" onClick={onHelp} />}
         </div>
         <div className="flex flex-col gap-3 px-4 pt-4">
           {install}

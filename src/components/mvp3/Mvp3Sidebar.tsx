@@ -15,6 +15,7 @@ import { useOnboarding } from "./Onboarding";
 import { useAccount } from "./AccountSwitcher";
 import { hasHome as accountHasHome } from "@/lib/mvp3/accounts";
 import { iconButton } from "@/components/mvp3/styles";
+import { LockedNav, useLocked } from "@/components/moncafe/DemoLock";
 
 // MVP 3's sidebar, built like MVP 2's (components/shell/Mvp2Sidebar.tsx) with MVP 3's pages:
 //  - "Workspace": Home (Taco Pros only), New chat, Search chats (ChatGPT-style dialog, also ⌘K) and Agents (presets, drafts, New agent).
@@ -545,7 +546,8 @@ function Narrow({ path, onExpand }: { path: string; onExpand: () => void }) {
 
 export function Mvp3Sidebar() {
   const path = usePath();
-  const narrow = useNarrow();
+  const locked = useLocked();
+  const narrow = useNarrow() && !locked;
 
   // "[" folds and unfolds the sidebar, unless the user is typing (the composer is a textarea).
   useEffect(() => {
@@ -562,10 +564,10 @@ export function Mvp3Sidebar() {
   return (
     <aside className={cn("hidden shrink-0 flex-col overflow-hidden border-r border-(--color-border-default) bg-(--color-background-primary) transition-[width] duration-200 ease-out lg:flex", narrow ? "w-14" : "w-[220px]")}>
       <nav aria-label="Workspace" className={cn("flex min-h-0 flex-1 flex-col py-2", narrow ? "items-center overflow-y-auto px-2" : "px-3")}>
-        {narrow ? <Narrow path={path} onExpand={() => setNarrow(false)} /> : <Workspace path={path} onCollapse={() => setNarrow(true)} />}
+        {locked ? <LockedNav /> : narrow ? <Narrow path={path} onExpand={() => setNarrow(false)} /> : <Workspace path={path} onCollapse={() => setNarrow(true)} />}
       </nav>
       {/* rendered into <body>, so it works under lg too, where this sidebar is hidden */}
-      <ChatSearch />
+      {!locked && <ChatSearch />}
     </aside>
   );
 }
@@ -664,9 +666,10 @@ function MobileWorkspace({ path, onFollow }: { path: string; onFollow: () => voi
 
 export function Mvp3MobileNav() {
   const path = usePath();
+  const locked = useLocked();
   return (
     <NavDrawer>
-      {(close) => <MobileWorkspace path={path} onFollow={close} />}
+      {(close) => (locked ? <LockedNav big onFollow={close} /> : <MobileWorkspace path={path} onFollow={close} />)}
     </NavDrawer>
   );
 }
