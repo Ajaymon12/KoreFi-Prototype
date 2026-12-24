@@ -287,7 +287,6 @@ const LINES: [RegExp, string, string][] = [
   [/^If it looks right, can I share it with (.+)\?$/, "Si está bien, ¿lo comparto con $1?", "ถ้าถูกต้อง ส่งให้ $1 เลยไหม"],
   [/^You counted (\d+) of (\d+)\.$/, "Contaste $1 de $2.", "นับแล้ว $1 จาก $2"],
   [/^Please check it\.$/, "Revísalo, por favor.", "ช่วยตรวจดูอีกครั้ง"],
-  [/^Is this final\?$/, "¿Es definitivo?", "ยืนยันว่าเป็นตัวเลขสุดท้ายไหม"],
   [/^The Google Sheet is updated\.$/, "La hoja de Google está actualizada.", "อัปเดต Google Sheet แล้ว"],
   [/^Can I share it with your manager\?$/, "¿Lo comparto con tu gerente?", "ส่งให้ผู้จัดการเลยไหม"],
   [/^Can I share that with your manager\?$/, "¿Lo comparto con tu gerente?", "ส่งให้ผู้จัดการเลยไหม"],

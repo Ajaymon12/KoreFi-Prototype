@@ -22,7 +22,7 @@ import { StaffFirstRun } from "./StaffFirstRun";
 import { Opening } from "./Summary";
 import { Art, staff } from "./staffParts";
 import { ManagerApp, MANAGER_KEY } from "./ManagerApp";
-import { liveSheet } from "./liveSheet";
+import { liveSheet, postCount } from "./liveSheet";
 import { AskSheet, BuildingNext, Chats, DayOffSheet, ManagerLooking, PracticeSheet, Shifts, STAFF_TABS, TabBar, Today, You, type TabId } from "./StaffTabs";
 
 type Kept = { email: string; state: StaffState; count: CountCallReply | null };
@@ -80,6 +80,7 @@ function Day({ me }: { me: Me | null }) {
   const sealed = useRef(saved?.count?.state ?? "");
   /** The Google Sheet while they count. */
   const [live] = useState(() => liveSheet());
+  const sheeted = useRef<Promise<unknown>>(Promise.resolve());
 
   const [tab, setTab] = useState<TabId>(() => {
     try {
@@ -239,28 +240,22 @@ function Day({ me }: { me: Me | null }) {
     const { answer } = await ask<{ answer: string | null }>({ text, chatModel: keptChatModel() });
     apply({ do: "say", chat: id, text: answer ?? "I can help with your shifts, days off, running late, and how we do things here. What do you need?" });
   };
+  /** The count is over: in the Google Sheet by itself. One at a time, and sharing waits for it, so the newest is always the one that stays. It's only tried once: sharing writes it again. */
+  const toSheet = () => {
+    const state = sealed.current;
+    sheeted.current = Promise.all([live.stop(), sheeted.current]).then(() => postCount(state, "sheet")).then((r) => r === "failed" && setProblem("The Google Sheet may not have updated. Sharing the count tries again."), () => setProblem("The Google Sheet may not have updated. Sharing the count tries again."));
+  };
+  const sheetIdle = async () => void (await Promise.all([live.stop(), sheeted.current]));
   const follow = (e: Effect | undefined) => {
     if (!e) return;
     if (e.do === "guide") void wait(e.chat, () => guide(e.chat, e.text));
-    if (e.do === "count") void wait("stock", async () => void apply({ do: "counted", reply: await counting("say", { text: e.text, chat: "1" }) }));
-    if (e.do === "final") {
-      void wait("stock", async () => {
-        try {
-          if (!count?.end) await counting("end");
-          await live.stop();
-          const { sheet } = await send<{ sheet?: "updated" | "failed" | "off" }>("/api/moncafe/stock", { state: sealed.current, only: "sheet" });
-          apply({ do: "final", sheet });
-        } catch (e) {
-          apply({ do: "not-final" });
-          throw e;
-        }
-      });
-    }
+    if (e.do === "count") void wait("stock", async () => follow(apply({ do: "counted", reply: await counting("say", { text: e.text, chat: "1" }) })));
+    if (e.do === "sheet") toSheet();
     if (e.do === "share") {
       void wait("stock", async () => {
         try {
           if (!count?.end) await counting("end");
-          await live.stop();
+          await sheetIdle();
           const { to, sheet } = await send<{ to?: string; sheet?: "updated" | "failed" | "off" }>("/api/moncafe/stock", { state: sealed.current });
           apply({ do: "shared", look: mayManage, to, sheet });
         } catch (e) {
@@ -282,7 +277,7 @@ function Day({ me }: { me: Me | null }) {
     void wait(id, async () => {
       if (id === "stock") {
         const r = await counting("say", { audio: blob, chat: "1" });
-        return void (r.heard ? apply({ do: "counted", reply: r }) : apply({ do: "say", chat: id, text: "I couldn’t hear that. Try again, or type it." }));
+        return follow(apply(r.heard ? { do: "counted", reply: r } : { do: "say", chat: id, text: "I couldn’t hear that. Try again, or type it." }));
       }
       const { heard } = await ask<{ heard: string }>({ audio: blob });
       if (!heard) return void apply({ do: "say", chat: id, text: "I couldn’t hear that. Try again, or type it." });
@@ -374,7 +369,7 @@ function Day({ me }: { me: Me | null }) {
       if (why === "mic") return setNoMic(id);
       open(id, false, false);
       apply({ do: "called", chat: id, seconds });
-      if (id === "stock" && last) apply({ do: "counted", call: true, reply: last });
+      if (id === "stock" && last) follow(apply({ do: "counted", call: true, reply: last }));
       if (why === "lost") setProblem(`The call dropped. ${message ?? "What you said is saved."}`);
     };
     if (id === "stock") {
@@ -419,7 +414,7 @@ function Day({ me }: { me: Me | null }) {
     }
     setSheet(null);
     open("stock");
-    void wait("stock", async () => void apply({ do: "counted", reply: await fix() }));
+    void wait("stock", async () => follow(apply({ do: "counted", reply: await fix() })));
   };
   const item = count?.items.find((i) => i.key === fixing);
   const total = (Object.keys(state.chats) as ChatId[]).reduce((n, c) => n + (locked && c !== "stock" ? 0 : unread(state, c)), 0);
@@ -488,7 +483,7 @@ function Day({ me }: { me: Me | null }) {
       )}
       {ringing && <Ringing outlet={state.outlet} onDecline={() => (setRinging(false), void apply({ do: "missed" }), open("shifts"))} onAccept={() => (setRinging(false), talk("shifts"))} />}
       {sheet === "ask" && <AskSheet state={state} onSend={{ text: sayTo, voice: (b, n) => sendNote("shifts", b, n) }} onClose={() => setSheet(null)} />}
-      {sheet === "practice" && <PracticeSheet outlet={state.outlet} beforeRestart={live.stop} onManager={mayManage ? toManager : undefined} onPick={happens} onRestart={restart} onClose={() => setSheet(null)} />}
+      {sheet === "practice" && <PracticeSheet outlet={state.outlet} beforeRestart={sheetIdle} onManager={mayManage ? toManager : undefined} onPick={happens} onRestart={restart} onClose={() => setSheet(null)} />}
       {sheet === "day-off" && <DayOffSheet from={new Date(Date.parse(state.date) + 86_400_000).toISOString().slice(0, 10)} onPick={(iso) => sayTo(dayOffText(iso))} onClose={() => setSheet(null)} />}
       {sheet === "voice" && <VoicePicker who={voice} onPick={(v) => (setVoice(v), keepVoice(v))} onClose={() => setSheet(null)} />}
       {sheet === "alerts" && (
