@@ -1,7 +1,7 @@
 // The stock count's Google Sheet, counts and approvals (server/countSheet), against a pretend Sheets writer: nothing real is written.
 //   npx tsx scripts/moncafe-count-sheet-test.ts
 import assert from "node:assert/strict";
-import { approvalsTab, countTab, describe, finalCountSheet, updateCountSheet } from "../src/lib/moncafe/server/countSheet";
+import { approvalsTab, countTab, describe, emptyCountSheet, finalCountSheet, updateCountSheet } from "../src/lib/moncafe/server/countSheet";
 import type { StockCount } from "../src/lib/moncafe/server/inventory";
 import { DEMO_ORG, withOrg } from "../src/lib/moncafe/server/org";
 import { orderLines, todos, newManager, withOrders } from "../src/lib/moncafe/managerPractice";
@@ -99,6 +99,14 @@ async function main() {
   });
   assert.equal(await update(), "updated");
   assert.equal(sent!.tabs[0].rows.filter((r) => r[0] === "Hyde Park").length, 2, "the item and the total");
+  // Starting again: Hyde Park goes from the stock and the sheet, and the other outlet stays.
+  const { clearStock, stockNow } = await import("../src/lib/moncafe/server/stock");
+  assert.equal(await withOrg(DEMO_ORG, () => emptyCountSheet(["Hyde Park"])), "updated");
+  assert.deepEqual(await withOrg(DEMO_ORG, () => clearStock(["Hyde Park", "Gurnee"])), ["Hyde Park"]);
+  assert.deepEqual(sent!.tabs.map((t) => t.tab), ["Manager approvals", "Hyde Park"]);
+  assert.ok(!sent!.tabs[0].rows.some((r) => r[0] === "Hyde Park"));
+  assert.deepEqual([sent!.tabs[1].rows.length, sent!.tabs[1].rows[0][0]], [3, "Hyde Park, no count yet"]);
+  assert.deepEqual((await withOrg(DEMO_ORG, () => stockNow([]))).map((s) => s.outlet), ["71st & Western"]);
   ok = false;
   assert.equal(await update(), "failed");
   assert.equal(await withOrg({ id: "other", name: "Other" }, () => updateCountSheet("Hyde Park")), "off", "another restaurant");

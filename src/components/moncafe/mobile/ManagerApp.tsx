@@ -15,6 +15,7 @@ import { COUNT_ITEMS } from "@/lib/moncafe/stockList";
 import { money, totalOf } from "@/lib/moncafe/orderMessage";
 import { isLowLine, sentText, type OutletStock } from "@/lib/moncafe/stock";
 import { NEXT, useDemoLock } from "@/lib/moncafe/demoLock";
+import { ClearStock } from "./ClearStock";
 import { keptChatModel, keptHearing } from "./countSheets";
 import { InstallGuide } from "./InstallGuide";
 import { AsksScreen, Done, GapScreen, InviteScreen, Muted, Nothing, OutletScreen, RealShifts, Screen, useShifts } from "./ManagerShifts";
@@ -104,7 +105,7 @@ export function ManagerApp({ counted, onBack, me, owner = "", problem: trouble, 
     setOutlet(o);
     setTab("stock");
   };
-  const { all, problem: stockProblem, update } = useStock((o) => {
+  const { all, problem: stockProblem, update, drop } = useStock((o) => {
     const low = o.items.filter(isLowLine).length;
     setBanner({ title: `${firstName(o.by)} counted ${o.outlet}`, body: `${o.counted} of ${o.items.length} items. ${low ? `${low} low` : "Nothing is low"}`, stock: true, open: () => seeStock(o.outlet) });
   });
@@ -308,6 +309,7 @@ export function ManagerApp({ counted, onBack, me, owner = "", problem: trouble, 
     setBanner(null);
   };
   const clear = () => {
+    drop(state.outlets);
     set(me ? { ...fresh(me), outlets: now.current.outlets } : fresh(me, owner));
     if (!me) setTalk(newChats(now.current.name, Date.now()));
     // Nothing made up stays in their real chats.
@@ -406,11 +408,11 @@ export function ManagerApp({ counted, onBack, me, owner = "", problem: trouble, 
         </Sheet>
       )}
       {sheet === "practice" && (
-        <Sheet title="Practice" detail="Pick what happens next. It’s made up: nobody is messaged and nothing is ordered." onClose={() => setSheet(null)}>
+        <Sheet title="Practice" detail="Pick what happens next. It’s made up: nobody is messaged and nothing is ordered. Clearing also removes your outlets’ counts and orders, and empties the Google Sheet." onClose={() => setSheet(null)}>
           <div className={css.rows}>
             {MANAGER_MOMENTS.filter((m) => m.id !== "count" || !all?.length).map((m) => <Row key={m.id} title={m.title} detail={m.detail} onClick={() => happens(m.id)} />)}
           </div>
-          <Button kind="glass" onClick={clear}>Clear the practice day</Button>
+          <ClearStock outlets={state.outlets} onCleared={clear}>Clear the practice day</ClearStock>
         </Sheet>
       )}
     </div>

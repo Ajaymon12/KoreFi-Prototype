@@ -7,6 +7,7 @@ import type { Me } from "@/lib/moncafe/people";
 import { NEXT, useDemoLock } from "@/lib/moncafe/demoLock";
 import { cantText, CHATS, chatName, dailyCount, dayOfMonth, due, first, hoursText, MOMENTS, mondayOf, nextShift, openAsk, shifts, unread, weekday, weekOf, type ChatId, type MomentId, type Shift, type StaffState, type Task } from "@/lib/moncafe/staffPractice";
 import { STOCK_NAMES } from "@/lib/moncafe/stockList";
+import { ClearStock } from "./ClearStock";
 import { voiceName } from "./countSheets";
 import type { VoiceId } from "@/lib/moncafe/countVoices";
 import { Button, css, Notice, Row, Sheet } from "./phoneParts";
@@ -234,14 +235,14 @@ export function Today({ state: s, onOpen, onCall, onStart, onAsk, onShifts }: { 
 }
 
 /** Starts the things that happen in a real day, one at a time. */
-export function PracticeSheet({ onManager, onPick, onRestart, onClose }: { onManager?: () => void; onPick: (m: MomentId) => void; onRestart: () => void; onClose: () => void }) {
+export function PracticeSheet({ outlet, onManager, onPick, onRestart, onClose }: { outlet: string; onManager?: () => void; onPick: (m: MomentId) => void; onRestart: () => void; onClose: () => void }) {
   return (
-    <Sheet title="Practice" detail="Pick what happens next. Only a stock count you share is saved, for the manager view. Nobody is messaged." onClose={onClose}>
+    <Sheet title="Practice" detail="Pick what happens next. Only a stock count you share is saved, for the manager view. Nobody is messaged. Starting again also clears that count and empties the Google Sheet." onClose={onClose}>
       <div className={css.rows}>
         {MOMENTS.map((m) => <Row key={m.id} title={m.title} detail={m.detail} onClick={() => onPick(m.id)} />)}
         {onManager && <Row title="Manager view" detail="A manager’s day: shifts, requests, stock and orders" onClick={onManager} />}
       </div>
-      <Button kind="glass" onClick={onRestart}>Start again from the first day</Button>
+      <ClearStock outlets={[outlet]} onCleared={onRestart}>Start again from the first day</ClearStock>
     </Sheet>
   );
 }
