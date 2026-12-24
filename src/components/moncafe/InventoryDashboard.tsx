@@ -3,11 +3,16 @@
 // by Update Dashboard). Laid out like the labor dashboards: cards in a grey tray, then one grid table per outlet with
 // each item's count, keep level, status and the cases ordered, and the orders by supplier with their email.
 // Report only: the outlet manager approves orders in Telegram.
+// Counts shared from the phone app, and what managers approve there, show live (PhoneCounts). With both, two tabs.
 import { Sparkles } from "lucide-react";
 import { CardTray, SearchBox, bad, good, grid, gridTable, headRowOf, nameCellOf, reportCard, rowCls, strongRow, useScrolled } from "@/components/finance/reportParts";
 import { PinButton, ScheduleControl } from "@/components/mvp3/AgentDashboard";
 import { Note } from "@/components/mvp3/pageParts";
 import { PageHeader } from "@/components/shell/PageHeader";
+import { PhoneCounts } from "./PhoneCounts";
+import { useStock } from "./useStock";
+import { Tabs, TabsList, TabsTrigger } from "@/components/shadcn/tabs";
+import { Skeleton } from "@/components/shadcn/skeleton";
 import type { InventoryReport } from "@/lib/moncafe/server/inventory";
 import type { Dashboard } from "@/lib/mvp3/dashboards";
 import { cn } from "@/lib/utils";
@@ -115,7 +120,43 @@ function OutletTable({ o, scrolled }: { o: Outlet; scrolled?: ReturnType<typeof 
   );
 }
 
+/** How often an open page looks for a new count or approval. */
+const EVERY = 4_000;
+
 export function InventoryDashboard({ d, actions }: Props) {
+  const { all, problem } = useStock(undefined, EVERY);
+  const [picked, setPicked] = useState<"phone" | "agent" | null>(null);
+  const ran = !!(d.live?.data as InventoryReport | undefined)?.outlets;
+  if (!all && !problem)
+    return (
+      <Page d={d} actions={actions}>
+        <div role="status" aria-label="Loading the stock" className="space-y-3 p-4">
+          <Skeleton className="h-40 w-full" />
+          <Skeleton className="h-64 w-full" />
+        </div>
+      </Page>
+    );
+  // The newer of the two first.
+  const newest = all?.reduce((t, o) => Math.max(t, Date.parse(o.at), Date.parse(o.order?.at ?? o.at)), 0) ?? 0;
+  const view = !all?.length ? "agent" : !ran ? "phone" : (picked ?? (newest >= Date.parse(d.live!.at) ? "phone" : "agent"));
+  const tabs = !!all?.length && ran && (
+    <Tabs value={view} onValueChange={(v) => setPicked(v as typeof view)} className="h-10 shrink-0 border-b border-(--color-border-default) px-1">
+      <TabsList variant="line">
+        <TabsTrigger value="phone">Phone counts</TabsTrigger>
+        <TabsTrigger value="agent">Agent’s last run</TabsTrigger>
+      </TabsList>
+    </Tabs>
+  );
+  if (view === "agent") return <AgentRun d={d} actions={actions} tabs={tabs} />;
+  return (
+    <Page d={d} actions={actions}>
+      {tabs}
+      <PhoneCounts stocks={all!} problem={problem} />
+    </Page>
+  );
+}
+
+function AgentRun({ d, actions, tabs }: Props & { tabs: React.ReactNode }) {
   const r = d.live?.data as InventoryReport | undefined;
   const [query, setQuery] = useState("");
   const { scrolled, onScroll } = useScrolled();
@@ -123,7 +164,7 @@ export function InventoryDashboard({ d, actions }: Props) {
     return (
       <Page d={d} actions={actions}>
         <div className="p-4">
-          <Note title="The Inventory agent hasn't run yet" text="It asks staff on shift for the stock count every morning at 7 AM. Open the agent and click Test Flow, or write “stock count” to the bot, to start one now." />
+          <Note title="The Inventory agent hasn't run yet" text="Counts staff share from the phone app show here straight away. The agent also asks staff on shift for the stock count every morning at 7 AM. Open the agent and click Test Flow, or write “stock count” to the bot, to start one now." />
         </div>
       </Page>
     );
@@ -133,6 +174,7 @@ export function InventoryDashboard({ d, actions }: Props) {
   const flagged = r.outlets.flatMap((o) => o.items.filter((i) => i.status === "late").map((i) => `${o.outlet}: ${i.name}, ${i.why}`));
   return (
     <Page d={d} actions={actions}>
+      {tabs}
       <div onScroll={onScroll} className="min-h-0 flex-1 overflow-auto contain-paint">
         <div className="sticky left-0 z-[4] flex flex-wrap items-center gap-2 px-4 pt-3">
           <SearchBox value={query} onChange={setQuery} label="Search outlets and items" />

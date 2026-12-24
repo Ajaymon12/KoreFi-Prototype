@@ -22,7 +22,8 @@ import { alertsText, testManagerAlert, turnOnManagerAlerts } from "./staffAlerts
 import { ChatScreen, Composer } from "./StaffChat";
 import { Art, clock, DateTile, Picture, staff, TabIcon } from "./staffParts";
 import { Asking, ChatRow, Heading, NowText, Page, TabBar } from "./StaffTabs";
-import { amount, LOW, StockAt, useStock, when } from "./stockParts";
+import { useStock } from "../useStock";
+import { amount, LOW, StockAt, when } from "./stockParts";
 
 export const MANAGER_KEY = "kf-manager-practice";
 type Tab = "today" | "shifts" | "stock" | "chats";
