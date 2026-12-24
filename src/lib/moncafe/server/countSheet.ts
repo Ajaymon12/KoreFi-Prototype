@@ -33,22 +33,19 @@ export function describe(name: string): string {
   return [`${unit.charAt(0).toUpperCase()}${unit.slice(1)}${sizeText(i) ? ` of ${sizeText(i)}` : ""}`, ...(i.pack > 1 ? [`case of ${i.pack}`] : [])].join(", ");
 }
 
-/** `Amount`: what the counted stock is worth. The outlet's name is the tab's. The blank row keeps the title out of a filter put on the table. */
-/** `shared` false: the manager doesn't have it yet. */
+/** Only the count: money is for the manager (approvalsTab). The outlet's name is the tab's. The blank row keeps the title out of a filter put on the table. `shared` false: the manager doesn't have it yet. */
 export function countTab(s: OutletStock, tz: string, shared = true): TabWrite {
   const when = timeIn(tz);
-  const rows: TabWrite["rows"] = [[`${s.outlet}, counted by ${s.by} on ${when(s.at)}, ${zone(tz)}${shared ? "" : ". Not shared with the manager yet"}`], [], ["Place", "Item", "Description", "Count", "Unit", "Amount", "Counted by", `Counted on (${zone(tz)})`]];
+  const rows: TabWrite["rows"] = [[`${s.outlet}, counted by ${s.by} on ${when(s.at)}, ${zone(tz)}${shared ? "" : ". Not shared with the manager yet"}`], [], ["Place", "Item", "Description", "Count", "Unit", "Counted by", `Counted on (${zone(tz)})`]];
   const places = [...new Set(s.items.map((i) => i.place))];
   for (const place of places)
     for (const i of s.items.filter((x) => x.place === place)) {
       // A number kept from an earlier count: who gave it isn't saved.
       const by = i.at === s.at ? s.by : "";
       const count = i.count == null ? (i.na ? "Not today" : "Not counted") : Number.isInteger(i.count) ? i.count : Number(fmtNum(i.count).replace(/,/g, ""));
-      const price = priceOf(i);
-      const worth = i.count == null || price == null ? "" : money((price / (itemOf(i.name)?.pack || 1)) * i.count);
-      rows.push([place, i.name, describe(i.name), count, i.count === 1 ? i.unit : i.units, worth, by, i.at ? when(i.at) : ""]);
+      rows.push([place, i.name, describe(i.name), count, i.count === 1 ? i.unit : i.units, by, i.at ? when(i.at) : ""]);
     }
-  return { tab: s.outlet, rows, title: [0], header: [2], widths: [120, 200, 220, 90, 90, 100, 140, 210] };
+  return { tab: s.outlet, rows, title: [0], header: [2], widths: [120, 200, 220, 90, 90, 140, 210] };
 }
 
 export function approvalsTab(stocks: OutletStock[], tz: string): TabWrite {
@@ -77,8 +74,7 @@ export const updateCountSheet = (outlet: string) =>
 export const finalCountSheet = (c: StockCount, by: string, now: Date) =>
   write(async (tz) => {
     const [old] = await stockNow([c.outlet]);
-    const [stock] = await priced([withCount(old ?? null, c, by, now.toISOString())]);
-    return [countTab(stock, tz, false)];
+    return [countTab(withCount(old ?? null, c, by, now.toISOString()), tz, false)];
   });
 
 async function write(tabs: (tz: string) => Promise<TabWrite[]>): Promise<SheetResult> {

@@ -35,7 +35,8 @@ const inOthers = (i: StockItem) => {
 };
 
 /** One item in plain words, for a model to answer from. */
-export const itemFacts = (i: StockItem) => [`${i.name}: counted in ${unitName(i) || "ones"}.`, size(i), inOthers(i), pack(i), i.place && `Kept ${where(i)}.`, i.low != null && `Fewer than ${amountText(i, i.low)} is low.`].filter(Boolean).join(" ");
+/** What the AI knows about an item. Not its minimum: with it, the voice called items low while they were still being counted. */
+export const itemFacts = (i: StockItem) => [`${i.name}: counted in ${unitName(i) || "ones"}.`, size(i), inOthers(i), pack(i), i.place && `Kept ${where(i)}.`].filter(Boolean).join(" ");
 
 /** Counted, and under its minimum: "tofu 16 (minimum 20)". */
 export const lowNow = (c: StockCount) => c.items.filter((i) => i.low != null && i.key in c.counts && c.counts[i.key] < i.low).map((i) => `${lower(i)} ${fmtNum(c.counts[i.key])} (minimum ${fmtNum(i.low!)})`);

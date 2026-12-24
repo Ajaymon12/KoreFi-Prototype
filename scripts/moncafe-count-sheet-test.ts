@@ -20,16 +20,16 @@ async function main() {
   const now = withCount(first, count("2", { [a.key]: 0 }, { [c.key]: true }), "Omar Haddad", "2026-12-24T15:05:00.000Z");
   const { rows } = countTab(now, "America/Chicago");
   assert.equal(rows.length, 3 + COUNT_ITEMS.length);
-  assert.deepEqual([rows[0][0], rows[2][7]], ["Hyde Park, counted by Omar Haddad on Dec 24, 2026, 9:05 AM, Chicago time", "Counted on (Chicago time)"]);
+  assert.deepEqual([rows[0][0], rows[2][6]], ["Hyde Park, counted by Omar Haddad on Dec 24, 2026, 9:05 AM, Chicago time", "Counted on (Chicago time)"]);
   const row = (name: string) => rows.find((r) => r[1] === name)!;
-  assert.deepEqual([row(a.name)[3], row(a.name)[6], row(a.name)[7]], [0, "Omar Haddad", "Dec 24, 2026, 9:05 AM"], "zero is a count");
-  assert.deepEqual([row(b.name)[3], row(b.name)[6], row(b.name)[7]], [2.5, "", "Dec 23, 2026, 9:00 AM"], "left out: the older number, with its own day");
+  assert.deepEqual([row(a.name)[3], row(a.name)[5], row(a.name)[6]], [0, "Omar Haddad", "Dec 24, 2026, 9:05 AM"], "zero is a count");
+  assert.deepEqual([row(b.name)[3], row(b.name)[5], row(b.name)[6]], [2.5, "", "Dec 23, 2026, 9:00 AM"], "left out: the older number, with its own day");
   const placesSeen = rows.slice(3).map((r) => r[0]);
   assert.equal(new Set(placesSeen).size, placesSeen.filter((p, i) => p !== placesSeen[i - 1]).length, "each place is one block");
   assert.equal(row(c.name)[3], "Not today");
   assert.equal(row(COUNT_ITEMS[3].name)[3], "Not counted");
-  // 2.5 of a case of 12 at $96.
-  assert.deepEqual([row(b.name)[2], row(b.name)[5], row(a.name)[5], row(c.name)[5]], ["Unit of 1000 g, case of 12", "$20.00", "$0.00", ""]);
+  assert.equal(row(b.name)[2], "Unit of 1000 g, case of 12");
+  assert.ok(!/amount|price|\$/i.test(JSON.stringify(rows)), "money is only on the manager's tab");
 
   let sent: { id: string; tabs: { tab: string; rows: unknown[][] }[] } | null = null;
   let ok = true;

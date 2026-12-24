@@ -132,6 +132,7 @@ void (async () => {
   assert.equal(session.model, "gpt-live-1.2");
   assert.equal(session.store, false);
   assert.ok(session.instructions.includes("tofu"));
+  assert.ok(!/fewer than|under \d/i.test(session.instructions), "the voice doesn't know the minimums, so it can't call anything low while they count");
   answer = () => Response.json({ error: KEY }, { status: 500 });
   const bad = await live(req({ sdp: SDP }));
   assert.equal(bad.status, 503);
