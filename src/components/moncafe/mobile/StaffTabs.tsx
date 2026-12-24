@@ -44,7 +44,7 @@ export function TabBar<T extends string>({ tabs, tab, badges, onTab, onAsk }: { 
 }
 
 export const Page = ({ title, detail, aside, children, room = 100 }: { title: string; detail?: string; aside?: ReactNode; children: ReactNode; /** Left clear at the bottom, for what floats there. */ room?: number }) => (
-  <div className={`${staff.scroll} ${staff.page}`} style={{ paddingTop: "env(safe-area-inset-top)", paddingBottom: `calc(${room}px + env(safe-area-inset-bottom))` }}>
+  <div className={`${staff.scroll} ${staff.page}`} style={{ paddingTop: "var(--top, env(safe-area-inset-top))", paddingBottom: `calc(${room}px + env(safe-area-inset-bottom))` }}>
     <header className="flex items-center gap-3 px-4 pt-4 pb-3">
       <div className="min-w-0 flex-1">
         <h1 className="text-[28px] leading-9 font-medium">{title}</h1>
@@ -86,6 +86,14 @@ export function Asking({ detail, often, onSend, onClose }: { detail: string; /**
     </Sheet>
   );
 }
+
+/** Above every tab while a manager looks at the staff app: the way back. The page below starts under it (--top). */
+export const ManagerLooking = ({ onBack }: { onBack: () => void }) => (
+  <div className="flex items-center gap-3 border-b border-[#ffdcc2] bg-[#fff8f2] pr-2 pb-2 pl-4" style={{ paddingTop: "calc(env(safe-area-inset-top) + 8px)" }}>
+    <p className="flex-1 text-[15px] leading-5">You’re looking at the staff app</p>
+    <button type="button" className={staff.practice} onClick={onBack}>Manager view</button>
+  </div>
+);
 
 // ───────── Today ─────────
 
