@@ -4,6 +4,7 @@ import { updateCountSheet } from "@/lib/moncafe/server/countSheet";
 import { dbConfigured } from "@/lib/moncafe/server/db";
 import { fail } from "@/lib/moncafe/server/http";
 import type { StockCount } from "@/lib/moncafe/server/inventory";
+import { messageIn } from "@/lib/moncafe/orderMessage";
 import { withOrg } from "@/lib/moncafe/server/org";
 import { listPeople, whoIs } from "@/lib/moncafe/server/people";
 import { tellManagers } from "@/lib/moncafe/server/phones";
@@ -52,22 +53,24 @@ export async function POST(req: Request) {
   }
 }
 
-/** A manager approves the order from a count: { outlet, id, at, cases }. It's saved, and nothing is sent to a supplier. */
+/** A manager approves the order from a count: { outlet, id, at, cases, message }. It's saved, and nothing is sent to a supplier. */
 export async function PUT(req: Request) {
   const blocked = await practiceGuard(req);
   if (blocked) return blocked;
   try {
     const me = (await whoIs(req))!;
     if (!allows(me, "editor")) return Response.json({ error: "Only managers can approve an order." }, { status: 403 });
-    const b = (await req.json().catch(() => null)) as { outlet?: unknown; id?: unknown; at?: unknown; cases?: unknown } | null;
+    const b = (await req.json().catch(() => null)) as { outlet?: unknown; id?: unknown; at?: unknown; cases?: unknown; message?: unknown } | null;
     if (!b || typeof b.outlet !== "string" || typeof b.id !== "string" || typeof b.at !== "string" || !b.cases || typeof b.cases !== "object") return Response.json({ error: "Send the count and the amounts." }, { status: 400 });
     const { outlet, id, at } = b;
+    const message = messageIn(b.message);
+    if (b.message != null && !message) return Response.json({ error: "Write a subject and a message, and keep them short." }, { status: 400 });
     const cases = b.cases as Record<string, unknown>;
     if (!worksAt(me, outlet)) return Response.json({ error: `You don't work at ${outlet}.` }, { status: 403 });
     return Response.json(
       await withOrg(me.org, async () => {
         const now = new Date();
-        const stock = await approveOrder(outlet, { id, at, cases }, me.name || "Manager", now);
+        const stock = await approveOrder(outlet, { id, at, cases, message }, me.name || "Manager", now);
         // Someone else may have approved it first: theirs is the one that counts.
         return { stock, mine: stock.order!.at === now.toISOString(), sheet: await updateCountSheet(outlet) };
       }),

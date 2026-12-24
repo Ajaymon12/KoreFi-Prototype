@@ -6,6 +6,8 @@ import type { StockCount } from "../src/lib/moncafe/server/inventory";
 import { DEMO_ORG, withOrg } from "../src/lib/moncafe/server/org";
 import { orderLines, todos, newManager, withOrders } from "../src/lib/moncafe/managerPractice";
 import { orderOf } from "../src/lib/moncafe/stock";
+import { draftMessage, messageIn, money, priceOf } from "../src/lib/moncafe/orderMessage";
+import { supplierEmails } from "../src/lib/moncafe/supplierEmail";
 import { approveOrder, shareCount, withCount, withOrder } from "../src/lib/moncafe/server/stock";
 import { COUNT_ITEMS } from "../src/lib/moncafe/stockList";
 
@@ -55,6 +57,15 @@ async function main() {
   assert.deepEqual(approvalsTab([done], "America/Chicago").rows.slice(1), [["Hyde Park", a.name, 0, l.line.low ?? "", orderOf(done)!.lines[0].amount, l.supplier, "Ajay", "Dec 24, 2026, 10:00 AM"]]);
   assert.equal(withOrder(done, { ...want, cases: { [a.key]: 9 } }, "Tessa", "2026-12-24T17:00:00.000Z"), done, "the first approval stays");
   for (const bad of [{ ...want, id: "old" }, { ...want, at: "old" }, { ...want, cases: {} }, { ...want, cases: { [a.key]: 1.5 } }, { ...want, cases: { [a.key]: -1 } }, { ...want, cases: { [a.key]: 100 } }]) assert.throws(() => withOrder(low, bad, "Ajay", low.at));
+  // The message the manager checked goes with the order, and is what the supplier reads.
+  const draft = draftMessage({ outlet: "Hyde Park", restaurant: "Mon’ Cafe", supplier: l.supplier, by: "Ajay", lines: [{ item: l, n: 2 }], date: new Date("2026-12-24T16:00:00.000Z") });
+  assert.ok(draft.text.includes(`Order total: ${money(priceOf(l)! * 2)}`), draft.text);
+  const worded = withOrder(low, { ...want, message: { subject: draft.subject, text: "Back door, please." } }, "Ajay", "2026-12-24T16:00:00.000Z");
+  assert.equal(supplierEmails("Hyde Park", worded.order!, "Mon’ Cafe")[0].text, "Back door, please.");
+  assert.equal(supplierEmails("Hyde Park", done.order!, "Mon’ Cafe")[0].text, undefined, "an older approval still reads as before");
+  assert.ok(orderLines(low).every((x) => priceOf(x) != null), "every item has a price");
+  assert.deepEqual(messageIn({ subject: " Order\n1 ", text: " Hi " }), { subject: "Order 1", text: "Hi" });
+  for (const bad of [null, {}, { subject: "", text: "x" }, { subject: "x", text: " " }, { subject: "x", text: "y".repeat(4001) }, { subject: 1, text: "x" }]) assert.equal(messageIn(bad), null);
   const next = withCount(done, count("5", { [a.key]: 0 }), "Omar Haddad", "2026-12-25T15:00:00.000Z");
   assert.equal(orderOf(next), undefined, "a new count needs its own approval");
   assert.equal(next.order!.by, "Ajay", "the last approval is kept until then");

@@ -5,9 +5,9 @@
 // and kept on this phone (lib/moncafe/managerPractice): nobody is messaged, nothing is ordered. Plan: docs/manager-phone-app.md.
 
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
-import { Bell, ChevronRight, ClipboardList, Minus, Monitor, Package, Plus, Smartphone, UserRound, UsersRound } from "lucide-react";
+import { Bell, ChevronRight, ClipboardList, Monitor, Package, Smartphone, UserRound, UsersRound } from "lucide-react";
 import { chatFor, MANAGER_CHATS, newChats, pick, practiceShiftAnswer, put, readChat, stockAnswer, tell, unreadIn, type ManagerChatId, type ManagerChats, type ManagerMsg, type Told } from "@/lib/moncafe/managerChat";
-import { after, casesText, dayOfMonth, daysNextWeek, firstName, FREE, homeOutlet, isSample, managerAct, MANAGER_MOMENTS, managerMoment, managerTick, lowRows, NEARBY, newManager, nextWeek, orderLines, outletCount, outletRows, outletsNextWeek, outletsToday, PRACTICE_TEAM, practising, requestText, stockKey, stocksFor, todos, withOrders, type ManagerAction, type ManagerMoment, type ManagerState, type OrderLine, type Place } from "@/lib/moncafe/managerPractice";
+import { dayOfMonth, daysNextWeek, firstName, FREE, homeOutlet, isSample, managerAct, MANAGER_MOMENTS, managerMoment, managerTick, lowRows, NEARBY, newManager, nextWeek, outletCount, outletRows, outletsNextWeek, outletsToday, PRACTICE_TEAM, practising, requestText, stockKey, stocksFor, todos, withOrders, type ManagerAction, type ManagerMoment, type ManagerState, type Place } from "@/lib/moncafe/managerPractice";
 import { shiftTodos, type Gap, type ManagerShiftAction } from "@/lib/moncafe/managerShifts";
 import { FULL_COOKIE, worksAt, namesText, type Me, type TeamView } from "@/lib/moncafe/people";
 import { newDay, shortDay, weekday } from "@/lib/moncafe/staffPractice";
@@ -18,6 +18,7 @@ import { keptChatModel, keptHearing } from "./countSheets";
 import { InstallGuide } from "./InstallGuide";
 import { AsksScreen, Done, GapScreen, InviteScreen, Muted, Nothing, OutletScreen, RealShifts, Screen, useShifts } from "./ManagerShifts";
 import { go } from "./moves";
+import { OrderScreen, type Approve } from "./OrderScreen";
 import { Button, Card, css, Notice, RoundButton, Row, Sheet } from "./phoneParts";
 import { alertsText, testManagerAlert, turnOnManagerAlerts } from "./staffAlerts";
 import { ChatScreen, Composer } from "./StaffChat";
@@ -140,9 +141,9 @@ export function ManagerApp({ counted, onBack, me, problem: trouble, onSignOut }:
   const stocks = stocksFor(state, all ?? []);
   const seen = withOrders(state, stocks);
   /** Approves an order. A real count's is saved for everyone; the sample's stays on this phone. */
-  const approve = async (stock: OutletStock, cases: Record<string, number>): Promise<string> => {
+  const approve: Approve = async (stock, cases, message) => {
     if (isSample(stock)) return act({ do: "order", stock, cases }), "";
-    const res = await fetch("/api/moncafe/stock", { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ outlet: stock.outlet, id: stock.id, at: stock.at, cases }), signal: AbortSignal.timeout(30_000) }).catch(() => null);
+    const res = await fetch("/api/moncafe/stock", { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ outlet: stock.outlet, id: stock.id, at: stock.at, cases, message }), signal: AbortSignal.timeout(30_000) }).catch(() => null);
     const r = (await res?.json().catch(() => null)) as { stock?: OutletStock; mine?: boolean; sheet?: "updated" | "failed" | "off"; error?: string } | null;
     if (!r?.stock) throw new Error(!res ? "Check your connection, then try again." : res.status < 500 && r?.error ? r.error : "The approval wasn’t saved. Try again in a minute.");
     update(r.stock);
@@ -353,7 +354,7 @@ export function ManagerApp({ counted, onBack, me, problem: trouble, onSignOut }:
       ) : view?.at === "you" ? (
         <YouScreen name={state.name} me={me} team={team} alerts={alerts} trouble={trouble} onTeam={() => push({ at: "team" })} onAlerts={() => setSheet("alerts")} onPractice={() => setSheet("practice")} onStaff={onBack} onLeave={() => setSheet("leave")} onBack={back} />
       ) : ordering ? (
-        <OrderScreen key={stockKey(ordering)} s={seen} stock={ordering} act={act} approve={approve} onBack={back} />
+        <OrderScreen key={stockKey(ordering)} s={seen} stock={ordering} onSeen={() => act({ do: "seen", stock: ordering })} approve={approve} onBack={back} />
       ) : (
         <>
           {tab === "today" && <Today s={seen} real={real} items={items} stocks={stocks} loading={!all && !stockProblem} problem={stockProblem} aside={<div className="flex items-center gap-2">{!locked && <button type="button" className={staff.practice} onClick={() => setSheet("practice")}>Practice</button>}{profile}</div>} trying={trying} onAlerts={me && alerts !== "On" ? () => setSheet("alerts") : undefined} onStock={seeStock} />}
@@ -787,87 +788,4 @@ function AfterCount({ s, stock, onOpen }: { s: ManagerState; stock: OutletStock;
   const o = s.orders[stock.id];
   if (o) return <div className="mt-1 border-t border-[#e9e5e2]"><Row title="Order approved" detail={isSample(stock) ? `${clock(o.at)}. Practice, not sent` : `${clock(o.at)}, by ${stock.order?.by}. ${locked ? "The supplier’s email is ready" : "Not sent to the supplier"}`} onClick={onOpen} /></div>;
   return stock.items.some(isLowLine) ? <Button kind="orange" className="mt-2" onClick={onOpen}>Check the order</Button> : null;
-}
-
-function OrderScreen({ s, stock, act, approve, onBack }: { s: ManagerState; stock: OutletStock; act: Act; /** Gives back what to say about the Google Sheet. */ approve: (stock: OutletStock, cases: Record<string, number>) => Promise<string>; onBack: () => void }) {
-  const locked = useDemoLock();
-  const [all] = useState(() => orderLines(stock));
-  const [cases, setCases] = useState<Record<string, number>>(() => Object.fromEntries(all.filter((l) => l.cases).map((l) => [l.line.key, l.cases])));
-  const [sheet, setSheet] = useState<"add" | "send" | null>(null);
-  const [saving, setSaving] = useState(false);
-  const [problem, setProblem] = useState("");
-  const [said, setSaid] = useState("");
-  const yes = async () => {
-    setSaving(true);
-    setProblem("");
-    try {
-      setSaid(await approve(stock, cases));
-      setSheet(null);
-    } catch (e) {
-      setProblem((e as Error).message);
-    }
-    setSaving(false);
-  };
-  const order = s.orders[stock.id];
-  const picked = order?.cases ?? cases;
-  const shown = all.filter((l) => l.line.key in picked);
-  const chosen = shown.filter((l) => picked[l.line.key] > 0);
-  const suppliers = [...new Set(chosen.map((l) => l.supplier))].join(" and ") || "SJ Distributor";
-  const change = (l: OrderLine, by: number) => setCases((c) => ({ ...c, [l.line.key]: Math.min(99, Math.max(0, (c[l.line.key] ?? 0) + by)) }));
-  const items = `${chosen.length} ${chosen.length === 1 ? "item" : "items"}`;
-  return (
-    <Screen
-      title={order ? "Order approved" : `Order for ${stock.outlet}`}
-      detail={order ? isSample(stock) ? `${stock.outlet}, ${clock(order.at)}. This is practice, so nothing was sent to ${suppliers}.` : `${stock.outlet}, ${clock(order.at)}, by ${stock.order?.by}. ${locked ? `The email to ${suppliers} is ready.` : `Saved, not sent to ${suppliers}.`}${said && ` ${said}`}` : `From ${isSample(stock) ? "a sample count" : `${firstName(stock.by)}’s count`}, ${when(stock.at)}. Enough to get back to the minimum.`}
-      onBack={onBack}
-      actions={
-        order ? undefined : (
-          <>
-            <Button kind="orange" disabled={!chosen.length} onClick={() => setSheet("send")}>Approve {items}</Button>
-            <Button kind="glass" onClick={() => (act({ do: "seen", stock }), onBack())}>Not now</Button>
-          </>
-        )
-      }
-    >
-      <Card>
-        {shown.map((l) => {
-          const n = picked[l.line.key];
-          const has = `${l.line.count} now${n ? `, ${after(l, n)} after` : ""}${isLowLine(l.line) ? `. Minimum ${l.line.low}` : ""}`;
-          return (
-            <div key={l.line.key} className="flex min-h-[72px] items-center gap-3 py-2.5">
-              <Picture name={l.line.name} />
-              <span className="flex min-w-0 flex-1 flex-col">
-                <span className="text-[16px] font-medium">{l.line.name}</span>
-                <span className="text-[13px] leading-[18px] text-[#6f6f6f]">{has}</span>
-              </span>
-              {order ? (
-                <span className="shrink-0 text-[16px]">{casesText(l, n)}</span>
-              ) : (
-                <span className="flex shrink-0 items-center gap-1">
-                  <RoundButton aria-label={`Less ${l.line.name.toLowerCase()}`} disabled={!n} onClick={() => change(l, -1)}><Minus size={18} /></RoundButton>
-                  <span className="min-w-[54px] text-center text-[15px] leading-[18px]" aria-live="polite">{casesText(l, n)}</span>
-                  <RoundButton aria-label={`More ${l.line.name.toLowerCase()}`} onClick={() => change(l, 1)}><Plus size={18} /></RoundButton>
-                </span>
-              )}
-            </div>
-          );
-        })}
-      </Card>
-      {!order && shown.length < all.length && <Button kind="glass" onClick={() => setSheet("add")}><Plus size={18} aria-hidden />Add an item</Button>}
-      {!!stock.notes.length && <Card title="Notes from staff">{stock.notes.map((n) => <p key={n} className="py-3 text-[16px]">{n}</p>)}</Card>}
-      {sheet === "add" && (
-        <Sheet title="Add an item" onClose={() => setSheet(null)}>
-          <div className={css.rows}>{all.filter((l) => !(l.line.key in cases)).map((l) => <Row key={l.line.key} title={l.line.name} detail={`${amount(l.line, l.line.count!)} now`} onClick={() => (change(l, 1), setSheet(null))} />)}</div>
-        </Sheet>
-      )}
-      {sheet === "send" && (
-        <Sheet title={`Approve the order for ${suppliers}?`} detail={`${stock.outlet}, ${items}`} onClose={() => setSheet(null)}>
-          <div className={css.rows}>{chosen.map((l) => <Row key={l.line.key} title={l.line.name} value={casesText(l, picked[l.line.key])} />)}</div>
-          <Muted>{isSample(stock) ? `This is practice: nothing is sent to ${suppliers} yet.` : locked ? `This saves your approval and gets the email to ${suppliers} ready.` : `This saves your approval. Nothing is sent to ${suppliers} yet.`}</Muted>
-          {problem && <Notice title={problem} />}
-          <Button kind="orange" disabled={saving} onClick={() => void yes()}>{saving ? "Saving" : "Yes, approve it"}</Button>
-        </Sheet>
-      )}
-    </Screen>
-  );
 }

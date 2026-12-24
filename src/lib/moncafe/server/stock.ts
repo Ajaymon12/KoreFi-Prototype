@@ -5,6 +5,7 @@
 import { randomUUID } from "node:crypto";
 import { unitName } from "../inventory";
 import { casesText, orderLines } from "../managerPractice";
+import type { OrderMessage } from "../orderMessage";
 import { orderOf, type OutletStock, type StockOrder } from "../stock";
 import { db, dbConfigured } from "./db";
 import type { StockCount } from "./inventory";
@@ -43,7 +44,7 @@ export const shareCount = (c: StockCount, by: string, now: Date) => change(c.out
 export class OrderError extends Error {}
 
 /** The stock with this order approved. An order that's approved already stays as it is. */
-export function withOrder(o: OutletStock | null, want: { id: string; at: string; cases: Record<string, unknown> }, by: string, at: string): OutletStock {
+export function withOrder(o: OutletStock | null, want: { id: string; at: string; cases: Record<string, unknown>; message?: OrderMessage | null }, by: string, at: string): OutletStock {
   if (!o || o.id !== want.id || o.at !== want.at) throw new OrderError("There’s a newer count. Check it, then approve again.");
   if (orderOf(o)) return o;
   const lines: StockOrder["lines"] = orderLines(o).flatMap((l) => {
@@ -52,7 +53,7 @@ export function withOrder(o: OutletStock | null, want: { id: string; at: string;
     return n ? [{ key: l.line.key, name: l.line.name, supplier: l.supplier, cases: n as number, amount: casesText(l, n as number), count: l.line.count!, low: l.line.low }] : [];
   });
   if (!lines.length) throw new OrderError("Nothing to order yet. Add an item first.");
-  return { ...o, order: { id: o.id, at, by, lines } };
+  return { ...o, order: { id: o.id, at, by, lines, ...(want.message && { message: want.message }) } };
 }
 export const approveOrder = (outlet: string, want: Parameters<typeof withOrder>[1], by: string, now: Date) => change(outlet, (old) => withOrder(old, want, by, now.toISOString()));
 
