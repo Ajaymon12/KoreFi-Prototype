@@ -3,7 +3,7 @@
 // so a write that failed is made up by its next one. Server only.
 //
 // .env.local:
-//   MONCAFE_LIVE_SHEET    "off": the sheet waits for the count to be final, instead of filling in while they count.
+//   MONCAFE_LIVE_SHEET    "off": the sheet waits for the count to be over, instead of filling in while they count.
 //   MONCAFE_COUNT_SHEET   the sheet's link. The Google account behind MONCAFE_SHEETS_WEBHOOK (server/sheets) must be able to edit it.
 import { money, priceOf } from "../orderMessage";
 import { fmtNum, sizeText, unitName } from "../inventory";
@@ -56,7 +56,7 @@ export function countTab(s: OutletStock, tz: string, shared = true): TabWrite {
   return { tab: s.outlet, rows, title: [0], header: [2], widths: COUNT_WIDTHS };
 }
 
-/** Every item, always in the same row: a new count, an approval or starting again only changes the count, the order, its amount, and who approved it when. `unshared`: the outlet whose count is final but not with the manager yet. */
+/** Every item, always in the same row: a new count, an approval or starting again only changes the count, the order, its amount, and who approved it when. `unshared`: the outlet whose count is over but not with the manager yet. */
 export function approvalsTab(stocks: OutletStock[], tz: string, unshared = ""): TabWrite {
   const when = timeIn(tz);
   const rows: TabWrite["rows"] = [["Outlet", "Item", "Description", "Count", "Minimum", "Approved order", "Price each", "Amount", "Supplier", "Approved by", `Approved on (${zone(tz)})`]];
@@ -94,14 +94,14 @@ export const emptyCountSheet = (outlets: string[]) =>
     const left = (await stockNow([])).filter((s) => !outlets.includes(s.outlet));
     return [approvalsTab(await withEmpty(left, outlets), tz), ...outlets.map((o) => countTab(uncounted(o), tz))];
   });
-/** A count staff say is final, before it's shared: only the sheet has it, and both tabs say so. */
+/** A count that's over, before it's shared: only the sheet has it, and both tabs say so. */
 export const finalCountSheet = (c: StockCount, by: string, now: Date) =>
   write(async (tz) => {
     const all = await stockNow([]);
     const mine = withCount(all.find((s) => s.outlet === c.outlet) ?? null, c, by, now.toISOString());
     return [approvalsTab(await withEmpty([...all.filter((s) => s.outlet !== c.outlet), mine]), tz, c.outlet), countTab(mine, tz, false)];
   });
-/** A count still going on: only its own tab, with what's said so far. The approvals wait for it to be final. */
+/** A count still going on: only its own tab, with what's said so far. The approvals wait for it to be over. */
 export const liveCountSheet = async (c: StockCount, by: string, now: Date): Promise<SheetResult> =>
   process.env.MONCAFE_LIVE_SHEET?.trim() === "off"
     ? "off"

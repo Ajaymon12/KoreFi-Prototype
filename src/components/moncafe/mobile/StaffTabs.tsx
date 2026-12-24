@@ -156,11 +156,11 @@ export function Today({ state: s, onOpen, onCall, onStart, onAsk, onShifts }: { 
   const done = tasks.filter((t) => t.done);
   const when = weekday(next.date);
   const tomorrow = new Date(`${s.date}T00:00:00Z`).getTime() + 86_400_000 === new Date(`${next.date}T00:00:00Z`).getTime();
-  const toShare = now?.id === "count" && ["final", "count"].includes(openAsk(s, "stock")?.ask ?? "");
+  const toShare = now?.id === "count" && openAsk(s, "stock")?.ask === "count";
   const a = now && about(s, now, milkLate);
   const list = s.chats.shifts.findLast((m) => m.tasks)?.tasks ?? [];
   const head =
-    now && a ? [toShare ? (openAsk(s, "stock")?.ask === "final" ? "Check your count" : "Share your count") : a.title, toShare ? "Your manager can’t see it yet" : now.id === "count" ? `${a.detail}. ${dailyCount(s.date)}` : a.detail]
+    now && a ? [toShare ? "Share your count" : a.title, toShare ? "Your manager can’t see it yet" : now.id === "count" ? `${a.detail}. ${dailyCount(s.date)}` : a.detail]
     : locked ? (done.length ? ["Stock counted", "Your manager can see it"] : ["Count the stock", `${STOCK_NAMES.length} items. ${dailyCount(s.date)}`])
     : s.day === "over" ? ["All done for today", `See you ${tomorrow ? "tomorrow" : `on ${when}`}, ${first(s)}.`]
     : s.day === "sick" ? ["You’re off today", s.today.by ? `${s.today.by.split(" ")[0]} is working your shift. Rest up.` : "I’m finding cover for your shift. Rest up."]

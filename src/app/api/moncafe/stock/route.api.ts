@@ -31,7 +31,7 @@ export async function GET(req: Request) {
 }
 
 /** Shares a count with the manager and updates the stock. A form with `state`: the count, sealed by count-call, so its numbers are the ones KoreFi wrote down.
- *  `only`: "sheet" puts a final count in the Google Sheet and stops there: no stock is changed and nobody is told. "live" does the same for a count still going on. */
+ *  `only`: "sheet" puts a finished count in the Google Sheet and stops there: no stock is changed and nobody is told. "live" does the same for a count still going on. */
 export async function POST(req: Request) {
   const blocked = await practiceGuard(req);
   if (blocked) return blocked;
