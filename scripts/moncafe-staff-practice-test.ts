@@ -198,7 +198,7 @@ const done = (name: string, p: ReturnType<typeof phone>) => {
   assert.deepEqual(p.effect, { do: "count", text: "No, 15" });
   const all = [item("Avocados", 15)];
   // The count is a card, and the manager gets it only after a yes.
-  const askAll = "Here’s your count. If it looks right, can I share it with Marcus?";
+  const askAll = "Here’s your count. If it looks right, can I share it with your manager?";
   const cards = () => p.s.chats.stock.filter((m) => m.card);
   assert.equal(say({ done: true, checking: true, items: all }), askAll);
   assert.deepEqual(countRows(all), [{ item: "Avocados", value: "15" }]);
@@ -215,14 +215,14 @@ const done = (name: string, p: ReturnType<typeof phone>) => {
   // No signal: the question is open again.
   p.run({ do: "not-shared" });
   assert.equal(openAsk(p.s, "stock")?.ask, "count");
-  p.tap("stock", "Yes, share it with Marcus");
+  p.tap("stock", "Yes, share it with your manager");
   assert.deepEqual(p.effect, { do: "share" });
   p.run({ do: "shared", look: true });
   p.wait();
   assert.equal(p.last("stock"), "Shared with Marcus, and the stock is updated. Thanks, Nora.");
   assert.ok(cards()[0].card!.shared);
   assert.equal(due(p.s), undefined);
-  p.tap("stock", "See what Marcus sees");
+  p.tap("stock", "See what your manager sees");
   assert.deepEqual(p.effect, { do: "see-stock" });
   assert.equal(say({ done: true, end: true, items: all }, true), askAll);
   assert.equal(cards().length, 2, "the shared one stays");
@@ -257,7 +257,7 @@ const done = (name: string, p: ReturnType<typeof phone>) => {
   assert.deepEqual(p.effect, { do: "count", text: "That’s all" });
   assert.equal(say({ end: true, heard: "That’s all", items: list(["Tofu"]) }), "I’ve saved what you counted. Send me the rest when you can.");
   // Part of it can be shared too, or carried on.
-  assert.equal(say({ end: true, heard: "That’s all", items: long }, true), "You counted 1 of 6. Can I share that with Marcus?");
+  assert.equal(say({ end: true, heard: "That’s all", items: long }, true), "You counted 1 of 6. Can I share that with your manager?");
   p.tap("stock", "Carry on the call");
   assert.deepEqual(p.effect, { do: "call-count" });
   p.run({ do: "shared", look: false });

@@ -388,7 +388,7 @@ export function act(was: StaffState, a: Action, now: Date): Result {
       if (all) finish(s, "count", `Shared with ${to}`);
       const sheet = a.sheet === "updated" ? " The Google Sheet is updated too." : a.sheet === "failed" ? " The Google Sheet may not have updated." : "";
       const text = `Shared with ${to}, and the stock is updated.${sheet} Thanks, ${name}.${all ? "" : " Send me the rest when you can."}`;
-      reply(s, "stock", inLanguage(text, m.card!.lang), t, a.look ? { ask: "look", choices: [{ id: "look", label: `See what ${MANAGER} sees` }] } : {});
+      reply(s, "stock", inLanguage(text, m.card!.lang), t, a.look ? { ask: "look", choices: [{ id: "look", label: "See what your manager sees" }] } : {});
       return { state: s };
     }
     case "not-shared": {
@@ -665,11 +665,11 @@ function counted(s: StaffState, r: CountCallReply, t: number, call: boolean) {
     s.chats.stock = s.chats.stock.filter((m) => !old(m));
     s.later = s.later.filter((l) => !(l.chat === "stock" && l.msg?.card));
     const all = got === n;
-    const text = all ? `Here’s your count. If it looks right, can I share it with ${MANAGER}?` : `You counted ${got} of ${n}. Can I share that with ${MANAGER}?`;
+    const text = all ? `Here’s your count. If it looks right, can I share it with your manager?` : `You counted ${got} of ${n}. Can I share that with your manager?`;
     return reply(s, "stock", text, t, {
       card: { outlet: r.outlet, lang: r.lang, items: r.items, notes: r.notes },
       ask: "count",
-      choices: [{ id: "yes", label: `Yes, share it with ${MANAGER}` }, ...(all || !call ? [] : [{ id: "call", label: "Carry on the call" }]), { id: "no", label: "Not yet" }],
+      choices: [{ id: "yes", label: "Yes, share it with your manager" }, ...(all || !call ? [] : [{ id: "call", label: "Carry on the call" }]), { id: "no", label: "Not yet" }],
     });
   }
   if (odd && !call) {

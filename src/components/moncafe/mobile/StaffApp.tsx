@@ -28,17 +28,17 @@ const KEY = "kf-staff-practice";
 const WHERE = "kf-staff-tab";
 const signIn = () => window.location.assign(new URL("/access?next=/mobile", window.location.href));
 
-function kept(email: string): Kept | null {
+function kept(email: string, person: string): Kept | null {
   try {
     const k = JSON.parse(localStorage.getItem(KEY) ?? "null") as Kept | null;
     // Another day, or someone else's phone: a new one.
-    return k?.email === email && k.state.date === newDay("", "", new Date()).date ? k : null;
+    return k?.email === email && k.state.person === person && k.state.date === newDay("", "", new Date()).date ? k : null;
   } catch {
     return null;
   }
 }
 
-/** Who this is, first: the day is theirs. Practice is as Nora unless a staff member is signed in. */
+/** Who this is, first: the day is theirs. Whoever is signed in is called by their own name, also a manager looking at the staff app. Practice without a login is as Nora. */
 export function StaffApp() {
   const [me, setMe] = useState<Me | null | undefined>();
   useEffect(() => {
@@ -67,8 +67,10 @@ export function StaffApp() {
 function Day({ me }: { me: Me | null }) {
   const email = me?.email ?? "";
   const mine = me?.role === "staff" ? me : null;
-  const fresh = () => newDay(mine?.name || "Nora Kim", mine?.outlets[0] ?? "Hyde Park", new Date());
-  const [saved] = useState(() => kept(email));
+  const person = (me?.gate && me.name) || "Nora Kim";
+  const outlet = mine?.outlets[0] ?? (!me?.outlets.length || me.outlets.includes("Hyde Park") ? "Hyde Park" : me.outlets[0]);
+  const fresh = () => newDay(person, outlet, new Date());
+  const [saved] = useState(() => kept(email, person));
   const [state, setState] = useState<StaffState>(() => tick(saved?.state ?? fresh(), Date.now()));
   const [count, setCount] = useState<CountCallReply | null>(saved?.count ?? null);
   // The newest of both, for what runs after a wait.

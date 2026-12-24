@@ -283,8 +283,10 @@ const LINES: [RegExp, string, string][] = [
   [/^Not yet\.$/, "Todavía no.", "ยังไม่มี"],
   // The chat's own lines.
   [/^Here[’']s your count\.$/, "Este es tu conteo.", "นี่คือที่นับได้"],
+  [/^If it looks right, can I share it with your manager\?$/, "Si está bien, ¿lo comparto con tu gerente?", "ถ้าถูกต้อง ส่งให้ผู้จัดการเลยไหม"],
   [/^If it looks right, can I share it with (.+)\?$/, "Si está bien, ¿lo comparto con $1?", "ถ้าถูกต้อง ส่งให้ $1 เลยไหม"],
   [/^You counted (\d+) of (\d+)\.$/, "Contaste $1 de $2.", "นับแล้ว $1 จาก $2"],
+  [/^Can I share that with your manager\?$/, "¿Lo comparto con tu gerente?", "ส่งให้ผู้จัดการเลยไหม"],
   [/^Can I share that with (.+)\?$/, "¿Lo comparto con $1?", "ส่งให้ $1 เลยไหม"],
   [/^Shared with (.+), and the stock is updated\.$/, "Compartido con $1, y el inventario está actualizado.", "ส่งให้ $1 แล้ว และอัปเดตสต็อกแล้ว"],
   [/^The Google Sheet is updated too\.$/, "La hoja de Google también está actualizada.", "อัปเดต Google Sheet แล้วด้วย"],
