@@ -219,7 +219,7 @@ function LiveRows({ onOpen }: { onOpen: (id: string) => void }) {
     { id: "telegram" as const, mark: <TelegramMark />, name: "Telegram", blurb: "Automation results and questions, by message", on: count("telegram-bot") > 0, label: "Connected" },
     { id: "whatsapp" as const, mark: <WhatsAppMark />, name: "WhatsApp", blurb: "Private schedule messages for staff", on: !!wa.data?.ready, label: "Test number" },
     { id: "sendblue" as const, mark: <SendblueMark />, name: "Sendblue", blurb: "Schedule messages by iMessage and SMS", on: !!sb.data?.ready, label: "Connected" },
-    { id: "gmail" as const, mark: <GmailMark />, name: "Gmail", blurb: "Emails managers the stock counts", on: !!gm && !gm.ended, label: "Connected" },
+    { id: "gmail" as const, mark: <GmailMark />, name: "Gmail", blurb: "Emails stock counts to managers and orders to vendors", on: !!gm && !gm.ended, label: "Connected" },
     { id: "google-sheets" as const, mark: <GoogleSheetsMark />, name: "Google Sheets", blurb: "A sheet for each agent to read", on: sheets > 0, label: sheets === 1 ? "1 sheet" : `${sheets} sheets` },
   ];
   return (

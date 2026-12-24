@@ -7,12 +7,13 @@
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import { Bell, ChevronRight, ClipboardList, Monitor, Package, Smartphone, UserRound, UsersRound } from "lucide-react";
 import { chatFor, MANAGER_CHATS, newChats, pick, practiceShiftAnswer, put, readChat, stockAnswer, tell, unreadIn, type ManagerChatId, type ManagerChats, type ManagerMsg, type Told } from "@/lib/moncafe/managerChat";
-import { dayOfMonth, daysNextWeek, firstName, FREE, homeOutlet, isSample, managerAct, MANAGER_MOMENTS, managerMoment, managerTick, lowRows, NEARBY, newManager, nextWeek, outletCount, outletRows, outletsNextWeek, outletsToday, PRACTICE_TEAM, practising, requestText, stockKey, stocksFor, todos, withOrders, type ManagerAction, type ManagerMoment, type ManagerState, type Place } from "@/lib/moncafe/managerPractice";
-import { shiftTodos, type Gap, type ManagerShiftAction } from "@/lib/moncafe/managerShifts";
+import { dayOfMonth, daysNextWeek, firstName, FREE, homeOutlet, isSample, managerAct, MANAGER_MOMENTS, managerMoment, managerTick, lowRows, NEARBY, newManager, nextWeek, orderLines, outletCount, outletRows, outletsNextWeek, outletsToday, PRACTICE_TEAM, practising, requestText, stockKey, stocksFor, todos, withOrders, type ManagerAction, type ManagerMoment, type ManagerState, type Place } from "@/lib/moncafe/managerPractice";
+import { shiftTodos, type Gap, type ManagerShiftAction, type ManagerShifts as ShiftsView } from "@/lib/moncafe/managerShifts";
 import { FULL_COOKIE, worksAt, namesText, type Me, type TeamView } from "@/lib/moncafe/people";
-import { newDay, shortDay, weekday } from "@/lib/moncafe/staffPractice";
+import { newDay, shortDay } from "@/lib/moncafe/staffPractice";
 import { COUNT_ITEMS } from "@/lib/moncafe/stockList";
-import { isLowLine, type OutletStock } from "@/lib/moncafe/stock";
+import { money, totalOf } from "@/lib/moncafe/orderMessage";
+import { isLowLine, sentText, type OutletStock } from "@/lib/moncafe/stock";
 import { NEXT, useDemoLock } from "@/lib/moncafe/demoLock";
 import { keptChatModel, keptHearing } from "./countSheets";
 import { InstallGuide } from "./InstallGuide";
@@ -22,10 +23,11 @@ import { OrderScreen, type Approve } from "./OrderScreen";
 import { Button, Card, css, Notice, RoundButton, Row, Sheet } from "./phoneParts";
 import { alertsText, testManagerAlert, turnOnManagerAlerts } from "./staffAlerts";
 import { ChatScreen, Composer } from "./StaffChat";
-import { Art, clock, DateTile, Picture, staff, TabIcon } from "./staffParts";
-import { Asking, BuildingNext, ChatRow, LockedChat, Heading, NowText, Page, TabBar } from "./StaffTabs";
+import { Chips, dayIndex, ItemPictures, LockedTile, StockBars, Tile, Tiles, ToDo, WeekBars } from "./Summary";
+import { Art, clock, DateTile, staff, TabIcon } from "./staffParts";
+import { Asking, BuildingNext, ChatRow, LockedChat, Heading, Page, TabBar } from "./StaffTabs";
 import { useStock } from "../useStock";
-import { amount, LOW, StockAt, when } from "./stockParts";
+import { LOW, StockAt, when } from "./stockParts";
 
 export const MANAGER_KEY = "kf-manager-practice";
 type Tab = "today" | "shifts" | "stock" | "chats";
@@ -40,7 +42,7 @@ const practiceChats = (name: string, from: number): ManagerChats => ({ ...newCha
 type View = { at: Exclude<Place, "stock"> } | { at: "outlet"; outlet: string } | { at: "order"; outlet: string } | { at: "team" } | { at: "you" } | { at: "chat"; id: ManagerChatId } | { at: "real-gap"; gap: Gap } | { at: "real-asks" } | { at: "real-invite"; week: string } | { at: "real-outlet"; week: string; outlet: string };
 type Act = (a: ManagerAction) => void;
 /** Something that needs them, from the practice day, the stock or the real schedule. `key` is new when it changes. */
-type Item = { key: string; chat: ManagerChatId; title: string; detail: string; facts: [string, string][]; go: string; art: "inventory-full" | "shifts-full"; open: () => void };
+type Item = { key: string; chat: ManagerChatId; title: string; detail: string; facts: [string, string][]; go: string; art: "inventory-full" | "shifts-full"; open: () => void; /** What to do, in Today’s words. */ next?: { title: string; detail: string } };
 type Banner = { title: string; body: string; stock: boolean; open: () => void };
 
 const today = () => newDay("", "", new Date()).date;
@@ -141,9 +143,9 @@ export function ManagerApp({ counted, onBack, me, problem: trouble, onSignOut }:
   const stocks = stocksFor(state, all ?? []);
   const seen = withOrders(state, stocks);
   /** Approves an order. A real count's is saved for everyone; the sample's stays on this phone. */
-  const approve: Approve = async (stock, cases, message) => {
+  const approve: Approve = async (stock, cases, message, supplier) => {
     if (isSample(stock)) return act({ do: "order", stock, cases }), "";
-    const res = await fetch("/api/moncafe/stock", { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ outlet: stock.outlet, id: stock.id, at: stock.at, cases, message }), signal: AbortSignal.timeout(30_000) }).catch(() => null);
+    const res = await fetch("/api/moncafe/stock", { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ outlet: stock.outlet, id: stock.id, at: stock.at, cases, message, supplier }), signal: AbortSignal.timeout(45_000) }).catch(() => null);
     const r = (await res?.json().catch(() => null)) as { stock?: OutletStock; mine?: boolean; sheet?: "updated" | "failed" | "off"; error?: string } | null;
     if (!r?.stock) throw new Error(!res ? "Check your connection, then try again." : res.status < 500 && r?.error ? r.error : "The approval wasn’t saved. Try again in a minute.");
     update(r.stock);
@@ -190,7 +192,7 @@ export function ManagerApp({ counted, onBack, me, problem: trouble, onSignOut }:
   const day: Item[] = todos(seen, stocks).filter((t) => !locked || t.to === "stock").map((t) => {
     const o = t.to === "stock" ? stocks.find((x) => x.outlet === t.outlet) : undefined;
     const stock = t.to === "stock" || t.to === "delivery";
-    return { key: `${t.to}|${o ? stockKey(o) : t.title}`, chat: stock ? "stock" : "shifts", title: t.title, detail: o ? `Shared ${when(o.at)}` : t.detail, facts: t.facts, go: t.go, art: stock ? "inventory-full" : "shifts-full", open: () => show(t.to, t.outlet) };
+    return { key: `${t.to}|${o ? stockKey(o) : t.title}`, chat: stock ? "stock" : "shifts", title: t.title, detail: o ? `Shared ${when(o.at)}` : t.detail, facts: t.facts, go: t.go, art: stock ? "inventory-full" : "shifts-full", open: () => show(t.to, t.outlet), next: o && { title: `Approve the order for ${o.outlet}`, detail: lowNames(o) } };
   });
   const theirs = real && !locked && shifts.view ? shiftTodos(shifts.view).map((t) => ({ urgent: t.urgent, item: { ...t, chat: "shifts", art: "shifts-full", open: () => {
     setSheet(null);
@@ -357,7 +359,7 @@ export function ManagerApp({ counted, onBack, me, problem: trouble, onSignOut }:
         <OrderScreen key={stockKey(ordering)} s={seen} stock={ordering} onSeen={() => act({ do: "seen", stock: ordering })} approve={approve} onBack={back} />
       ) : (
         <>
-          {tab === "today" && <Today s={seen} real={real} items={items} stocks={stocks} loading={!all && !stockProblem} problem={stockProblem} aside={<div className="flex items-center gap-2">{!locked && <button type="button" className={staff.practice} onClick={() => setSheet("practice")}>Practice</button>}{profile}</div>} trying={trying} onAlerts={me && alerts !== "On" ? () => setSheet("alerts") : undefined} onStock={seeStock} />}
+          {tab === "today" && <Today s={seen} real={real} items={items} stocks={stocks} shifts={shifts.view} loading={!all && !stockProblem} problem={stockProblem} aside={<div className="flex items-center gap-2">{!locked && <button type="button" className={staff.practice} onClick={() => setSheet("practice")}>Practice</button>}{profile}</div>} trying={trying} onAlerts={me && alerts !== "On" ? () => setSheet("alerts") : undefined} onStock={(o) => (o ? seeStock(o) : setTab("stock"))} onOrder={(o) => push({ at: "order", outlet: o })} onShifts={() => setTab("shifts")} onRequests={() => push({ at: real ? "real-asks" : "requests" })} />}
           {tab === "shifts" && (locked ? <BuildingNext title="Shifts" aside={profile} /> : real ? <RealShifts s={shifts} aside={profile} onOutlet={(week, o) => push({ at: "real-outlet", week, outlet: o })} onGap={toGap} onAsks={() => push({ at: "real-asks" })} onInvite={(week) => push({ at: "real-invite", week })} onFull={openFull} onPractice={() => setSheet("practice")} /> : <Shifts s={state} aside={profile} trying={trying} onShow={show} onOutlet={(o) => push({ at: "outlet", outlet: o })} />)}
           {tab === "stock" && (
             <Page title="Stock" detail={s?.outlet} aside={profile}>
@@ -470,50 +472,73 @@ function AlertsSheet({ alerts, onChange, onClose }: { alerts: string; onChange: 
 
 // ───────── Today ─────────
 
-const LOW_SHOWN = 4;
 const DONE_SHOWN = 3;
-function Today({ s, real, items, stocks, loading, problem, aside, trying, onAlerts, onStock }: { s: ManagerState; /** Their own shifts, not practice. */ real: boolean; items: Item[]; stocks: OutletStock[]; loading: boolean; problem: string; aside: ReactNode; trying: ReactNode; /** They’re off. */ onAlerts?: () => void; onStock: (outlet: string) => void }) {
+const lowNames = (o: OutletStock) => {
+  const names = o.items.filter(isLowLine).map((l) => l.name.toLowerCase());
+  return `Low on ${names.length > 2 ? `${names.slice(0, 2).join(", ")} and ${names.length - 2} more` : names.join(" and ")}`;
+};
+
+function Today({ s, real, items, stocks, shifts, loading, problem, aside, trying, onAlerts, onStock, onOrder, onShifts, onRequests }: { s: ManagerState; /** Their own shifts, not practice. */ real: boolean; items: Item[]; stocks: OutletStock[]; /** The real schedule. null: not here yet. */ shifts: ShiftsView | null; loading: boolean; problem: string; aside: ReactNode; trying: ReactNode; /** They’re off. */ onAlerts?: () => void; onStock: (outlet?: string) => void; onOrder: (outlet: string) => void; onShifts: () => void; onRequests: () => void }) {
+  const locked = useDemoLock();
   const [first, ...rest] = items;
-  const [more, setMore] = useState(false);
   const outlets = outletRows(s, stocks, new Date());
-  const low = lowRows(s, stocks);
   const people = real ? [] : outletsToday(s);
   const several = outlets.length > 1;
+  const lows = lowRows(s, stocks);
+
+  // ── Orders: what's waiting, or else what was approved ──
+  const waiting = stocks.filter((o) => !s.orders[o.id] && o.items.some(isLowLine));
+  const approved = stocks.filter((o) => s.orders[o.id]);
+  const orders = waiting.length ? waiting : approved;
+  const lines = orders.flatMap((o) => orderLines(o).map((item) => ({ item, n: s.orders[o.id] ? (s.orders[o.id].cases[item.line.key] ?? 0) : item.cases })).filter((l) => l.n));
+
+  // ── Shifts and requests ──
+  const week = shifts?.weeks.find((w) => w.when === "next") ?? shifts?.weeks[0];
+  const gaps = week ? shifts!.gaps.filter((g) => g.week === week.start) : [];
+  const open = real ? (week?.outlets.reduce((n, o) => n + o.open + o.out, 0) ?? 0) : outletsNextWeek(s).filter((o) => o.open).length;
+  const planned = real ? !!week : !!s.week;
+  const asks = real ? (shifts?.asks ?? []).map((a) => ({ kind: a.kind, from: a.from })) : s.requests.filter((r) => !r.answer).map((r) => ({ kind: r.id, from: "Nora Kim" }));
+  const from = [...new Set(asks.map((a) => firstName(a.from)))];
+  const shown = stocks.find((o) => o.outlet === outlets.find((x) => x.stock)?.name);
   return (
-    <Page title={`Hi ${firstName(s.name)}`} detail={`${weekday(s.date)}, ${outletCount(s)}`} aside={aside}>
+    <Page title={`Hi ${firstName(s.name)}`} detail={new Date(`${s.date}T00:00:00Z`).toLocaleDateString("en-US", { weekday: "long", month: "long", day: "numeric", timeZone: "UTC" })} aside={aside}>
       <div className="flex flex-col gap-3 px-4">
         {trying}
-        {onAlerts && <div className={staff.list}><Row icon={Bell} title="Turn on alerts" detail="They’re off, so you won’t hear when staff share a count" onClick={onAlerts} /></div>}
         {problem && <Notice title={problem} />}
-        {first ? (
-          <section className={`${staff.now} flex flex-col gap-4`} aria-live="polite">
-            <NowText now title={first.title} detail={first.detail} art={<Art name={first.art} size={96} />} />
-            {!!first.facts.length && (
-              <dl className="flex gap-8">
-                {first.facts.map(([k, v]) => <div key={k}><dt className="text-[13px] leading-[18px] text-[#6f6f6f]">{k}</dt><dd className="text-[17px] leading-6 font-medium">{v}</dd></div>)}
-              </dl>
-            )}
-            <Button kind="orange" onClick={first.open}>{first.go}</Button>
-          </section>
+        {loading ? (
+          <ToDo done={0} total={1} label="" title="Getting your day" detail="One moment" />
         ) : (
-          !loading && <Nothing title="Nothing needs you" detail="I’ll tell you when something does." />
+          <ToDo done={s.log.length} total={s.log.length + items.length} label={first ? "Next" : ""} title={first ? (first.next?.title ?? first.title) : "Nothing needs you"} detail={first ? (first.next?.detail ?? first.detail) : "I’ll tell you when something does."} onOpen={first?.open} />
         )}
+        <Tiles>
+          <Tile title="Orders" label={waiting.length ? "To approve" : approved.length ? "Approved" : "To approve"} value={loading ? "–" : orders.length ? money(totalOf(lines)) : "None"} onOpen={orders.length ? () => onOrder(orders[0].outlet) : undefined}><ItemPictures names={lines.map((l) => l.item.line.name)} /></Tile>
+          <Tile title="Stock" label="Running low" value={loading ? "–" : !stocks.length ? "No count" : `${lows.length} ${lows.length === 1 ? "item" : "items"}`} onOpen={stocks.length ? () => onStock(shown?.outlet) : undefined}>{shown && <StockBars items={shown.items} />}</Tile>
+          {locked ? (
+            <><LockedTile title="Shifts" /><LockedTile title="Requests" /></>
+          ) : (
+            <>
+              <Tile title="Shifts" label={real && week && week.when !== "next" ? "This week" : "Next week"} value={real && !shifts ? "–" : !planned ? "Not planned" : open ? `${open} open` : "All filled"} onOpen={onShifts}><WeekBars mark={!planned ? [] : real ? gaps.map((g) => dayIndex(g.shift.date)) : open ? [4] : []} /></Tile>
+              <Tile title="Requests" label={from.length ? `From ${from.length > 2 ? `${from.length} people` : from.join(" and ")}` : "From staff"} value={real && !shifts ? "–" : asks.length ? `${asks.length} to answer` : "None"} onOpen={asks.length ? onRequests : undefined}><Chips names={[...new Set(asks.map((a) => (a.kind === "swap" ? "Swap" : "Day off")))]} /></Tile>
+            </>
+          )}
+        </Tiles>
+        {onAlerts && <div className={staff.list}><Row icon={Bell} title="Turn on alerts" detail="They’re off, so you won’t hear when staff share a count" onClick={onAlerts} /></div>}
         {!!rest.length && (
           <>
             <Heading>Also waiting</Heading>
             <div className={staff.plain}>{rest.map((t) => <Row key={t.key} title={t.title} detail={t.detail} onClick={t.open} />)}</div>
           </>
         )}
-        {!loading && (
+        {!loading && several && (
           <>
-            <Heading aside={several ? `${outlets.filter((o) => o.today).length} of ${outlets.length} counted today` : undefined}>{several ? "Your outlets" : outlets[0].name}</Heading>
+            <Heading aside={`${outlets.filter((o) => o.today).length} of ${outlets.length} counted today`}>Your outlets</Heading>
             <div className={staff.plain}>
               {outlets.map((o) => {
                 const team = people.find((p) => p.name === o.name);
                 return (
                   <button key={o.name} type="button" disabled={!o.stock} onClick={() => onStock(o.name)} className="flex min-h-[60px] w-full items-center gap-3 py-2.5 text-left">
                     <span className="flex min-w-0 flex-1 flex-col gap-0.5">
-                      <span className="text-[15px] leading-[1.4] font-medium">{several ? o.name : "Stock count"}</span>
+                      <span className="text-[15px] leading-[1.4] font-medium">{o.name}</span>
                       <span className="text-[13px] leading-[1.4] text-[#6f6f6f]">{!o.stock ? "No count yet" : o.today ? `Counted ${when(o.stock.at).replace("today ", "")} by ${firstName(o.stock.by)}` : `Last counted ${when(o.stock.at).split(" at ")[0]}`}</span>
                       {team && <span className={`text-[13px] leading-[1.4] ${team.late ? "text-[#b84a06]" : "text-[#6f6f6f]"}`}>{team.late ? team.detail : `Staff: ${team.value} in`}</span>}
                     </span>
@@ -522,24 +547,6 @@ function Today({ s, real, items, stocks, loading, problem, aside, trying, onAler
                   </button>
                 );
               })}
-            </div>
-          </>
-        )}
-        {!!low.length && (
-          <>
-            <Heading aside={`${low.length} ${low.length === 1 ? "item" : "items"}`}>Running low</Heading>
-            <div className={staff.plain}>
-              {low.slice(0, more ? undefined : LOW_SHOWN).map(({ outlet, line, ordered }) => (
-                <button key={outlet + line.key} type="button" onClick={() => onStock(outlet)} className="flex min-h-[60px] w-full items-center gap-3 py-2 text-left">
-                  <Picture name={line.name} />
-                  <span className="flex min-w-0 flex-1 flex-col gap-0.5">
-                    <span className="text-[15px] leading-[1.4] font-medium">{line.name}</span>
-                    <span className="text-[13px] leading-[1.4] text-[#6f6f6f]">{several ? `${outlet}. ` : ""}Minimum {line.low}</span>
-                  </span>
-                  <span className="shrink-0 text-right text-[15px]">{ordered ? <span className="text-[#6f6f6f]">{outlet && stocks.some((o) => o.outlet === outlet && isSample(o)) ? "Practice order" : "Approved"}</span> : amount(line, line.count!)}</span>
-                </button>
-              ))}
-              {low.length > LOW_SHOWN && !more && <button type="button" className="min-h-12 w-full text-[15px] font-medium text-[#b84a06]" onClick={() => setMore(true)}>Show {low.length - LOW_SHOWN} more</button>}
             </div>
           </>
         )}
@@ -786,6 +793,6 @@ function DeliveryScreen({ s, act, onBack }: { s: ManagerState; act: Act; onBack:
 function AfterCount({ s, stock, onOpen }: { s: ManagerState; stock: OutletStock; onOpen: () => void }) {
   const locked = useDemoLock();
   const o = s.orders[stock.id];
-  if (o) return <div className="mt-1 border-t border-[#e9e5e2]"><Row title="Order approved" detail={isSample(stock) ? `${clock(o.at)}. Practice, not sent` : `${clock(o.at)}, by ${stock.order?.by}. ${locked ? "The supplier’s email is ready" : "Not sent to the supplier"}`} onClick={onOpen} /></div>;
+  if (o) return <div className="mt-1 border-t border-[#e9e5e2]"><Row title="Order approved" detail={isSample(stock) ? `${clock(o.at)}. Practice, not sent` : `${clock(o.at)}, by ${stock.order!.by}. ${sentText(stock.order!, locked)}`} onClick={onOpen} /></div>;
   return stock.items.some(isLowLine) ? <Button kind="orange" className="mt-2" onClick={onOpen}>Check the order</Button> : null;
 }

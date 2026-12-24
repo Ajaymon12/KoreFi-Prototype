@@ -1,7 +1,7 @@
 // The stock count's Google Sheet, counts and approvals (server/countSheet), against a pretend Sheets writer: nothing real is written.
 //   npx tsx scripts/moncafe-count-sheet-test.ts
 import assert from "node:assert/strict";
-import { approvalsTab, countTab, updateCountSheet } from "../src/lib/moncafe/server/countSheet";
+import { approvalsTab, countTab, describe, updateCountSheet } from "../src/lib/moncafe/server/countSheet";
 import type { StockCount } from "../src/lib/moncafe/server/inventory";
 import { DEMO_ORG, withOrg } from "../src/lib/moncafe/server/org";
 import { orderLines, todos, newManager, withOrders } from "../src/lib/moncafe/managerPractice";
@@ -21,12 +21,14 @@ async function main() {
   const { rows } = countTab(now, "America/Chicago");
   assert.equal(rows.length, 3 + COUNT_ITEMS.length);
   const row = (name: string) => rows.find((r) => r[1] === name)!;
-  assert.deepEqual([row(a.name)[2], row(a.name)[4], row(a.name)[5]], [0, "Omar Haddad", "Dec 24, 2026, 9:05 AM"], "zero is a count");
-  assert.deepEqual([row(b.name)[2], row(b.name)[4], row(b.name)[5]], [2.5, "", "Dec 23, 2026, 9:00 AM"], "left out: the older number, with its own day");
+  assert.deepEqual([row(a.name)[3], row(a.name)[6], row(a.name)[7]], [0, "Omar Haddad", "Dec 24, 2026, 9:05 AM"], "zero is a count");
+  assert.deepEqual([row(b.name)[3], row(b.name)[6], row(b.name)[7]], [2.5, "", "Dec 23, 2026, 9:00 AM"], "left out: the older number, with its own day");
   const placesSeen = rows.slice(3).map((r) => r[0]);
   assert.equal(new Set(placesSeen).size, placesSeen.filter((p, i) => p !== placesSeen[i - 1]).length, "each place is one block");
-  assert.equal(row(c.name)[2], "Not today");
-  assert.equal(row(COUNT_ITEMS[3].name)[2], "Not counted");
+  assert.equal(row(c.name)[3], "Not today");
+  assert.equal(row(COUNT_ITEMS[3].name)[3], "Not counted");
+  // 2.5 of a case of 12 at $96.
+  assert.deepEqual([row(b.name)[2], row(b.name)[5], row(a.name)[5], row(c.name)[5]], ["Unit of 1000 g, case of 12", "$20.00", "$0.00", ""]);
 
   let sent: { id: string; tabs: { tab: string; rows: unknown[][] }[] } | null = null;
   let ok = true;
@@ -47,23 +49,26 @@ async function main() {
   assert.equal(sent!.id, "1TestSheetTestSheetTestSheetTestSheetTest");
   assert.deepEqual(sent!.tabs.map((t) => t.tab), ["Manager approvals", "Hyde Park"], "the other outlet's tab is left alone");
   assert.equal(sent!.tabs[0].rows.length, 1, "nothing approved yet");
-  assert.equal(sent!.tabs[1].rows.find((r) => r[1] === a.name)![2], 7);
+  assert.equal(sent!.tabs[1].rows.find((r) => r[1] === a.name)![3], 7);
 
   // The manager's approval.
   const low = withCount(null, count("4", { [a.key]: 0, [b.key]: 0 }), "Nora Kim", "2026-12-24T15:00:00.000Z");
   const want = { id: low.id, at: low.at, cases: { [a.key]: 2, [b.key]: 0 } };
   const done = withOrder(low, want, "Ajay", "2026-12-24T16:00:00.000Z");
   const l = orderLines(low).find((x) => x.line.key === a.key)!;
-  assert.deepEqual(approvalsTab([done], "America/Chicago").rows.slice(1), [["Hyde Park", a.name, 0, l.line.low ?? "", orderOf(done)!.lines[0].amount, l.supplier, "Ajay", "Dec 24, 2026, 10:00 AM"]]);
+  assert.deepEqual(approvalsTab([done], "America/Chicago").rows.slice(1), [["Hyde Park", a.name, describe(a.name), 0, l.line.low ?? "", orderOf(done)!.lines[0].amount, money(priceOf({ name: a.name })!), money(priceOf({ name: a.name })! * 2), l.supplier, "Ajay", "Dec 24, 2026, 10:00 AM"], ["Hyde Park", "Order total", "", "", "", "", "", money(priceOf({ name: a.name })! * 2), "", "", ""]]);
   assert.equal(withOrder(done, { ...want, cases: { [a.key]: 9 } }, "Tessa", "2026-12-24T17:00:00.000Z"), done, "the first approval stays");
   for (const bad of [{ ...want, id: "old" }, { ...want, at: "old" }, { ...want, cases: {} }, { ...want, cases: { [a.key]: 1.5 } }, { ...want, cases: { [a.key]: -1 } }, { ...want, cases: { [a.key]: 100 } }]) assert.throws(() => withOrder(low, bad, "Ajay", low.at));
+  // A saved price is the one it's approved at, and stays.
+  const dear = withOrder(low, { ...want, prices: { [a.name]: 10.5 } }, "Ajay", "2026-12-24T16:00:00.000Z");
+  assert.deepEqual(approvalsTab([dear], "America/Chicago").rows.slice(1).map((r) => [r[6], r[7]]), [["$10.50", "$21.00"], ["", "$21.00"]]);
   // The message the manager checked goes with the order, and is what the supplier reads.
   const draft = draftMessage({ outlet: "Hyde Park", restaurant: "Mon’ Cafe", supplier: l.supplier, by: "Ajay", lines: [{ item: l, n: 2 }], date: new Date("2026-12-24T16:00:00.000Z") });
-  assert.ok(draft.text.includes(`Order total: ${money(priceOf(l)! * 2)}`), draft.text);
+  assert.ok(draft.text.includes(`Order total: ${money(priceOf(l.line)! * 2)}`), draft.text);
   const worded = withOrder(low, { ...want, message: { subject: draft.subject, text: "Back door, please." } }, "Ajay", "2026-12-24T16:00:00.000Z");
   assert.equal(supplierEmails("Hyde Park", worded.order!, "Mon’ Cafe")[0].text, "Back door, please.");
   assert.equal(supplierEmails("Hyde Park", done.order!, "Mon’ Cafe")[0].text, undefined, "an older approval still reads as before");
-  assert.ok(orderLines(low).every((x) => priceOf(x) != null), "every item has a price");
+  assert.ok(orderLines(low).every((x) => priceOf(x.line) != null), "every item has a price");
   assert.deepEqual(messageIn({ subject: " Order\n1 ", text: " Hi " }), { subject: "Order 1", text: "Hi" });
   for (const bad of [null, {}, { subject: "", text: "x" }, { subject: "x", text: " " }, { subject: "x", text: "y".repeat(4001) }, { subject: 1, text: "x" }]) assert.equal(messageIn(bad), null);
   const next = withCount(done, count("5", { [a.key]: 0 }), "Omar Haddad", "2026-12-25T15:00:00.000Z");
@@ -78,7 +83,7 @@ async function main() {
     await approveOrder("Hyde Park", { id: o.id, at: o.at, cases: { [a.key]: 3 } }, "Ajay", new Date());
   });
   assert.equal(await update(), "updated");
-  assert.equal(sent!.tabs[0].rows.length, 2);
+  assert.equal(sent!.tabs[0].rows.length, 3, "the item and the total");
   ok = false;
   assert.equal(await update(), "failed");
   assert.equal(await withOrg({ id: "other", name: "Other" }, () => updateCountSheet("Hyde Park")), "off", "another restaurant");

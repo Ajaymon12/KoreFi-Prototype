@@ -16,6 +16,7 @@ import type { SalesPreview, SalesSummary } from "./sales";
 import type { Messaging, ReadResult, SetupAnswer, SetupView } from "./setup";
 import { DEFAULT_TZ, tzOr } from "./time";
 import type { GmailView } from "./gmail";
+import type { VendorsView } from "./vendors";
 import type { FlowEditReply } from "./flowEdit";
 import type { ConnectionView, FlowDefinition, FlowView, RunView, StatusView, Step, StepRun } from "./pieces";
 
@@ -101,6 +102,11 @@ export const mc = {
   gmail: () => api<GmailView>("/gmail"),
   testGmail: () => api<{ to: string }>("/gmail/test", { method: "POST" }),
   disconnectGmail: () => api<void>("/gmail", { method: "DELETE" }),
+  /** Each supplier's email and prices. */
+  vendors: () => api<VendorsView>("/vendors"),
+  addVendor: (v: { name: string; email: string }) => api<void>("/vendors", { method: "POST", json: v }),
+  removeVendor: (name: string) => api<void>("/vendors", { method: "DELETE", json: { name } }),
+  saveVendor: (v: { name: string; email: string; prices: Record<string, number> }) => api<void>("/vendors", { method: "PUT", json: v }),
   /** A restaurant's own Sendblue account. Texts `to` a test before it's saved. */
   connectSendblue: (p: { keyId: string; secret: string; from: string; to: string }) => api<{ number: string }>("/sendblue", { method: "POST", json: p }),
   connections: () => api<ConnectionView[]>("/connections"),

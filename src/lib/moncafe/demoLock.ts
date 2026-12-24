@@ -1,13 +1,12 @@
 "use client";
-// For a customer demo: only the stock count is open, on the phone and on the desktop, and the rest says it's being built.
+// For a customer demo: only the stock count is open in the phone app, and the rest says it's being built. The desktop has
+// everything (since 2026-12-24).
 // On for a whole site with NEXT_PUBLIC_DEMO_LOCK=1 (built in, so changing it needs a new deploy). To get to the rest in one
 // browser, open any page with ?unlock=1, and ?unlock=0 to lock it again. It only tidies the screen: it isn't access control.
 import { useSyncExternalStore } from "react";
 
 const KEY = "kf-demo-unlock";
 const ON = process.env.NEXT_PUBLIC_DEMO_LOCK === "1";
-/** The dashboard that stays open. */
-export const OPEN_DASHBOARD = "dash-inventory";
 export const NEXT = "We’re building this next";
 
 function read(): boolean {

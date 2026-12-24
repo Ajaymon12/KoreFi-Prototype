@@ -27,9 +27,11 @@ export const LOG_PIECE = "change-log";
 export const CLAUDE_PIECE = "claude-link";
 /** The Gmail KoreFi sends from (gmail). */
 export const GMAIL_PIECE = "gmail-account";
+/** A supplier's email and prices (vendors). */
+export const VENDOR_PIECE = "vendor-email";
 /** Rows that aren't connections, so the connections routes can't touch them: these, and what KoreFi keeps
  *  (the names in server/knowledge, server/invites and server/files). */
-const PRIVATE = new Set([PERSON_PIECE, INVITE_PIECE, SALES_PIECE, SETUP_PIECE, LINK_PIECE, STOCK_PIECE, PHONE_PIECE, LOG_PIECE, CLAUDE_PIECE, GMAIL_PIECE, "knowledge-base", "schedule-invites", "file-upload"]);
+const PRIVATE = new Set([PERSON_PIECE, INVITE_PIECE, SALES_PIECE, SETUP_PIECE, LINK_PIECE, STOCK_PIECE, PHONE_PIECE, LOG_PIECE, CLAUDE_PIECE, GMAIL_PIECE, VENDOR_PIECE, "knowledge-base", "schedule-invites", "file-upload"]);
 /** For a query: everything but those. */
 export const NOT_PRIVATE = `not.in.(${[...PRIVATE].join(",")})`;
 export const isPrivatePiece = (piece: string) => PRIVATE.has(piece);

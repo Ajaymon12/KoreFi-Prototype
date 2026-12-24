@@ -12,7 +12,8 @@ import { practiceGuard } from "@/lib/moncafe/server/practice";
 import { unseal } from "@/lib/moncafe/server/seal";
 import { siteUrl } from "@/lib/moncafe/server/mail";
 import { siteOf } from "@/lib/moncafe/server/site";
-import { approveOrder, OrderError, shareCount, stockNow } from "@/lib/moncafe/server/stock";
+import { approveOrder, OrderError, orderEmailed, priced, shareCount, stockNow } from "@/lib/moncafe/server/stock";
+import { emailOrder } from "@/lib/moncafe/server/vendors";
 
 export const dynamic = "force-dynamic";
 
@@ -23,7 +24,7 @@ export async function GET(req: Request) {
   try {
     const me = (await whoIs(req))!;
     if (!allows(me, "viewer")) return Response.json({ error: "Only managers can see the stock." }, { status: 403 });
-    return Response.json({ outlets: await withOrg(me.org, () => stockNow(me.outlets)) });
+    return Response.json({ outlets: await withOrg(me.org, async () => priced(await stockNow(me.outlets))) });
   } catch (e) {
     return fail(e);
   }
@@ -53,14 +54,14 @@ export async function POST(req: Request) {
   }
 }
 
-/** A manager approves the order from a count: { outlet, id, at, cases, message }. It's saved, and nothing is sent to a supplier. */
+/** A manager approves the order from a count: { outlet, id, at, cases, message, supplier }. It's saved, then emailed to the supplier if their address is saved and Gmail is connected. Sent again for an approved order: tries an email that failed once more. */
 export async function PUT(req: Request) {
   const blocked = await practiceGuard(req);
   if (blocked) return blocked;
   try {
     const me = (await whoIs(req))!;
     if (!allows(me, "editor")) return Response.json({ error: "Only managers can approve an order." }, { status: 403 });
-    const b = (await req.json().catch(() => null)) as { outlet?: unknown; id?: unknown; at?: unknown; cases?: unknown; message?: unknown } | null;
+    const b = (await req.json().catch(() => null)) as { outlet?: unknown; id?: unknown; at?: unknown; cases?: unknown; message?: unknown; supplier?: unknown } | null;
     if (!b || typeof b.outlet !== "string" || typeof b.id !== "string" || typeof b.at !== "string" || !b.cases || typeof b.cases !== "object") return Response.json({ error: "Send the count and the amounts." }, { status: 400 });
     const { outlet, id, at } = b;
     const message = messageIn(b.message);
@@ -70,9 +71,18 @@ export async function PUT(req: Request) {
     return Response.json(
       await withOrg(me.org, async () => {
         const now = new Date();
-        const stock = await approveOrder(outlet, { id, at, cases, message }, me.name || "Manager", now);
+        const stock = await approveOrder(outlet, { id, at, cases, message, supplier: typeof b.supplier === "string" && b.supplier ? b.supplier : undefined }, me.name || "Manager", now);
         // Someone else may have approved it first: theirs is the one that counts.
-        return { stock, mine: stock.order!.at === now.toISOString(), sheet: await updateCountSheet(outlet) };
+        const order = stock.order!;
+        const mine = order.at === now.toISOString();
+        const send = async () => {
+          const email = mine || order.email?.ok === false ? await emailOrder(outlet, order) : null;
+          if (!email) return stock;
+          // It went or it didn't: not being able to note that doesn't change it.
+          return orderEmailed(outlet, order.at, email).catch(() => ({ ...stock, order: { ...order, email } }));
+        };
+        const [sheet, after] = await Promise.all([updateCountSheet(outlet), send()]);
+        return { stock: (await priced([after]))[0], mine, sheet };
       }),
     );
   } catch (e) {

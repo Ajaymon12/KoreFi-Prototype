@@ -1,17 +1,17 @@
 // What an order costs and the message that goes to the supplier with it. Shared by the phone app and the server.
-// The prices are samples: nobody has given the real ones, so every screen with a price says so.
+// The prices are the ones in My restaurant → Vendors, or the starting ones here until somebody saves theirs.
 import type { OrderLine } from "./managerPractice";
 
 /** For one case, or one unit of what comes singly. By item name. */
-const SAMPLE_PRICES: Record<string, number> = {
+const STARTING_PRICES: Record<string, number> = {
   "Vegetable oil": 38, "Fried shallot": 96, "Fried garlic": 54, "Ground pork": 32, Tofu: 24, Cilantro: 1.5,
   "Thai basil": 9, "Bell pepper": 11, "Thai green chilli": 6, "Raw chicken breast": 112, "Raw chicken thigh": 92,
 };
 type Item = Pick<OrderLine, "line" | "each">;
-/** null: no price for it. */
-export const priceOf = (l: Item): number | null => SAMPLE_PRICES[l.line.name] ?? null;
+/** `price`: the one saved for it, when there is one. null: no price for it. */
+export const priceOf = (i: { name: string; price?: number }): number | null => i.price ?? STARTING_PRICES[i.name] ?? null;
 export const money = (n: number) => n.toLocaleString("en-US", { style: "currency", currency: "USD" });
-export const totalOf = (lines: { item: Item; n: number }[]) => lines.reduce((sum, { item, n }) => sum + (priceOf(item) ?? 0) * n, 0);
+export const totalOf = (lines: { item: Item; n: number }[]) => lines.reduce((sum, { item, n }) => sum + (priceOf(item.line) ?? 0) * n, 0);
 /** "2 cases of 12", or "1 unit". */
 export const packText = (l: Item, n: number) => (l.each > 1 ? `${n} ${n === 1 ? "case" : "cases"} of ${l.each}` : `${n} ${n === 1 ? l.line.unit : l.line.units}`);
 
@@ -22,7 +22,7 @@ export const MAX_TEXT = 4000;
 /** KoreFi's own wording. The manager can change it before it goes. */
 export function draftMessage(o: { outlet: string; restaurant: string; supplier: string; by: string; lines: { item: Item; n: number }[]; date: Date }): OrderMessage {
   const lines = o.lines.map(({ item, n }) => {
-    const price = priceOf(item);
+    const price = priceOf(item.line);
     return `${item.line.name}, ${packText(item, n)}${price == null ? "" : `: ${money(price * n)}`}`;
   });
   return {

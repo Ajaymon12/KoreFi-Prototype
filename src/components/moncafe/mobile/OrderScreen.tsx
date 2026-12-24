@@ -1,22 +1,23 @@
 "use client";
 // A manager checks the order from a count: the amounts and the total, then the message to the supplier, which they can
-// change, then approves it (Figma "3. Stock and the order", 3.3 to 3.6). Nothing is really sent: on a demo it shows up in
-// the demo's supplier inbox. Prices are samples (lib/moncafe/orderMessage).
+// change, then approves it (Figma "3. Stock and the order", 3.3 to 3.6). It's emailed when
+// the supplier's address is saved there and Gmail is connected (Integrations → Gmail). On a demo it also shows in the supplier inbox. Prices are from My restaurant → Vendors.
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { ChevronDown, ChevronLeft, Minus, Plus, SquarePen } from "lucide-react";
 import { asset } from "@/lib/asset";
 import { after, casesText, firstName, isSample, orderLines, type ManagerState, type OrderLine } from "@/lib/moncafe/managerPractice";
 import { draftMessage, MAX_SUBJECT, MAX_TEXT, money, packText, priceOf, totalOf, type OrderMessage } from "@/lib/moncafe/orderMessage";
 import { NEXT, useDemoLock } from "@/lib/moncafe/demoLock";
 import { isLowLine, type OutletStock } from "@/lib/moncafe/stock";
+import type { VendorsView } from "@/lib/moncafe/vendors";
 import { COUNT_ITEMS } from "@/lib/moncafe/stockList";
 import { Done, Muted } from "./ManagerShifts";
 import { Button, Card, css, Notice, RoundButton, Row, Sheet } from "./phoneParts";
 import { amount, when } from "./stockParts";
 import { clock, Picture, staff } from "./staffParts";
 
-export type Approve = (stock: OutletStock, cases: Record<string, number>, message: OrderMessage) => Promise<string>;
+export type Approve = (stock: OutletStock, cases: Record<string, number>, message: OrderMessage, supplier: string) => Promise<string>;
 const RESTAURANT = "Mon’ Cafe";
 const VENDORS = [...new Set(COUNT_ITEMS.map((i) => i.supplier).filter(Boolean))];
 const CHANNELS = [["Email", "email", "#f5660a"], ["WhatsApp", "whatsapp", ""], ["iMessage", "imessage", "#34c759"]] as const;
@@ -77,24 +78,48 @@ export function OrderScreen({ s, stock, onSeen, approve, onBack }: { s: ManagerS
   const [problem, setProblem] = useState("");
   const [said, setSaid] = useState("");
   const [soon, setSoon] = useState("");
-  /** Their own wording, until they change an amount: then it would say the wrong order. */
+  /** The vendor they picked. "": the usual one. */
+  const [pick, setPick] = useState("");
+  /** Their own wording, until they change an amount or the vendor: then it would say the wrong order. */
   const [edited, setEdited] = useState<OrderMessage | null>(null);
   const [redone, setRedone] = useState(false);
 
+  /** null: still looking. "": couldn't find out. */
+  const [vendors, setVendors] = useState<VendorsView | "" | null>(null);
+  useEffect(() => {
+    let on = true;
+    fetch("/api/moncafe/vendors", { cache: "no-store", signal: AbortSignal.timeout(10_000) })
+      // 503: this computer has no database, so nothing is saved or sent.
+      .then(async (r): Promise<VendorsView | ""> => (r.ok ? await r.json() : r.status === 503 ? { vendors: [], sending: false } : ""))
+      .catch((): "" => "")
+      .then((v) => on && setVendors(v));
+    return () => {
+      on = false;
+    };
+  }, []);
+
   const order = s.orders[stock.id];
   const picked = order?.cases ?? cases;
-  const shown = all.filter((l) => l.line.key in picked);
+  const real = stock.order?.id === stock.id ? stock.order : undefined;
+  const list = (vendors && vendors.vendors) || [];
+  const theirs = order ? undefined : list.find((v) => v.name === pick);
+  const shown = all.filter((l) => l.line.key in picked).map((l) => (theirs ? { ...l, line: { ...l.line, price: theirs.items.find((i) => i.name === l.line.name)?.price } } : l));
   const chosen = shown.filter((l) => picked[l.line.key] > 0);
   const lines = chosen.map((item) => ({ item, n: picked[item.line.key] }));
   const total = money(totalOf(lines));
-  const vendor = [...new Set(chosen.map((l) => l.supplier))].join(" and ") || VENDORS[0];
+  const vendor = pick || [...new Set(real ? real.lines.map((l) => l.supplier) : chosen.map((l) => l.supplier))].join(" and ") || VENDORS[0];
   const items = `${chosen.length} ${chosen.length === 1 ? "item" : "items"}`;
   const still = all.filter((l) => isLowLine(l.line) && after(l, picked[l.line.key] ?? 0) < l.line.low!).length;
   const message = edited ?? draftMessage({ outlet: stock.outlet, restaurant: RESTAURANT, supplier: vendor, by: s.name, lines, date: new Date() });
   const sample = isSample(stock);
+  /** Where a real email goes. "": it doesn't. */
+  const to = (!sample && vendors && vendors.sending && list.find((v) => v.name === vendor)?.email) || "";
 
   const change = (l: OrderLine, by: number) => {
     setCases((c) => ({ ...c, [l.line.key]: Math.min(99, Math.max(0, (c[l.line.key] ?? 0) + by)) }));
+    rewrite();
+  };
+  const rewrite = () => {
     if (edited) setRedone(true);
     setEdited(null);
   };
@@ -102,15 +127,16 @@ export function OrderScreen({ s, stock, onSeen, approve, onBack }: { s: ManagerS
     setSaving(true);
     setProblem("");
     try {
-      setSaid(await approve(stock, cases, message));
+      setSaid(await approve(stock, cases, message, vendor));
       setSheet(null);
     } catch (e) {
       setProblem((e as Error).message);
     }
     setSaving(false);
   };
-  const sent = stock.order?.id === stock.id ? stock.order.message : undefined;
-  const note = sample ? `Practice. Nothing was sent to ${vendor}.` : locked ? `Demo. The email is in ${vendor}’s demo inbox.` : `Saved. Nothing was sent to ${vendor}.`;
+  const sent = real?.message;
+  const email = real?.email;
+  const note = email ? (email.ok ? `Emailed to ${email.to}.` : `The order is approved, but the email to ${email.to} didn’t go out.`) : sample ? `Practice. Nothing was sent to ${vendor}.` : locked ? `Demo. The email is in ${vendor}’s demo inbox.` : `Saved. Nothing was sent to ${vendor}.`;
 
   return (
     <>
@@ -124,19 +150,19 @@ export function OrderScreen({ s, stock, onSeen, approve, onBack }: { s: ManagerS
           <span className="w-11 shrink-0" />
         </header>
         <div className="flex flex-col gap-3 px-4">
-          {order && <Done>{sample || !locked ? "Approved" : `Approved and sent to ${vendor}`}</Done>}
+          {order && <Done>{email ? (email.ok ? `Approved and sent to ${vendor}` : "Approved, not sent") : sample || !locked ? "Approved" : `Approved and sent to ${vendor}`}</Done>}
           <section className={`${css.card} !pb-0`}>
             <div className="border-b border-[#ede7e2] pb-3">
-              <p className="flex justify-between text-[13px] text-[#6f6f6f]"><span>Order total</span><span>Sample prices</span></p>
+              <p className="text-[13px] text-[#6f6f6f]">Order total</p>
               <p className="text-[34px] leading-tight font-medium tabular-nums" aria-live="polite">{total}</p>
               <p className="text-[14px] text-[#6f6f6f]">{items}{order ? "" : still ? `. ${still} still below the minimum` : ". Nothing stays below the minimum"}</p>
             </div>
-            <Vendor name={vendor} detail="By email" />
+            <Vendor name={vendor} detail={`By email${email || to ? `, ${email?.to ?? to}` : ""}`} />
           </section>
           <section className={staff.list}>
             {shown.map((l) => {
               const n = picked[l.line.key];
-              const price = priceOf(l);
+              const price = priceOf(l.line);
               const cost = price == null ? "No price" : money(price * n);
               if (order) return <div key={l.line.key} className="flex min-h-[60px] items-center gap-3 py-2.5"><Picture name={l.line.name} /><span className="flex min-w-0 flex-1 flex-col"><span className="text-[15px] font-medium">{l.line.name}</span><span className="text-[13px] text-[#6f6f6f]">{packText(l, n)}</span></span><span className="text-[15px] tabular-nums">{cost}</span></div>;
               return (
@@ -163,6 +189,8 @@ export function OrderScreen({ s, stock, onSeen, approve, onBack }: { s: ManagerS
           {!!stock.notes.length && <Card title="Notes from staff">{stock.notes.map((n) => <p key={n} className="py-3 text-[15px]">{n}</p>)}</Card>}
           {order && sent && <Card title="Message"><Words m={sent} /></Card>}
           {order && <p className="px-4 text-center text-[14px] text-[#6f6f6f]">{note}{said && ` ${said}`}</p>}
+          {order && email?.ok === false && <Button kind="orange" disabled={saving} onClick={() => void yes()}>{saving ? "Sending" : "Send the email again"}</Button>}
+          {order && problem && <Notice title={problem} />}
         </div>
       </div>
       {!order && (
@@ -181,8 +209,9 @@ export function OrderScreen({ s, stock, onSeen, approve, onBack }: { s: ManagerS
         <Sheet key="review" title="Review Order" detail={`Check it before it goes to ${vendor}.`} onClose={() => setSheet(null)}>
           <label className={`${css.card} relative flex flex-col gap-0.5 !py-2.5`}>
             <span className="text-[13px] text-[#6f6f6f]">Vendor</span>
-            <select value={vendor} onChange={() => {}} className="w-full appearance-none bg-transparent text-[16px] font-medium">{[...new Set([vendor, ...VENDORS])].map((v) => <option key={v}>{v}</option>)}</select>
-            <ChevronDown size={20} aria-hidden className="pointer-events-none absolute right-4 bottom-3" />
+            <select value={vendor} disabled={saving} onChange={(e) => (setPick(e.target.value), rewrite())} className="w-full appearance-none bg-transparent text-[16px] font-medium">{[...new Set([vendor, ...VENDORS, ...list.map((v) => v.name)])].map((v) => <option key={v}>{v}</option>)}</select>
+            <ChevronDown size={20} aria-hidden className="pointer-events-none absolute right-4 top-6" />
+            {to && <span className="text-[13px] text-[#6f6f6f] [overflow-wrap:anywhere]">{to}</span>}
           </label>
           <section className={`${css.card} flex flex-col gap-2 !pt-2.5 !pb-3.5`}>
             <p className="text-[13px] text-[#6f6f6f]">Send by</p>
@@ -201,13 +230,13 @@ export function OrderScreen({ s, stock, onSeen, approve, onBack }: { s: ManagerS
             <div className="flex items-center justify-between border-b border-[#e9e5e2] pb-2"><h3 className="text-[18px] font-medium">Message</h3><RoundButton aria-label="Edit the message" onClick={() => setSheet("edit")}><SquarePen size={20} /></RoundButton></div>
             <div className={css.rows}><Words m={message} /></div>
           </section>
-          {redone && <Muted>You changed an amount, so I wrote the message again.</Muted>}
+          {redone && <Muted>You changed the order, so I wrote the message again.</Muted>}
           {problem && <Notice title={problem} />}
           <div className="flex gap-2">
             <Button kind="glass" disabled={saving} onClick={() => setSheet(null)}>Back to order</Button>
-            <Button kind="orange" disabled={saving} onClick={() => void yes()}>{saving ? "Saving" : locked && !sample ? "Confirm and send" : "Confirm"}</Button>
+            <Button kind="orange" disabled={saving || vendors === null} onClick={() => void yes()}>{vendors === null ? "One moment" : saving ? (to ? "Sending" : "Saving") : to || (locked && !sample) ? "Confirm and send" : "Confirm"}</Button>
           </div>
-          <p className="text-center text-[14px] text-[#6f6f6f]">{sample ? "Practice. No email is sent." : locked ? `Demo. It goes to ${vendor}’s demo inbox.` : "This saves your approval. No email is sent yet."}</p>
+          <p className="text-center text-[14px] text-[#6f6f6f]">{sample ? "Practice. No email is sent." : vendors === null ? `Looking up ${vendor}’s email.` : to ? `It’s emailed to ${to} from the restaurant’s Gmail.` : vendors === "" ? `If ${vendor}’s email is saved, the order is emailed there.` : locked ? `Demo. It goes to ${vendor}’s demo inbox.` : "This saves your approval. No email is sent yet."}</p>
         </Sheet>
       )}
     </>
