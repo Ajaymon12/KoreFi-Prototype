@@ -1,5 +1,5 @@
-// The stock count's own Google Sheet: a tab for each outlet with its latest count, and one with the last order a manager
-// approved at each. An outlet's tab is rewritten from the saved stock whenever its count is shared or its order approved,
+// The stock count's own Google Sheet: a tab for each outlet with its latest count, and one with the order from that same
+// count at each: what a manager approved, or what waits for them. An approval of an older count goes when a new one is in. An outlet's tab is rewritten from the saved stock whenever its count is shared or its order approved,
 // so a write that failed is made up by its next one. Server only.
 //
 // .env.local:
@@ -7,7 +7,8 @@
 import { money, priceOf } from "../orderMessage";
 import { fmtNum, sizeText, unitName } from "../inventory";
 import { COUNT_ITEMS } from "../stockList";
-import type { OutletStock } from "../stock";
+import { casesText, orderLines } from "../managerPractice";
+import { orderOf, type OutletStock } from "../stock";
 import { tzOr } from "../time";
 import { getKnowledge } from "./knowledge";
 import { sheetWriterConfigured, writeSheetTabs, type TabWrite } from "./sheets";
@@ -48,11 +49,20 @@ export function countTab(s: OutletStock, tz: string, shared = true): TabWrite {
   return { tab: s.outlet, rows, title: [0], header: [2], widths: [120, 200, 220, 90, 90, 140, 210] };
 }
 
-export function approvalsTab(stocks: OutletStock[], tz: string): TabWrite {
+/** `unshared`: the outlet whose count is final but not with the manager yet. */
+export function approvalsTab(stocks: OutletStock[], tz: string, unshared = ""): TabWrite {
   const when = timeIn(tz);
   const rows: TabWrite["rows"] = [["Outlet", "Item", "Description", "Count", "Minimum", "Approved order", "Price each", "Amount", "Supplier", "Approved by", `Approved on (${zone(tz)})`]];
-  for (const { outlet, order } of byOutlet(stocks)) {
-    if (!order) continue;
+  for (const stock of byOutlet(stocks)) {
+    const { outlet } = stock;
+    const order = orderOf(stock);
+    if (!order) {
+      const lines = orderLines(stock).filter((l) => l.cases);
+      const state = outlet === unshared ? "Not shared with the manager yet" : "Waiting for approval";
+      for (const l of lines) rows.push([outlet, l.line.name, describe(l.line.name), l.line.count!, l.line.low ?? "", `${state} (${casesText(l, l.cases)} suggested)`, "", "", l.supplier, "", ""]);
+      if (!lines.length) rows.push([outlet, "Nothing is low", "", "", "", "", "", "", "", "", ""]);
+      continue;
+    }
     let total = 0;
     for (const l of order.lines) {
       const price = priceOf(l);
@@ -61,7 +71,7 @@ export function approvalsTab(stocks: OutletStock[], tz: string): TabWrite {
     }
     rows.push([outlet, "Order total", "", "", "", "", "", money(total), "", "", ""]);
   }
-  return { tab: "Manager approvals", index: 1, rows, header: [0], widths: [150, 200, 220, 90, 90, 130, 160, 140, 150, 140, 210] };
+  return { tab: "Manager approvals", index: 1, rows, header: [0], widths: [150, 200, 220, 90, 90, 290, 160, 140, 150, 140, 210] };
 }
 
 /** Writes this outlet's tab and the approvals. Never throws: what changed is saved already, with or without the sheet. */
@@ -70,11 +80,12 @@ export const updateCountSheet = (outlet: string) =>
     const stocks = await priced(await stockNow([]));
     return [approvalsTab(stocks, tz), ...stocks.filter((s) => s.outlet === outlet).map((s) => countTab(s, tz))];
   });
-/** A count staff say is final, before it's shared: only the sheet has it, and the tab says so. */
+/** A count staff say is final, before it's shared: only the sheet has it, and both tabs say so. */
 export const finalCountSheet = (c: StockCount, by: string, now: Date) =>
   write(async (tz) => {
-    const [old] = await stockNow([c.outlet]);
-    return [countTab(withCount(old ?? null, c, by, now.toISOString()), tz, false)];
+    const all = await stockNow([]);
+    const mine = withCount(all.find((s) => s.outlet === c.outlet) ?? null, c, by, now.toISOString());
+    return [approvalsTab([...all.filter((s) => s.outlet !== c.outlet), mine], tz, c.outlet), countTab(mine, tz, false)];
   });
 
 async function write(tabs: (tz: string) => Promise<TabWrite[]>): Promise<SheetResult> {
