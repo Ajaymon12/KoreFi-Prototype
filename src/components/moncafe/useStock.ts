@@ -39,5 +39,6 @@ export function useStock(onNew?: (o: OutletStock) => void, every = 8_000) {
     };
   }, [every]);
   const update = (o: OutletStock) => setAll((l) => (l ?? []).map((x) => (x.outlet === o.outlet ? o : x)));
-  return { all, problem, update };
+  const drop = (outlets: string[]) => setAll((l) => l && l.filter((x) => !outlets.includes(x.outlet)));
+  return { all, problem, update, drop };
 }

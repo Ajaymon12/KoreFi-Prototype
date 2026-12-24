@@ -479,7 +479,7 @@ function Day({ me }: { me: Me | null }) {
       )}
       {ringing && <Ringing outlet={state.outlet} onDecline={() => (setRinging(false), void apply({ do: "missed" }), open("shifts"))} onAccept={() => (setRinging(false), talk("shifts"))} />}
       {sheet === "ask" && <AskSheet state={state} onSend={{ text: sayTo, voice: (b, n) => sendNote("shifts", b, n) }} onClose={() => setSheet(null)} />}
-      {sheet === "practice" && <PracticeSheet onManager={mayManage ? toManager : undefined} onPick={happens} onRestart={restart} onClose={() => setSheet(null)} />}
+      {sheet === "practice" && <PracticeSheet outlet={state.outlet} onManager={mayManage ? toManager : undefined} onPick={happens} onRestart={restart} onClose={() => setSheet(null)} />}
       {sheet === "day-off" && <DayOffSheet from={new Date(Date.parse(state.date) + 86_400_000).toISOString().slice(0, 10)} onPick={(iso) => sayTo(dayOffText(iso))} onClose={() => setSheet(null)} />}
       {sheet === "voice" && <VoicePicker who={voice} onPick={(v) => (setVoice(v), keepVoice(v))} onClose={() => setSheet(null)} />}
       {sheet === "alerts" && (

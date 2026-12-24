@@ -93,6 +93,14 @@ async function change(outlet: string, next: (old: OutletStock | null) => OutletS
   throw new Error("Someone else is changing this stock right now.");
 }
 
+/** Forgets these outlets' counts and approvals, for starting practice again. Which ones had any. */
+export async function clearStock(outlets: string[]): Promise<string[]> {
+  if (!dbConfigured()) return outlets.filter((o) => memory.delete(o));
+  const gone = (await rows()).filter((r) => outlets.includes(r.meta.stock.outlet));
+  await Promise.all(gone.map((r) => db.remove("mc_connections", r.id)));
+  return gone.map((r) => r.meta.stock.outlet);
+}
+
 /** Every outlet's stock, the newest count first. `outlets`: only these; empty: all. */
 export async function stockNow(outlets: string[]): Promise<OutletStock[]> {
   const all = dbConfigured() ? (await rows()).map((r) => r.meta.stock) : [...memory.values()];

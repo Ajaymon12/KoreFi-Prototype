@@ -34,10 +34,12 @@ export function describe(name: string): string {
   return [`${unit.charAt(0).toUpperCase()}${unit.slice(1)}${sizeText(i) ? ` of ${sizeText(i)}` : ""}`, ...(i.pack > 1 ? [`case of ${i.pack}`] : [])].join(", ");
 }
 
+const countHead = (tz: string) => ["Place", "Item", "Description", "Count", "Unit", "Counted by", `Counted on (${zone(tz)})`];
+const COUNT_WIDTHS = [120, 200, 220, 90, 90, 140, 210];
 /** Only the count: money is for the manager (approvalsTab). The outlet's name is the tab's. The blank row keeps the title out of a filter put on the table. `shared` false: the manager doesn't have it yet. */
 export function countTab(s: OutletStock, tz: string, shared = true): TabWrite {
   const when = timeIn(tz);
-  const rows: TabWrite["rows"] = [[`${s.outlet}, counted by ${s.by} on ${when(s.at)}, ${zone(tz)}${shared ? "" : ". Not shared with the manager yet"}`], [], ["Place", "Item", "Description", "Count", "Unit", "Counted by", `Counted on (${zone(tz)})`]];
+  const rows: TabWrite["rows"] = [[`${s.outlet}, counted by ${s.by} on ${when(s.at)}, ${zone(tz)}${shared ? "" : ". Not shared with the manager yet"}`], [], countHead(tz)];
   const places = [...new Set(s.items.map((i) => i.place))];
   for (const place of places)
     for (const i of s.items.filter((x) => x.place === place)) {
@@ -46,7 +48,7 @@ export function countTab(s: OutletStock, tz: string, shared = true): TabWrite {
       const count = i.count == null ? (i.na ? "Not today" : "Not counted") : Number.isInteger(i.count) ? i.count : Number(fmtNum(i.count).replace(/,/g, ""));
       rows.push([place, i.name, describe(i.name), count, i.count === 1 ? i.unit : i.units, by, i.at ? when(i.at) : ""]);
     }
-  return { tab: s.outlet, rows, title: [0], header: [2], widths: [120, 200, 220, 90, 90, 140, 210] };
+  return { tab: s.outlet, rows, title: [0], header: [2], widths: COUNT_WIDTHS };
 }
 
 /** `unshared`: the outlet whose count is final but not with the manager yet. */
@@ -79,6 +81,12 @@ export const updateCountSheet = (outlet: string) =>
   write(async (tz) => {
     const stocks = await priced(await stockNow([]));
     return [approvalsTab(stocks, tz), ...stocks.filter((s) => s.outlet === outlet).map((s) => countTab(s, tz))];
+  });
+/** Before clearStock: these outlets' tabs keep only their headings, and their orders leave the approvals. */
+export const emptyCountSheet = (outlets: string[]) =>
+  write(async (tz) => {
+    const left = await priced((await stockNow([])).filter((s) => !outlets.includes(s.outlet)));
+    return [approvalsTab(left, tz), ...outlets.map((o): TabWrite => ({ tab: o, rows: [[`${o}, no count yet`], [], countHead(tz)], title: [0], header: [2], widths: COUNT_WIDTHS }))];
   });
 /** A count staff say is final, before it's shared: only the sheet has it, and both tabs say so. */
 export const finalCountSheet = (c: StockCount, by: string, now: Date) =>

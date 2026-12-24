@@ -1,6 +1,6 @@
 import { allows, namesText, worksAt } from "@/lib/moncafe/people";
 import { emailManagers } from "@/lib/moncafe/server/countEmail";
-import { finalCountSheet, updateCountSheet } from "@/lib/moncafe/server/countSheet";
+import { emptyCountSheet, finalCountSheet, updateCountSheet } from "@/lib/moncafe/server/countSheet";
 import { dbConfigured } from "@/lib/moncafe/server/db";
 import { fail } from "@/lib/moncafe/server/http";
 import type { StockCount } from "@/lib/moncafe/server/inventory";
@@ -12,7 +12,7 @@ import { practiceGuard } from "@/lib/moncafe/server/practice";
 import { unseal } from "@/lib/moncafe/server/seal";
 import { siteUrl } from "@/lib/moncafe/server/mail";
 import { siteOf } from "@/lib/moncafe/server/site";
-import { approveOrder, OrderError, orderEmailed, priced, shareCount, stockNow } from "@/lib/moncafe/server/stock";
+import { approveOrder, clearStock, OrderError, orderEmailed, priced, shareCount, stockNow } from "@/lib/moncafe/server/stock";
 import { emailOrder } from "@/lib/moncafe/server/vendors";
 
 export const dynamic = "force-dynamic";
@@ -53,6 +53,31 @@ export async function POST(req: Request) {
       return { at: stock.at, to: names.length > 3 ? "your managers" : namesText(names), sheet };
     });
     return Response.json({ at, to, sheet });
+  } catch (e) {
+    return fail(e);
+  }
+}
+
+/** Starts practice again: { outlets }. Their counts and approvals are forgotten, and the Google Sheet is emptied. Only outlets this person works at. */
+export async function DELETE(req: Request) {
+  const blocked = await practiceGuard(req);
+  if (blocked) return blocked;
+  try {
+    const me = (await whoIs(req))!;
+    const b = (await req.json().catch(() => null)) as { outlets?: unknown } | null;
+    const asked = Array.isArray(b?.outlets) ? [...new Set(b.outlets.filter((o): o is string => typeof o === "string" && !!o && o.length <= 60))].slice(0, 60) : [];
+    const outlets = asked.filter((o) => worksAt(me, o));
+    if (!outlets.length) return Response.json({ error: "You don't work at that outlet." }, { status: 403 });
+    const sheet = await withOrg(me.org, async () => {
+      const counted = (await stockNow(outlets)).map((s) => s.outlet);
+      // A final count that was never shared is only in the sheet: practice counts are at one outlet, Hyde Park unless they work elsewhere.
+      const practice = outlets.length === 1 ? outlets : outlets.filter((o) => o === "Hyde Park");
+      // The sheet first: if it can't be reached, everything stays and they can try again.
+      const sheet = await emptyCountSheet([...new Set([...practice, ...counted])]);
+      if (sheet !== "failed") await clearStock(counted);
+      return sheet;
+    });
+    return Response.json({ sheet });
   } catch (e) {
     return fail(e);
   }
