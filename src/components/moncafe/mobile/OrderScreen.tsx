@@ -8,7 +8,7 @@ import { ChevronDown, ChevronLeft, Minus, Plus, SquarePen } from "lucide-react";
 import { asset } from "@/lib/asset";
 import { after, casesText, firstName, isSample, orderLines, type ManagerState, type OrderLine } from "@/lib/moncafe/managerPractice";
 import { draftMessage, MAX_SUBJECT, MAX_TEXT, money, packText, priceOf, totalOf, type OrderMessage } from "@/lib/moncafe/orderMessage";
-import { NEXT, useDemoLock } from "@/lib/moncafe/demoLock";
+import { NEXT } from "@/lib/moncafe/demoLock";
 import { isLowLine, type OutletStock } from "@/lib/moncafe/stock";
 import type { VendorsView } from "@/lib/moncafe/vendors";
 import { COUNT_ITEMS } from "@/lib/moncafe/stockList";
@@ -70,7 +70,6 @@ const Words = ({ m }: { m: OrderMessage }) => (
 );
 
 export function OrderScreen({ s, stock, onSeen, approve, onBack }: { s: ManagerState; stock: OutletStock; /** "Not now". */ onSeen: () => void; /** Gives back what to say about the Google Sheet. */ approve: Approve; onBack: () => void }) {
-  const locked = useDemoLock();
   const [all] = useState(() => orderLines(stock));
   const [cases, setCases] = useState<Record<string, number>>(() => Object.fromEntries(all.filter((l) => l.cases).map((l) => [l.line.key, l.cases])));
   const [sheet, setSheet] = useState<"add" | "review" | "edit" | null>(null);
@@ -136,7 +135,7 @@ export function OrderScreen({ s, stock, onSeen, approve, onBack }: { s: ManagerS
   };
   const sent = real?.message;
   const email = real?.email;
-  const note = email ? (email.ok ? `Emailed to ${email.to}.` : `The order is approved, but the email to ${email.to} didn’t go out.`) : sample ? `Practice. Nothing was sent to ${vendor}.` : locked ? `Demo. The email is in ${vendor}’s demo inbox.` : `Saved. Nothing was sent to ${vendor}.`;
+  const note = email ? (email.ok ? `Emailed to ${email.to}.` : `The order is approved, but the email to ${email.to} didn’t go out.`) : sample ? `Practice. Nothing was sent to ${vendor}.` : `Saved. It wasn’t emailed to ${vendor}.`;
 
   return (
     <>
@@ -150,7 +149,7 @@ export function OrderScreen({ s, stock, onSeen, approve, onBack }: { s: ManagerS
           <span className="w-11 shrink-0" />
         </header>
         <div className="flex flex-col gap-3 px-4">
-          {order && <Done>{email ? (email.ok ? `Approved and sent to ${vendor}` : "Approved, not sent") : sample || !locked ? "Approved" : `Approved and sent to ${vendor}`}</Done>}
+          {order && <Done>{email ? (email.ok ? `Approved and sent to ${vendor}` : "Approved, not sent") : "Approved"}</Done>}
           <section className={`${css.card} !pb-0`}>
             <div className="border-b border-[#ede7e2] pb-3">
               <p className="text-[13px] text-[#6f6f6f]">Order total</p>
@@ -234,9 +233,9 @@ export function OrderScreen({ s, stock, onSeen, approve, onBack }: { s: ManagerS
           {problem && <Notice title={problem} />}
           <div className="flex gap-2">
             <Button kind="glass" disabled={saving} onClick={() => setSheet(null)}>Back to order</Button>
-            <Button kind="orange" disabled={saving || vendors === null} onClick={() => void yes()}>{vendors === null ? "One moment" : saving ? (to ? "Sending" : "Saving") : to || (locked && !sample) ? "Confirm and send" : "Confirm"}</Button>
+            <Button kind="orange" disabled={saving || vendors === null} onClick={() => void yes()}>{vendors === null ? "One moment" : saving ? (to ? "Sending" : "Saving") : to ? "Confirm and send" : "Confirm"}</Button>
           </div>
-          <p className="text-center text-[14px] text-[#6f6f6f]">{sample ? "Practice. No email is sent." : vendors === null ? `Looking up ${vendor}’s email.` : to ? `It’s emailed to ${to} from the restaurant’s Gmail.` : vendors === "" ? `If ${vendor}’s email is saved, the order is emailed there.` : locked ? `Demo. It goes to ${vendor}’s demo inbox.` : "This saves your approval. No email is sent yet."}</p>
+          <p className="text-center text-[14px] text-[#6f6f6f]">{sample ? "Practice. No email is sent." : vendors === null ? `Looking up ${vendor}’s email.` : to ? `It’s emailed to ${to} from the restaurant’s Gmail.` : vendors === "" ? `If ${vendor}’s email is saved, the order is emailed there.` : vendors.sending ? `${vendor} has no email yet, so this only saves your approval.` : "Gmail isn’t connected, so this only saves your approval."}</p>
         </Sheet>
       )}
     </>

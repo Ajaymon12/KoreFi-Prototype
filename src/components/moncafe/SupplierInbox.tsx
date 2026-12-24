@@ -80,7 +80,7 @@ export function SupplierInbox() {
       <header className="flex h-16 shrink-0 items-center gap-3 px-4">
         <span className="grid size-8 place-items-center rounded-medium bg-[#1f6feb] text-white"><Mail className="size-[18px]" aria-hidden /></span>
         <span className="text-[20px] text-[#444746]">Mail</span>
-        <span className="rounded-full border border-[#dadce0] px-2 py-0.5 text-[12px] text-[#5f6368]">Demo</span>
+        <span className="rounded-full border border-[#dadce0] px-2 py-0.5 text-[12px] text-[#5f6368]">Preview</span>
         <span className="ml-auto truncate text-[14px] text-[#444746]">{SUPPLIER}</span>
         <span aria-hidden className="grid size-8 shrink-0 place-items-center rounded-full bg-[#0b7a5c] text-[14px] font-medium text-white">S</span>
       </header>

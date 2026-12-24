@@ -1,6 +1,6 @@
 import { allows, namesText, worksAt } from "@/lib/moncafe/people";
 import { emailManagers } from "@/lib/moncafe/server/countEmail";
-import { updateCountSheet } from "@/lib/moncafe/server/countSheet";
+import { finalCountSheet, updateCountSheet } from "@/lib/moncafe/server/countSheet";
 import { dbConfigured } from "@/lib/moncafe/server/db";
 import { fail } from "@/lib/moncafe/server/http";
 import type { StockCount } from "@/lib/moncafe/server/inventory";
@@ -30,19 +30,23 @@ export async function GET(req: Request) {
   }
 }
 
-/** Shares a count with the manager and updates the stock. A form with `state`: the count, sealed by count-call, so its numbers are the ones KoreFi wrote down. */
+/** Shares a count with the manager and updates the stock. A form with `state`: the count, sealed by count-call, so its numbers are the ones KoreFi wrote down.
+ *  `only`: "sheet" puts a final count in the Google Sheet and stops there: no stock is changed and nobody is told. */
 export async function POST(req: Request) {
   const blocked = await practiceGuard(req);
   if (blocked) return blocked;
   try {
     const me = (await whoIs(req))!;
-    const c = unseal<StockCount>("count", String((await req.formData()).get("state") ?? ""));
+    const f = await req.formData();
+    const c = unseal<StockCount>("count", String(f.get("state") ?? ""));
     if (!c) return Response.json({ error: "That count has ended. Start a new one.", over: true }, { status: 404 });
     if (me.outlets.length && !me.outlets.includes(c.outlet)) return Response.json({ error: `You don't work at ${c.outlet}.` }, { status: 403 });
     if (!c.items.some((i) => i.key in c.counts || i.key in (c.na ?? {}))) return Response.json({ error: "Nothing is counted yet." }, { status: 400 });
     // A staff member's own name. Anyone else is practising as the person in the count.
+    const by = me.role === "staff" ? me.name : c.person;
+    if (f.get("only") === "sheet") return Response.json({ sheet: await withOrg(me.org, () => finalCountSheet(c, by, new Date())) });
     const { at, to, sheet } = await withOrg(me.org, async () => {
-      const stock = await shareCount(c, me.role === "staff" ? me.name : c.person, new Date());
+      const stock = await shareCount(c, by, new Date());
       // Who can see it now, by name. The count is saved either way.
       const managers = !dbConfigured() ? Promise.resolve([]) : listPeople().then((all) => all.filter((p) => p.role === "manager" && worksAt(p, stock.outlet)).map((p) => p.name.split(" ")[0]), () => []);
       const [names, sheet] = await Promise.all([managers, updateCountSheet(stock.outlet), tellManagers(stock, me, siteOf(req)), emailManagers(stock, me, siteUrl(req))]);

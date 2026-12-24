@@ -11,7 +11,8 @@ import type { OutletStock } from "../stock";
 import { tzOr } from "../time";
 import { getKnowledge } from "./knowledge";
 import { sheetWriterConfigured, writeSheetTabs, type TabWrite } from "./sheets";
-import { priced, stockNow } from "./stock";
+import type { StockCount } from "./inventory";
+import { priced, stockNow, withCount } from "./stock";
 
 /** Below the phone's own wait for sharing (30 seconds). */
 const WAIT = 15_000;
@@ -19,6 +20,8 @@ const WAIT = 15_000;
 export type SheetResult = "updated" | "failed" | "off";
 
 const timeIn = (tz: string) => (iso: string) => new Date(iso).toLocaleString("en-US", { timeZone: tz, month: "short", day: "numeric", year: "numeric", hour: "numeric", minute: "2-digit" }).replace(/\u202f/g, " ");
+/** "Chicago time": the sheet can be read from anywhere. */
+const zone = (tz: string) => `${tz.split("/").at(-1)!.replace(/_/g, " ")} time`;
 const byOutlet = (stocks: OutletStock[]) => [...stocks].sort((a, b) => a.outlet.localeCompare(b.outlet));
 
 const itemOf = (name: string) => COUNT_ITEMS.find((i) => i.name === name);
@@ -31,9 +34,10 @@ export function describe(name: string): string {
 }
 
 /** `Amount`: what the counted stock is worth. The outlet's name is the tab's. The blank row keeps the title out of a filter put on the table. */
-export function countTab(s: OutletStock, tz: string): TabWrite {
+/** `shared` false: the manager doesn't have it yet. */
+export function countTab(s: OutletStock, tz: string, shared = true): TabWrite {
   const when = timeIn(tz);
-  const rows: TabWrite["rows"] = [[`${s.outlet}, counted by ${s.by} on ${when(s.at)}`], [], ["Place", "Item", "Description", "Count", "Unit", "Amount", "Counted by", "Counted on"]];
+  const rows: TabWrite["rows"] = [[`${s.outlet}, counted by ${s.by} on ${when(s.at)}, ${zone(tz)}${shared ? "" : ". Not shared with the manager yet"}`], [], ["Place", "Item", "Description", "Count", "Unit", "Amount", "Counted by", `Counted on (${zone(tz)})`]];
   const places = [...new Set(s.items.map((i) => i.place))];
   for (const place of places)
     for (const i of s.items.filter((x) => x.place === place)) {
@@ -44,12 +48,12 @@ export function countTab(s: OutletStock, tz: string): TabWrite {
       const worth = i.count == null || price == null ? "" : money((price / (itemOf(i.name)?.pack || 1)) * i.count);
       rows.push([place, i.name, describe(i.name), count, i.count === 1 ? i.unit : i.units, worth, by, i.at ? when(i.at) : ""]);
     }
-  return { tab: s.outlet, rows, title: [0], header: [2], widths: [120, 200, 220, 90, 90, 100, 140, 180] };
+  return { tab: s.outlet, rows, title: [0], header: [2], widths: [120, 200, 220, 90, 90, 100, 140, 210] };
 }
 
 export function approvalsTab(stocks: OutletStock[], tz: string): TabWrite {
   const when = timeIn(tz);
-  const rows: TabWrite["rows"] = [["Outlet", "Item", "Description", "Count", "Minimum", "Approved order", "Price each", "Amount", "Supplier", "Approved by", "Approved on"]];
+  const rows: TabWrite["rows"] = [["Outlet", "Item", "Description", "Count", "Minimum", "Approved order", "Price each", "Amount", "Supplier", "Approved by", `Approved on (${zone(tz)})`]];
   for (const { outlet, order } of byOutlet(stocks)) {
     if (!order) continue;
     let total = 0;
@@ -60,17 +64,29 @@ export function approvalsTab(stocks: OutletStock[], tz: string): TabWrite {
     }
     rows.push([outlet, "Order total", "", "", "", "", "", money(total), "", "", ""]);
   }
-  return { tab: "Manager approvals", index: 1, rows, header: [0], widths: [150, 200, 220, 90, 90, 130, 160, 140, 150, 140, 180] };
+  return { tab: "Manager approvals", index: 1, rows, header: [0], widths: [150, 200, 220, 90, 90, 130, 160, 140, 150, 140, 210] };
 }
 
 /** Writes this outlet's tab and the approvals. Never throws: what changed is saved already, with or without the sheet. */
-export async function updateCountSheet(outlet: string): Promise<SheetResult> {
+export const updateCountSheet = (outlet: string) =>
+  write(async (tz) => {
+    const stocks = await priced(await stockNow([]));
+    return [approvalsTab(stocks, tz), ...stocks.filter((s) => s.outlet === outlet).map((s) => countTab(s, tz))];
+  });
+/** A count staff say is final, before it's shared: only the sheet has it, and the tab says so. */
+export const finalCountSheet = (c: StockCount, by: string, now: Date) =>
+  write(async (tz) => {
+    const [old] = await stockNow([c.outlet]);
+    const [stock] = await priced([withCount(old ?? null, c, by, now.toISOString())]);
+    return [countTab(stock, tz, false)];
+  });
+
+async function write(tabs: (tz: string) => Promise<TabWrite[]>): Promise<SheetResult> {
   const sheet = process.env.MONCAFE_COUNT_SHEET?.trim();
   if (!sheet || !sheetWriterConfigured()) return "off";
   try {
     const tz = tzOr((await getKnowledge().catch(() => null))?.timezone);
-    const stocks = await priced(await stockNow([]));
-    await writeSheetTabs(sheet, [approvalsTab(stocks, tz), ...stocks.filter((s) => s.outlet === outlet).map((s) => countTab(s, tz))], AbortSignal.timeout(WAIT));
+    await writeSheetTabs(sheet, await tabs(tz), AbortSignal.timeout(WAIT));
     return "updated";
   } catch (e) {
     console.error("[count sheet]", (e as Error).message);

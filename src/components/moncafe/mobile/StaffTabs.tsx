@@ -144,7 +144,7 @@ const CountBy = ({ onVoice, onCall }: { onVoice: () => void; onCall: () => void 
   </div>
 );
 
-export function Today({ state: s, onOpen, onCall, onStart, onPractice, onAsk, onShifts }: { state: StaffState; onShifts: () => void; /** Begins a stock count, by voice note or call. Neither: only makes it the next thing to do. */ onStart: (how?: "voice" | "call") => void; onOpen: (c: ChatId, record?: boolean) => void; onCall: () => void; onPractice: () => void; onAsk: (q: string) => void }) {
+export function Today({ state: s, onOpen, onCall, onStart, onAsk, onShifts }: { state: StaffState; onShifts: () => void; /** Begins a stock count, by voice note or call. Neither: only makes it the next thing to do. */ onStart: (how?: "voice" | "call") => void; onOpen: (c: ChatId, record?: boolean) => void; onCall: () => void; onAsk: (q: string) => void }) {
   const locked = useDemoLock();
   // Only the count, while the rest isn’t open.
   const tasks = locked ? s.tasks.filter((t) => t.id === "count") : s.tasks;
@@ -155,11 +155,11 @@ export function Today({ state: s, onOpen, onCall, onStart, onPractice, onAsk, on
   const done = tasks.filter((t) => t.done);
   const when = weekday(next.date);
   const tomorrow = new Date(`${s.date}T00:00:00Z`).getTime() + 86_400_000 === new Date(`${next.date}T00:00:00Z`).getTime();
-  const toShare = now?.id === "count" && openAsk(s, "stock")?.ask === "count";
+  const toShare = now?.id === "count" && ["final", "count"].includes(openAsk(s, "stock")?.ask ?? "");
   const a = now && about(s, now, milkLate);
   const list = s.chats.shifts.findLast((m) => m.tasks)?.tasks ?? [];
   const head =
-    now && a ? [toShare ? "Share your count" : a.title, toShare ? "Your manager can’t see it yet" : now.id === "count" ? `${a.detail}. ${dailyCount(s.date)}` : a.detail]
+    now && a ? [toShare ? (openAsk(s, "stock")?.ask === "final" ? "Check your count" : "Share your count") : a.title, toShare ? "Your manager can’t see it yet" : now.id === "count" ? `${a.detail}. ${dailyCount(s.date)}` : a.detail]
     : locked ? (done.length ? ["Stock counted", "Your manager can see it"] : ["Count the stock", `${STOCK_NAMES.length} items. ${dailyCount(s.date)}`])
     : s.day === "over" ? ["All done for today", `See you ${tomorrow ? "tomorrow" : `on ${when}`}, ${first(s)}.`]
     : s.day === "sick" ? ["You’re off today", s.today.by ? `${s.today.by.split(" ")[0]} is working your shift. Rest up.` : "I’m finding cover for your shift. Rest up."]
@@ -167,7 +167,7 @@ export function Today({ state: s, onOpen, onCall, onStart, onPractice, onAsk, on
   const place = s.day === "new" ? `Barista, ${s.outlet}` : s.day === "on" ? `On shift until ${s.today.to}, ${s.outlet}` : s.outlet;
   return (
     <>
-      <Page title={s.day === "new" && !locked ? `Welcome, ${first(s)}` : `Hi ${first(s)}`} detail={place} aside={!locked && <button type="button" className={staff.practice} onClick={onPractice}>Practice</button>}>
+      <Page title={s.day === "new" && !locked ? `Welcome, ${first(s)}` : `Hi ${first(s)}`} detail={place}>
         <div className="flex flex-col gap-3 px-4">
           <ToDo done={done.length} total={locked ? Math.max(1, tasks.length) : tasks.length} label={now || (locked && !done.length) ? "Next" : ""} title={head[0]} detail={head[1]}>
             {now && a ? (
@@ -239,7 +239,7 @@ export function PracticeSheet({ onManager, onPick, onRestart, onClose }: { onMan
     <Sheet title="Practice" detail="Pick what happens next. Only a stock count you share is saved, for the manager view. Nobody is messaged." onClose={onClose}>
       <div className={css.rows}>
         {MOMENTS.map((m) => <Row key={m.id} title={m.title} detail={m.detail} onClick={() => onPick(m.id)} />)}
-        {onManager && <Row title="Manager view" detail="Marcus’s day: shifts, requests, stock and orders" onClick={onManager} />}
+        {onManager && <Row title="Manager view" detail="A manager’s day: shifts, requests, stock and orders" onClick={onManager} />}
       </div>
       <Button kind="glass" onClick={onRestart}>Start again from the first day</Button>
     </Sheet>

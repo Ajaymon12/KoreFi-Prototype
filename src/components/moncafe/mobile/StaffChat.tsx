@@ -2,6 +2,7 @@
 // One conversation in the staff phone app: KoreFi's messages with their choices underneath, and what staff send back by
 // typing, voice note, photo or call. Design: Figma "Staff", rows 2 to 5.
 
+import { useDemoLock } from "@/lib/moncafe/demoLock";
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { ArrowUp, AudioLines, Camera, Check, ChevronLeft, Image as ImageIcon, Languages, Mic, Phone, Plus, Sparkles, Trash2 } from "lucide-react";
 import { asset } from "@/lib/asset";
@@ -36,8 +37,9 @@ export type Send = { text: (t: string) => void; voice: (b: Blob, seconds: number
 
 export function StaffChat({ state, chat, busy, record, onSend, onCall, ...rest }: Props) {
   const team = chat === "team";
+  const locked = useDemoLock();
   return (
-    <ChatScreen {...rest} name={chatName(state, chat)} day="Practice, today" art={team ? undefined : chat === "shifts" ? "shifts-small" : "inventory-small"} msgs={state.chats[chat]} thinking={busy || typing(state, chat)} onCall={team ? undefined : onCall}>
+    <ChatScreen {...rest} name={chatName(state, chat)} day={locked || chat === "stock" ? "Today" : "Practice, today"} art={team ? undefined : chat === "shifts" ? "shifts-small" : "inventory-small"} msgs={state.chats[chat]} thinking={busy || typing(state, chat)} onCall={team ? undefined : onCall}>
       <Composer placeholder="Message" onSend={onSend} record={record} sample={chat === "deliveries"} models={!team} count={chat === "stock"} />
     </ChatScreen>
   );

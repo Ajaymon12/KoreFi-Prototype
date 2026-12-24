@@ -58,7 +58,7 @@ export type StockCheck = {
 
 /** How long a bot takes to answer. */
 const REPLY_IN = 8_000;
-const DEMO_NOTE = "<i>In this demo, suppliers aren't emailed.</i>";
+const DEMO_NOTE = "<i>Suppliers aren't emailed yet.</i>";
 
 // ───────── The order list ─────────
 
@@ -641,7 +641,7 @@ function sendEmails(input: Record<string, unknown>, store: Store) {
     }),
   );
   for (const c of checks) c.state = "sent";
-  return { orders: checks.map((c) => c.id), emails, sent: false, fmt: { counts: `${emails.length} ${emails.length === 1 ? "email" : "emails"} ready · not sent in this demo` } };
+  return { orders: checks.map((c) => c.id), emails, sent: false, fmt: { counts: `${emails.length} ${emails.length === 1 ? "email" : "emails"} ready · not sent yet` } };
 }
 
 /** Wait → Delay For: until the delivery is due. Passes the orders on. */

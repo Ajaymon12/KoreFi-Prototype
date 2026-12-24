@@ -46,8 +46,8 @@ type Item = { key: string; chat: ManagerChatId; title: string; detail: string; f
 type Banner = { title: string; body: string; stock: boolean; open: () => void };
 
 const today = () => newDay("", "", new Date()).date;
-function fresh(me: Me | null): ManagerState {
-  const s = newManager(me?.name || "Marcus Reed", me?.outlets ?? [], today());
+function fresh(me: Me | null, owner = ""): ManagerState {
+  const s = newManager(me?.name || owner || "Marcus Reed", me?.outlets ?? [], today());
   return me ? s : managerMoment(s, "week", new Date()).state;
 }
 /** `before`: their real chats, put back when they stop practising. */
@@ -66,17 +66,17 @@ const openFull = () => {
 };
 const Practice = () => <p className="text-center text-[13px] leading-[18px] text-[#6f6f6f]">Practice. Nobody is messaged.</p>;
 
-/** `me`: a manager who is signed in, for whom this is the app. Without: Marcus, seen from the staff's practice day. */
-export function ManagerApp({ counted, onBack, me, problem: trouble, onSignOut }: { /** Opened from an alert about this outlet. */ counted?: string; onBack: () => void; me: Me | null; problem: string; onSignOut: () => void }) {
+/** `me`: a manager who is signed in, for whom this is the app. Without: the manager's side seen from the staff's practice day, as `owner`, whoever is signed in, or Marcus. */
+export function ManagerApp({ counted, onBack, me, owner = "", problem: trouble, onSignOut }: { /** Opened from an alert about this outlet. */ counted?: string; onBack: () => void; me: Me | null; owner?: string; problem: string; onSignOut: () => void }) {
   const email = me?.email ?? "";
   const [saved] = useState(() => kept(email));
   const [state, setState] = useState<ManagerState>(() => {
     const k = saved?.state;
     // Their outlets can change while they're signed in.
-    return k ? managerTick(me ? { ...k, name: me.name || k.name, outlets: me.outlets.length ? me.outlets : k.outlets } : k, Date.now()).state : fresh(me);
+    return k ? managerTick(me ? { ...k, name: me.name || k.name, outlets: me.outlets.length ? me.outlets : k.outlets } : { ...k, name: owner || k.name }, Date.now()).state : fresh(me, owner);
   });
   const now = useRef(state);
-  const [chats, setChats] = useState<ManagerChats>(() => saved?.chats ?? newChats(state.name, Date.now()));
+  const [chats, setChats] = useState<ManagerChats>(() => (me || saved?.state.name === state.name ? saved?.chats : undefined) ?? newChats(state.name, Date.now()));
   const talk = useRef(chats);
   const [before, setBefore] = useState(saved?.before);
   const [tab, setTab] = useState<Tab>(me && !counted ? "today" : "stock");
@@ -308,7 +308,7 @@ export function ManagerApp({ counted, onBack, me, problem: trouble, onSignOut }:
     setBanner(null);
   };
   const clear = () => {
-    set(me ? { ...fresh(me), outlets: now.current.outlets } : fresh(me));
+    set(me ? { ...fresh(me), outlets: now.current.outlets } : fresh(me, owner));
     if (!me) setTalk(newChats(now.current.name, Date.now()));
     // Nothing made up stays in their real chats.
     else if (before) setTalk({ ...before, nextId: talk.current.nextId });
@@ -359,7 +359,7 @@ export function ManagerApp({ counted, onBack, me, problem: trouble, onSignOut }:
         <OrderScreen key={stockKey(ordering)} s={seen} stock={ordering} onSeen={() => act({ do: "seen", stock: ordering })} approve={approve} onBack={back} />
       ) : (
         <>
-          {tab === "today" && <Today s={seen} real={real} items={items} stocks={stocks} shifts={shifts.view} loading={!all && !stockProblem} problem={stockProblem} aside={<div className="flex items-center gap-2">{!locked && <button type="button" className={staff.practice} onClick={() => setSheet("practice")}>Practice</button>}{profile}</div>} trying={trying} onAlerts={me && alerts !== "On" ? () => setSheet("alerts") : undefined} onStock={(o) => (o ? seeStock(o) : setTab("stock"))} onOrder={(o) => push({ at: "order", outlet: o })} onShifts={() => setTab("shifts")} onRequests={() => push({ at: real ? "real-asks" : "requests" })} />}
+          {tab === "today" && <Today s={seen} real={real} items={items} stocks={stocks} shifts={shifts.view} loading={!all && !stockProblem} problem={stockProblem} aside={profile} trying={trying} onAlerts={me && alerts !== "On" ? () => setSheet("alerts") : undefined} onStock={(o) => (o ? seeStock(o) : setTab("stock"))} onOrder={(o) => push({ at: "order", outlet: o })} onShifts={() => setTab("shifts")} onRequests={() => push({ at: real ? "real-asks" : "requests" })} />}
           {tab === "shifts" && (locked ? <BuildingNext title="Shifts" aside={profile} /> : real ? <RealShifts s={shifts} aside={profile} onOutlet={(week, o) => push({ at: "real-outlet", week, outlet: o })} onGap={toGap} onAsks={() => push({ at: "real-asks" })} onInvite={(week) => push({ at: "real-invite", week })} onFull={openFull} onPractice={() => setSheet("practice")} /> : <Shifts s={state} aside={profile} trying={trying} onShow={show} onOutlet={(o) => push({ at: "outlet", outlet: o })} />)}
           {tab === "stock" && (
             <Page title="Stock" detail={s?.outlet} aside={profile}>

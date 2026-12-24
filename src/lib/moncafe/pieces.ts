@@ -134,7 +134,7 @@ export const PIECES: Piece[] = [
         blurb: "Sends everyone their shifts for the week, with Yes and No, in the staff chat on Telegram or WhatsApp. A no becomes a shift to cover.",
         props: [
           { key: "week", label: "Week", type: "text", required: true, hint: "Build Schedule's weekStart." },
-          { key: "when", label: "Send", type: "select", options: [{ value: "now", label: "Now" }, { value: "manager", label: "When the manager taps Invite staff" }], default: "now", hint: "When the manager taps: the run waits for it, and staff answer for themselves (in the demo, you tap for the bots in their own chats)." },
+          { key: "when", label: "Send", type: "select", options: [{ value: "now", label: "Now" }, { value: "manager", label: "When the manager taps Invite staff" }], default: "now", hint: "When the manager taps: the run waits for it, and staff answer for themselves (while testing, you tap for the bots in their own chats)." },
           { key: "only", label: "Staff", type: "text", hint: "Only these people, e.g. Nora Kim, Tessa Boyd, Leo Grant. Blank: everyone on Telegram." },
           { key: "manager", label: "Manager", type: "text", hint: "When the manager taps: who hears every answer, e.g. Elena Torres (their own Telegram chat)." },
         ],
@@ -444,7 +444,7 @@ export const PIECES: Piece[] = [
         blurb: "From now on, when someone can't work a shift this week, KoreFi asks the next person who can take it within the rules (no overtime), phones them if they don't reply, then moves on to the next. The manager is told at each step and can take over.",
         props: [
           { key: "week", label: "Week", type: "text", required: true },
-          { key: "call_after", label: "Call after (minutes)", type: "number", default: 15, hint: "1 minute in the demo." },
+          { key: "call_after", label: "Call after (minutes)", type: "number", default: 15, hint: "1 minute while testing." },
         ],
       },
       {
@@ -790,7 +790,7 @@ export const PIECES: Piece[] = [
             ],
           },
           { key: "week", label: "Week", type: "text", hint: "Staff's answers only: the week invited." },
-          { key: "minutes", label: "Wait up to (minutes)", type: "number", default: 45, hint: "1 minute in the demo." },
+          { key: "minutes", label: "Wait up to (minutes)", type: "number", default: 45, hint: "1 minute while testing." },
         ],
       },
       {
@@ -799,7 +799,7 @@ export const PIECES: Piece[] = [
         blurb: "Pauses the run for a while, then carries on.",
         props: [
           { key: "orders", label: "Pass on", type: "text" },
-          { key: "minutes", label: "Minutes", type: "number", default: 120, hint: "Until the delivery is due. 2 minutes in the demo." },
+          { key: "minutes", label: "Minutes", type: "number", default: 120, hint: "Until the delivery is due. 2 minutes while testing." },
         ],
       },
       {
@@ -830,7 +830,7 @@ export const PIECES: Piece[] = [
       {
         name: "send_order_emails",
         title: "Email the Suppliers",
-        blurb: "One email per supplier for each approved order, when the manager tapped Confirm and email; otherwise the drafts are saved. In the demo every email goes to the test inbox (MONCAFE_ORDER_EMAIL_TO), never to the supplier.",
+        blurb: "One email per supplier for each approved order, when the manager tapped Confirm and email; otherwise the drafts are saved. While testing, every email goes to the test inbox (MONCAFE_ORDER_EMAIL_TO), never to the supplier.",
         props: [
           { key: "approved", label: "Approved orders", type: "text", required: true },
           { key: "counts", label: "Today's counts", type: "text", hint: "For the dashboard: every outlet asked today." },
@@ -1082,8 +1082,8 @@ export const STAND_IN: Record<string, { tag: string; note: string }> = {
     note: "In the real product, items, case sizes and prices come from your inventory system or supplier catalogs. Until those are connected, KoreFi reads My restaurant: Stock items and Suppliers. How much is on hand comes from the count staff send; nothing counts stock on its own.",
   },
   sales: { tag: "POS stand-in", note: "In the real product this reads item sales from your POS (Square, Toast). Here it uses KoreFi's Mon' Cafe sales data, the same numbers as the Toast sales sheet." },
-  "test inbox": { tag: "Test inbox", note: "Real emails, sent with Resend. In this demo every supplier's email goes to the test inbox in MONCAFE_ORDER_EMAIL_TO, never to the supplier." },
-  email: { tag: "Not sent in demo", note: "In the real product this emails each supplier from your Gmail. In this demo nothing is sent: the step shows each email it would send." },
+  "test inbox": { tag: "Test inbox", note: "Real emails, sent with Resend. While testing, every supplier's email goes to the test inbox in MONCAFE_ORDER_EMAIL_TO, never to the supplier." },
+  email: { tag: "Not sent yet", note: "This will email each supplier from your Gmail. For now nothing is sent: the step shows each email it would send." },
 };
 /** What a step stands in for, given its Source: a real Google Sheet or the KoreFi schedule stands in for nothing. */
 export function standInOf(s: Pick<Step, "input">) {

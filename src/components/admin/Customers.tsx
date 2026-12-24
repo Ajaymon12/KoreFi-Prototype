@@ -62,7 +62,7 @@ export function Customers({ adding, onAddClose, say }: { adding: boolean; onAddC
               <div className="min-w-0 flex-1 basis-60">
                 <p className="flex items-center gap-2 font-medium text-(--color-text-primary)">
                   <span className="truncate">{o.name}</span>
-                  {o.demo ? <StatusBadge tone="neutral">Demo</StatusBadge> : !o.active ? <StatusBadge tone="neutral">Off</StatusBadge> : null}
+                  {o.demo ? <StatusBadge tone="neutral">Sample</StatusBadge> : !o.active ? <StatusBadge tone="neutral">Off</StatusBadge> : null}
                 </p>
                 <p className="text-body-sm text-(--color-text-secondary)">
                   {o.people.length} {o.people.length === 1 ? "person" : "people"}, added {date(o.createdAt)}

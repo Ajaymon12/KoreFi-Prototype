@@ -108,7 +108,7 @@ export function accessOf(s: Pick<Step, "piece" | "op" | "input">): Access {
     case "telegram-bot/ask_stock_list":
       return { reads: ["Stock items (My restaurant)", "Sales by item (POS)"], sends: "the outlet's manager, on Telegram (only when there's no stock list)" };
     case "gmail/send_order_emails":
-      return { reads: [FROM_EARLIER], sends: "suppliers' orders, by email (the test inbox in the demo)" };
+      return { reads: [FROM_EARLIER], sends: "suppliers' orders, by email (the test inbox while testing)" };
     case "korefi/get_stock_items":
       return { reads: ["Stock items and suppliers (My restaurant)"] };
     case "korefi/get_menu_usage":
