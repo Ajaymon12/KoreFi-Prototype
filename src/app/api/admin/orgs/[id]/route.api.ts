@@ -39,7 +39,7 @@ export const PATCH = teamHandler(async (req, me, { params }: Params<"id">) => {
   if (!org) return gone();
   const { active } = (await req.json().catch(() => ({}))) as { active?: unknown };
   if (typeof active !== "boolean") return Response.json({ error: "Turn it on or off." }, { status: 400 });
-  if (org.id === DEMO_ORG.id) return Response.json({ error: "The demo restaurant stays on." }, { status: 400 });
+  if (org.id === DEMO_ORG.id) return Response.json({ error: "The sample restaurant stays on." }, { status: 400 });
   await setOrgActive(org.id, active);
   await withOrg(org, () => record(req, { action: active ? "on" : "off", text: `Switched ${org.name} ${active ? "on" : "off"}` }, me));
   return Response.json({ ok: true });

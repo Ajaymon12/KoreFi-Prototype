@@ -239,6 +239,18 @@ function Day({ me }: { me: Me | null }) {
     if (!e) return;
     if (e.do === "guide") void wait(e.chat, () => guide(e.chat, e.text));
     if (e.do === "count") void wait("stock", async () => void apply({ do: "counted", reply: await counting("say", { text: e.text, chat: "1" }) }));
+    if (e.do === "final") {
+      void wait("stock", async () => {
+        try {
+          if (!count?.end) await counting("end");
+          const { sheet } = await send<{ sheet?: "updated" | "failed" | "off" }>("/api/moncafe/stock", { state: sealed.current, only: "sheet" });
+          apply({ do: "final", sheet });
+        } catch (e) {
+          apply({ do: "not-final" });
+          throw e;
+        }
+      });
+    }
     if (e.do === "share") {
       void wait("stock", async () => {
         try {
@@ -414,7 +426,7 @@ function Day({ me }: { me: Me | null }) {
   return (
     <>
       {managing ? (
-        <ManagerApp key={counted?.n} counted={counted?.outlet} onBack={() => go("out", () => setManaging(false))} me={manager ? me : null} problem={problem} onSignOut={() => void signOut()} />
+        <ManagerApp key={counted?.n} counted={counted?.outlet} onBack={() => go("out", () => setManaging(false))} me={manager ? me : null} owner={me?.gate ? me.name : ""} problem={problem} onSignOut={() => void signOut()} />
       ) : calling ? (
         <CallScreen
           call={call}
@@ -448,7 +460,7 @@ function Day({ me }: { me: Me | null }) {
       ) : (
         <div className={staff.screen} style={signedIn && mayManage ? ({ "--top": "0px" } as CSSProperties) : undefined}>
           {signedIn && mayManage && <ManagerLooking onBack={toManager} />}
-          {tab === "today" && <Today state={state} onOpen={open} onCall={() => talk("stock")} onStart={begin} onPractice={() => setSheet("practice")} onAsk={sayTo} onShifts={() => setTab("shifts")} />}
+          {tab === "today" && <Today state={state} onOpen={open} onCall={() => talk("stock")} onStart={begin} onAsk={sayTo} onShifts={() => setTab("shifts")} />}
           {tab === "shifts" && locked && <BuildingNext title="Shifts" />}
           {tab === "shifts" && !locked && <Shifts state={state} onSay={sayTo} onDayOff={() => setSheet("day-off")} />}
           {tab === "chats" && <Chats state={state} onOpen={open} />}

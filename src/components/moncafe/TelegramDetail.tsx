@@ -240,7 +240,7 @@ function DemoStaff({ bot, staff, onChange, onToast }: { bot: ConnectionView; sta
   return (
     <section aria-labelledby="demo-staff" className="mt-10 border-t border-(--color-border-default) pt-8">
       <h3 id="demo-staff" className="text-subtitle-md font-medium text-(--color-text-primary)">
-        Demo staff
+        Test staff
       </h3>
       <p className="mt-1 text-body-md text-(--color-text-secondary)">Bots that reply to the Schedule agent.</p>
       <ul className="mt-4 divide-y divide-(--color-border-default) rounded-large border border-(--color-border-default)">

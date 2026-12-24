@@ -449,7 +449,7 @@ export async function pollStaffBots() {
           continue;
         }
         const name = escapeHtml(who.name.split(" ")[0]);
-        await sendMessage(r.secret, m.chat.id, `You're playing <b>${escapeHtml(who.name)}</b> in the Mon' Cafe demo.\n\n${name}'s shifts and cover asks come here. Tap Yes or No for ${name}, or leave them: KoreFi calls whoever doesn't answer.`, true).catch(() => {});
+        await sendMessage(r.secret, m.chat.id, `You're playing <b>${escapeHtml(who.name)}</b> at Mon' Cafe.\n\n${name}'s shifts and cover asks come here. Tap Yes or No for ${name}, or leave them: KoreFi calls whoever doesn't answer.`, true).catch(() => {});
       }
       await db.update("mc_connections", r.id, { meta });
       for (const t of typed) await staffBotSays(r, who.name, t.text, String(meta.dmChatId), t.voice);

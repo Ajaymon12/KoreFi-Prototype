@@ -10,7 +10,7 @@ export const maxDuration = 60;
 
 /** What one source says about the restaurant: a form with a `website` or a `file`. Saves nothing. */
 export const POST = handler(async (req: Request) => {
-  if (isDemoOrg()) throw new NoDataError("Mon' Cafe is the demo and is already set up.");
+  if (isDemoOrg()) throw new NoDataError("Mon' Cafe is already set up.");
   const big = "This file is over 4 MB. Split it, or save a smaller copy.";
   if (Number(req.headers.get("content-length") ?? 0) > FILE_BYTES_MAX + 10_000) throw new SetupError(big);
   const form = await req.formData().catch(() => null);

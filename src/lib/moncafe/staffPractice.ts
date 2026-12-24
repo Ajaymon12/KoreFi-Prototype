@@ -67,7 +67,7 @@ export type StaffState = {
 };
 
 /** What the app has to fetch: the staff guide's answer, or the next line of the count. */
-export type Effect = { do: "guide"; chat: ChatId; text: string } | { do: "count"; text: string } | { do: "share" } | { do: "see-stock" } | { do: "call-count" };
+export type Effect = { do: "guide"; chat: ChatId; text: string } | { do: "count"; text: string } | /** Puts the count in the Google Sheet. */ { do: "final" } | { do: "share" } | { do: "see-stock" } | { do: "call-count" };
 export type Result = { state: StaffState; effect?: Effect };
 
 // ───────── Days and times ─────────
@@ -248,7 +248,7 @@ export function moment(was: StaffState, id: Exclude<MomentId, "call">, now: Date
       put(s, "shifts", { who: "korefi", text: `Good morning, ${name}. You’re opening today. Tick these off as you go.`, tasks: OPENING.map((text) => ({ text, done: false })), ask: "opening", choices: [{ id: "yes", label: "All done" }] }, t);
       return done({ chat: "shifts", title: "You’re opening today", body: `${OPENING.length} things to tick off.` });
     case "count":
-      close("stock", "count", "odd", "empty", "again", "rest", "carry-on");
+      close("stock", "final", "count", "odd", "empty", "again", "rest", "carry-on");
       begin(s, "count");
       put(s, "stock", { who: "korefi", text: `${now.getHours() < 12 ? "Morning" : "Hi"} ${name}. ${dailyCount(s.date)}: tell me what you have, in any order. Type it, send a voice note, or call.` }, t);
       return done({ chat: "stock", title: "Time to count", body: `${dailyCount(s.date)}, ${STOCK_NAMES.length} items.` });
@@ -318,6 +318,9 @@ export type Action =
   | { do: "called"; chat: ChatId; seconds: number }
   | { do: "missed" }
   | { do: "counted"; reply: CountCallReply; /** After a call, not in the chat. */ call?: boolean }
+  /** The count is final and in the Google Sheet, or not: next is sharing it. */
+  | { do: "final"; sheet?: "updated" | "failed" | "off" }
+  | { do: "not-final" }
   /** The manager has the count. `look`: whoever this is may see the manager's side. */
   | { do: "shared"; look: boolean; /** Who got it, by first name. */ to?: string; /** The Google Sheet with the count. */ sheet?: "updated" | "failed" | "off" }
   /** It didn't go through: ask again. */
@@ -391,8 +394,16 @@ export function act(was: StaffState, a: Action, now: Date): Result {
       reply(s, "stock", inLanguage(text, m.card!.lang), t, a.look ? { ask: "look", choices: [{ id: "look", label: "See what your manager sees" }] } : {});
       return { state: s };
     }
+    case "final": {
+      const card = s.chats.stock.findLast((x) => x.card)?.card;
+      if (!card) return { state: was };
+      const sheet = a.sheet === "updated" ? "The Google Sheet is updated. " : a.sheet === "failed" ? "The Google Sheet may not have updated. " : "";
+      reply(s, "stock", inLanguage(`${sheet}Can I share it with your manager?`, card.lang), t, { ask: "count", choices: [{ id: "yes", label: "Yes, share it with your manager" }, { id: "no", label: "Not yet" }] });
+      return { state: s };
+    }
+    case "not-final":
     case "not-shared": {
-      const m = s.chats.stock.findLast((x) => x.ask === "count");
+      const m = s.chats.stock.findLast((x) => x.ask === (a.do === "not-final" ? "final" : "count"));
       if (m) m.picked = undefined;
       return { state: s };
     }
@@ -430,6 +441,7 @@ function match(text: string, m: Msg): Choice | undefined {
   if (exact) return exact;
   if (m.ask === "how-many") return by(/^(?:none|zero|0)\b/.test(t) ? "0" : (/\b(\d+)\b/.exec(t)?.[1] ?? "-"));
   if (m.ask === "count" && /\b(?:send|share|yes|yep|yeah|correct|right|all good)\b/.test(t) && !/\b(?:no|not|wrong)\b/.test(t)) return by("yes");
+  if (m.ask === "final" && /\b(?:final|yes|yep|yeah|correct|right|all good)\b/.test(t) && !/\b(?:no|not|wrong)\b/.test(t)) return by("yes");
   if (m.ask === "bought" && /\b(?:shelf|bought|got it|done)\b/.test(t)) return by("yes");
   if (/^(?:yes|yeah|yep|yup|sure|ok|okay|of course|no problem|all done|done|i can)\b/.test(t)) return by("yes");
   // "No, 15" is a new number, not only a no.
@@ -522,13 +534,15 @@ function answer(s: StaffState, chat: ChatId, m: Msg, c: Choice, t: number): Effe
     case "bought":
       finish(s, "buy", "1 bag, on the shelf");
       return reply(s, chat, `Great. I’ve told ${MANAGER}.`, t);
+    case "final":
     case "count":
-      if (yes) return { do: "share" };
+      if (yes) return { do: m.ask === "final" ? "final" : "share" };
       if (c.id === "call") {
         s.chats.stock.pop();
         m.picked = undefined;
         return { do: "call-count" };
       }
+      if (m.ask === "final") return reply(s, "stock", "OK. Change a number on the card, or tell me when it’s final.", t, { ask: "final", choices: [{ id: "yes", label: "It’s final" }] });
       return reply(s, "stock", `OK, I haven’t shared it. Change a number on the card, or share it when you’re ready.`, t, { ask: "count", choices: [{ id: "yes", label: "Share it now" }] });
     case "look":
       s.chats.stock.pop();
@@ -657,7 +671,7 @@ function counted(s: StaffState, r: CountCallReply, t: number, call: boolean) {
   const n = r.items.length;
   const got = r.items.filter(settled).length;
   const odd = r.items.find((i) => i.odd != null);
-  // The count as a card, and nothing goes to the manager without a yes. Also for part of it, once they've finished without the rest.
+  // The count as a card. It goes in the Google Sheet once they say it's final, and to the manager only after another yes. Also for part of it, once they've finished without the rest.
   if (r.done || r.checking || (r.end && got)) {
     // Changed since: the new card takes the place of the one that wasn't shared.
     const old = (m: Msg) => m.card && !m.card.shared;
@@ -665,11 +679,11 @@ function counted(s: StaffState, r: CountCallReply, t: number, call: boolean) {
     s.chats.stock = s.chats.stock.filter((m) => !old(m));
     s.later = s.later.filter((l) => !(l.chat === "stock" && l.msg?.card));
     const all = got === n;
-    const text = all ? `Here’s your count. If it looks right, can I share it with your manager?` : `You counted ${got} of ${n}. Can I share that with your manager?`;
+    const text = all ? `Here’s your count. Please check it. Is this final?` : `You counted ${got} of ${n}. Is this final?`;
     return reply(s, "stock", text, t, {
       card: { outlet: r.outlet, lang: r.lang, items: r.items, notes: r.notes },
-      ask: "count",
-      choices: [{ id: "yes", label: "Yes, share it with your manager" }, ...(all || !call ? [] : [{ id: "call", label: "Carry on the call" }]), { id: "no", label: "Not yet" }],
+      ask: "final",
+      choices: [{ id: "yes", label: "Yes, this is final" }, ...(all || !call ? [] : [{ id: "call", label: "Carry on the call" }]), { id: "no", label: "Not yet" }],
     });
   }
   if (odd && !call) {

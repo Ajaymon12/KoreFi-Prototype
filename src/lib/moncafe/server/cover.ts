@@ -1137,7 +1137,7 @@ export async function simulateLate(store: Store, who: string | null, ctx: Ctx): 
   const order = ["leo", "tessa", "nora", "omar"];
   const bots = [...ctx.bots].sort((a, b) => order.indexOf(a[1]) - order.indexOf(b[1])).map(([n]) => n);
   const people = who ? [...new Set(Object.values(store.weeks).flatMap((w) => w.people.map((p) => p.name)))].filter(named).sort((a, b) => Number(!ctx.bots.has(a)) - Number(!ctx.bots.has(b))) : bots;
-  if (!people.length) return say(who ? `I can't find “${escapeHtml(who)}” in the staff list.` : "There are no demo staff bots set up.");
+  if (!people.length) return say(who ? `I can't find “${escapeHtml(who)}” in the staff list.` : "There are no staff bots set up.");
   const next = (n: string) => Object.values(store.weeks).flatMap((w) => w.shifts.filter((s) => s.person === n && s.status !== "out" && !isOver(s, ctx.now)).map((shift) => ({ week: w.weekStart, shift }))).sort((a, b) => a.shift.date.localeCompare(b.shift.date) || a.shift.start - b.shift.start)[0];
   const pick = people.map((n) => ({ n, f: next(n) })).find((x) => x.f);
   if (!pick) return say(`${escapeHtml(list(people.slice(0, 3).map(first)))} ${people.length === 1 ? "has" : "have"} no shifts coming up. Run the Schedule agent first.`);

@@ -198,10 +198,24 @@ const done = (name: string, p: ReturnType<typeof phone>) => {
   assert.deepEqual(p.effect, { do: "count", text: "No, 15" });
   const all = [item("Avocados", 15)];
   // The count is a card, and the manager gets it only after a yes.
-  const askAll = "Here’s your count. If it looks right, can I share it with your manager?";
+  const askAll = "Here’s your count. Please check it. Is this final?";
+  const final = (sheet?: "updated" | "failed" | "off") => (p.run({ do: "final", sheet }), p.wait());
   const cards = () => p.s.chats.stock.filter((m) => m.card);
   assert.equal(say({ done: true, checking: true, items: all }), askAll);
   assert.deepEqual(countRows(all), [{ item: "Avocados", value: "15" }]);
+  p.tap("stock", "Not yet");
+  assert.equal(p.effect, undefined);
+  p.wait();
+  assert.match(p.last("stock"), /tell me when it’s final/);
+  // Final: the sheet first, then the manager is a question of its own.
+  p.run({ do: "text", chat: "stock", text: "it's final" });
+  assert.deepEqual(p.effect, { do: "final" });
+  p.run({ do: "not-final" });
+  assert.equal(openAsk(p.s, "stock")?.ask, "final", "no signal: asked again");
+  p.tap("stock", "It’s final");
+  assert.deepEqual(p.effect, { do: "final" });
+  final("updated");
+  assert.equal(p.last("stock"), "The Google Sheet is updated. Can I share it with your manager?");
   p.tap("stock", "Not yet");
   assert.equal(p.effect, undefined);
   p.wait();
@@ -210,6 +224,10 @@ const done = (name: string, p: ReturnType<typeof phone>) => {
   // Changed first: one card, with the new number.
   assert.equal(say({ done: true, end: true, items: [item("Avocados", 16)] }), askAll);
   assert.deepEqual(cards().map((m) => [m.card!.items[0].count, m.card!.shared]), [[16, undefined]]);
+  p.tap("stock", "Yes, this is final");
+  assert.deepEqual(p.effect, { do: "final" }, "changed: final again");
+  final("failed");
+  assert.match(p.last("stock"), /^The Google Sheet may not have updated\. Can I share/);
   p.run({ do: "text", chat: "stock", text: "yes share it" });
   assert.deepEqual(p.effect, { do: "share" });
   // No signal: the question is open again.
@@ -257,7 +275,7 @@ const done = (name: string, p: ReturnType<typeof phone>) => {
   assert.deepEqual(p.effect, { do: "count", text: "That’s all" });
   assert.equal(say({ end: true, heard: "That’s all", items: list(["Tofu"]) }), "I’ve saved what you counted. Send me the rest when you can.");
   // Part of it can be shared too, or carried on.
-  assert.equal(say({ end: true, heard: "That’s all", items: long }, true), "You counted 1 of 6. Can I share that with your manager?");
+  assert.equal(say({ end: true, heard: "That’s all", items: long }, true), "You counted 1 of 6. Is this final?");
   p.tap("stock", "Carry on the call");
   assert.deepEqual(p.effect, { do: "call-count" });
   p.run({ do: "shared", look: false });

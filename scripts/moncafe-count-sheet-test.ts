@@ -1,7 +1,7 @@
 // The stock count's Google Sheet, counts and approvals (server/countSheet), against a pretend Sheets writer: nothing real is written.
 //   npx tsx scripts/moncafe-count-sheet-test.ts
 import assert from "node:assert/strict";
-import { approvalsTab, countTab, describe, updateCountSheet } from "../src/lib/moncafe/server/countSheet";
+import { approvalsTab, countTab, describe, finalCountSheet, updateCountSheet } from "../src/lib/moncafe/server/countSheet";
 import type { StockCount } from "../src/lib/moncafe/server/inventory";
 import { DEMO_ORG, withOrg } from "../src/lib/moncafe/server/org";
 import { orderLines, todos, newManager, withOrders } from "../src/lib/moncafe/managerPractice";
@@ -20,6 +20,7 @@ async function main() {
   const now = withCount(first, count("2", { [a.key]: 0 }, { [c.key]: true }), "Omar Haddad", "2026-12-24T15:05:00.000Z");
   const { rows } = countTab(now, "America/Chicago");
   assert.equal(rows.length, 3 + COUNT_ITEMS.length);
+  assert.deepEqual([rows[0][0], rows[2][7]], ["Hyde Park, counted by Omar Haddad on Dec 24, 2026, 9:05 AM, Chicago time", "Counted on (Chicago time)"]);
   const row = (name: string) => rows.find((r) => r[1] === name)!;
   assert.deepEqual([row(a.name)[3], row(a.name)[6], row(a.name)[7]], [0, "Omar Haddad", "Dec 24, 2026, 9:05 AM"], "zero is a count");
   assert.deepEqual([row(b.name)[3], row(b.name)[6], row(b.name)[7]], [2.5, "", "Dec 23, 2026, 9:00 AM"], "left out: the older number, with its own day");
@@ -49,6 +50,14 @@ async function main() {
   assert.equal(sent!.id, "1TestSheetTestSheetTestSheetTestSheetTest");
   assert.deepEqual(sent!.tabs.map((t) => t.tab), ["Manager approvals", "Hyde Park"], "the other outlet's tab is left alone");
   assert.equal(sent!.tabs[0].rows.length, 1, "nothing approved yet");
+  assert.equal(sent!.tabs[1].rows.find((r) => r[1] === a.name)![3], 7);
+
+  // Final but not shared: only the outlet's tab, saying so, and the stock stays as it was.
+  assert.equal(await withOrg(DEMO_ORG, () => finalCountSheet(count("8", { [a.key]: 2 }), "Vimal", new Date())), "updated");
+  assert.deepEqual(sent!.tabs.map((x) => x.tab), ["Hyde Park"]);
+  assert.match(String(sent!.tabs[0].rows[0][0]), /counted by Vimal .* Not shared with the manager yet$/);
+  assert.equal(sent!.tabs[0].rows.find((r) => r[1] === a.name)![3], 2);
+  await update();
   assert.equal(sent!.tabs[1].rows.find((r) => r[1] === a.name)![3], 7);
 
   // The manager's approval.

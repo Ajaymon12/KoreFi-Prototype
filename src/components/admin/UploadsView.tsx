@@ -1288,7 +1288,7 @@ function DemoPanel({
       {!open && (
         <button type="button" onClick={() => setOpen(true)} className="flex h-9 items-center gap-1.5 rounded-circle bg-(--gray-1200) px-3.5 text-body-sm text-(--color-text-inverse-primary) shadow-lg">
           <FlaskConical className="size-4" aria-hidden />
-          Demo
+          Test states
         </button>
       )}
     </div>

@@ -19,7 +19,7 @@ type Meta = { done: string[]; apps?: DeliveryAppId[]; readFrom?: string; skipped
 const row = async () => (await db.select<{ id: string; meta: Meta }>("mc_connections", { piece: `eq.${SETUP_PIECE}`, order: "created_at.asc", limit: "1" }))[0];
 
 const notDemo = () => {
-  if (isDemoOrg()) throw new NoDataError("Mon' Cafe is the demo and is already set up. Sign in to a new restaurant to see its setup.");
+  if (isDemoOrg()) throw new NoDataError("Mon' Cafe is already set up. Sign in to a new restaurant to see its setup.");
 };
 const same = (a: string, b: string) => a.toLowerCase() === b.toLowerCase();
 const field = (v: unknown) => String(v ?? "").replace(/[\s|]+/g, " ").trim();

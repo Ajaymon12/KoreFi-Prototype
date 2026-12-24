@@ -46,7 +46,7 @@ const latestToday = () => new Date(Date.now() + 14 * 60 * 60_000).toISOString().
 
 /** Reads a file and says what's in it; `save` keeps it too. */
 export async function takeSales(bytes: Uint8Array, name: string, save: boolean): Promise<SalesPreview> {
-  if (isDemoOrg()) throw new FileError("Mon' Cafe is the demo, and its sales come from its own sheets. Sign in to another restaurant to upload sales.");
+  if (isDemoOrg()) throw new FileError("Mon' Cafe's sales come from its own sheets. Sign in to another restaurant to upload sales.");
   const before = await salesLines();
   // Outlets already on KoreFi: the ones typed in setup, and those in earlier files.
   const known = [...new Map([...before.map((l) => l.outlet), ...(await getKnowledge()).outlets.map((o) => o.name)].map((o) => [o.toLowerCase(), o])).values()];

@@ -725,7 +725,7 @@ function orderEmail(c: StockCount, s: SupplierOrder, demo = true) {
   const when = dayText(addDays(c.date, s.arrives));
   const subject = `Order for ${restaurantName()} ${c.outlet}, delivery ${when}`;
   const lines = s.lines.map((l) => `- ${casesWord(c.items.find((i) => i.key === l.key)!, l.cases)} ${l.name}`).join("\n");
-  const body = `Hi ${s.name} team,\n\nPlease deliver to ${restaurantName()} ${c.outlet} on ${when}:\n${lines}\n\nThank you,\n${restaurantName()} ${c.outlet}${demo ? `\n\n(KoreFi demo: this order went to a test inbox, not to ${s.name}.)` : ""}`;
+  const body = `Hi ${s.name} team,\n\nPlease deliver to ${restaurantName()} ${c.outlet} on ${when}:\n${lines}\n\nThank you,\n${restaurantName()} ${c.outlet}${demo ? `\n\n(KoreFi test: this order went to a test inbox, not to ${s.name}.)` : ""}`;
   return { subject, body };
 }
 
