@@ -13,7 +13,7 @@ KoreFi does the work and brings the manager only what needs a decision. Today sh
 |---|---|
 | Today | What needs them now, what else is waiting, each outlet's last count, what's low everywhere, what they've done |
 | Shifts | This week and next by outlet, requests, replies, shifts with nobody, someone late |
-| Stock | The counts staff shared, and the order for what's low |
+| Stock | The counts staff shared, and the order that keeps them above the minimum |
 | Chats | Shifts and Stock: KoreFi says what's new, and answers questions by text or voice |
 
 Ask (beside the tabs) sends a question to the right chat. You (the round button) has their team, alerts, practice, the full workspace and sign out.
@@ -33,7 +33,7 @@ Ask (beside the tabs) sends a question to the right chat. You (the round button)
 |---|---|---|
 | Stock, who counted, notes, what's low | Real, from shared counts | |
 | Their team | Real. Staff are under every manager who has one of their outlets, as picked in Settings, Users and access | |
-| Order amounts | Worked out from the real count | A shelf amount for each item: now it only gets back to the minimum |
+| Order amounts | Use a day × days until the delivery + the minimum, less what is here and already on its way, in full cases (`suggest` in managerPractice.ts). So an item can be on the order before it is low | The real delivery days (My restaurant, Vendors; 2 days until saved), and each outlet's own use a day: now Tennessee's rough average, in stockList.ts |
 | Approving an order | Practice, nothing is sent | The supplier's email address, and the manager's yes to send |
 | Shifts, late staff, cover, invites, replies | Real, from the Schedule agent, only their outlets. Read again every 30 seconds while the app is open | A planned week. To message staff: Telegram connected, with a manager chat and the staff group |
 | The Shifts chat | Real: every message is answered by the AI, also before there is a schedule. Who the staff and managers are comes from Users and access. Asked to run the Schedule agent, it shows a Build next week button (`server/scheduleRun.ts`, `scripts/moncafe-schedule-ask-test.ts`). A week that is already built is never built again from the chat | The Staff sheet connected in Integrations |

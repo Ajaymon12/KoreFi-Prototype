@@ -1,6 +1,7 @@
 // Which phones get notifications, and telling managers about a shared count. One mc_connections row a phone (piece
 // "alert-phone"), so no new table is needed. In memory on a computer without a database. Server only.
 import { createHash } from "node:crypto";
+import { needsOrder } from "../managerPractice";
 import { isLowLine, type OutletStock } from "../stock";
 import type { Me } from "../people";
 import { db, dbConfigured } from "./db";
@@ -47,7 +48,7 @@ export function countText(s: OutletStock): PushText {
   const more = low.length - 3;
   return {
     title: `${s.by.split(" ")[0]} counted ${s.outlet}`,
-    body: `${s.counted} of ${s.items.length} items. ${low.length ? `Low: ${low.slice(0, 3).join(", ")}${more > 0 ? ` and ${more} more` : ""}` : "Nothing is low"}`,
+    body: `${s.counted} of ${s.items.length} items. ${low.length ? `Low: ${low.slice(0, 3).join(", ")}${more > 0 ? ` and ${more} more` : ""}` : needsOrder(s) ? "Nothing is low yet, but there’s an order to check" : "Nothing is low"}`,
     tag: `stock-${s.outlet}`,
     stock: s.outlet,
   };

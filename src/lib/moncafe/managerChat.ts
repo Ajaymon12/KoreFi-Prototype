@@ -2,10 +2,10 @@
 // questions are answered here, from what's already on the phone; the server answers the rest (api/moncafe/manager/ask).
 // Rules only, no React: tested by scripts/moncafe-manager-chat-test.ts.
 import { matchName } from "./inventory";
-import { firstName, nextWeek, outletsNextWeek, outletsToday, requestText, type ManagerState } from "./managerPractice";
+import { casesText, firstName, nextWeek, orderLines, outletsNextWeek, outletsToday, requestText, type ManagerState } from "./managerPractice";
 import type { ManagerShiftAction } from "./managerShifts";
 import { dayOfMonth, weekday, type Msg } from "./staffPractice";
-import { isLowLine, type OutletStock } from "./stock";
+import { isLowLine, orderOf, type OutletStock } from "./stock";
 
 export const MANAGER_CHATS = { shifts: "Shifts", stock: "Stock" } as const;
 export type ManagerChatId = keyof typeof MANAGER_CHATS;
@@ -84,6 +84,15 @@ export function stockAnswer(q: string, all: OutletStock[], when: (iso: string) =
         return `${several ? `${o.outlet}: ` : ""}${has(i.count, i)} of ${i.name.toLowerCase()}, counted ${when(i.at)}.${isLowLine(i) ? ` That’s low: the minimum is ${i.low}.` : ""}`;
       })
       .join("\n");
+  if (/\border\b/.test(t)) {
+    const said = some.map((o) => {
+      const done = orderOf(o);
+      if (done) return `${o.outlet}: approved by ${firstName(done.by)}, ${list(done.lines.map((l) => `${l.name.toLowerCase()} (${l.amount})`))}.`;
+      const l = orderLines(o).filter((x) => x.cases);
+      return `${o.outlet}: ${l.length ? `${list(l.map((x) => `${x.line.name.toLowerCase()} (${casesText(x, x.cases)})`))}, to approve` : "nothing to order"}.`;
+    });
+    return said.join("\n");
+  }
   if (asksLow) {
     const low = some.map((o) => ({ o, l: o.items.filter(isLowLine) })).filter((x) => x.l.length);
     if (!low.length) return `Nothing is low${at ? ` at ${at}` : several ? "" : ` at ${some[0].outlet}`} in the last count.`;

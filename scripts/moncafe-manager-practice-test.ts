@@ -2,6 +2,7 @@
 // Nothing is sent or saved. Run: npx tsx scripts/moncafe-manager-practice-test.ts
 import assert from "node:assert/strict";
 import { after, casesText, lowRows, managerAct, managerMoment, managerTick, newManager, nextWeek, orderLines, outletRows, outletsNextWeek, outletsToday, practising, stocksFor, suggest, todos, type ManagerAction, type ManagerMoment } from "../src/lib/moncafe/managerPractice";
+import { isLowLine } from "../src/lib/moncafe/stock";
 import { COUNT_ITEMS } from "../src/lib/moncafe/stockList";
 
 function phone(outlets: string[] = []) {
@@ -89,16 +90,25 @@ const ok = (what: string) => console.log(`✓ ${what}`);
   assert.ok(lines.every((l) => !casesText(l, 2).includes("(")), "no sizes in the unit");
   assert.equal(lines.length, COUNT_ITEMS.length, "every item is found in the list");
   for (const l of lines) {
-    const low = l.line.low != null && l.line.count! < l.line.low;
-    assert.equal(l.cases > 0, low, l.line.name);
-    if (low) {
-      assert.ok(after(l, l.cases) >= l.line.low!, `${l.line.name} gets back to its minimum`);
-      assert.ok(l.cases === 1 || after(l, l.cases - 1) < l.line.low!, `${l.line.name}: no more than it needs`);
-    }
+    // What's left on the delivery day, before the order. Below zero: it runs out.
+    const left = l.line.count! - l.use * l.days;
+    assert.ok(l.use > 0 && l.days === 2, `${l.line.name}: a use a day, and 2 days until somebody saves the real ones`);
+    assert.equal(l.cases > 0, left < l.line.low!, l.line.name);
+    assert.ok(left + l.cases * l.each >= l.line.low! - 1e-9, `${l.line.name} is at its minimum or above when it comes`);
+    if (l.cases) assert.ok(left + (l.cases - 1) * l.each < l.line.low!, `${l.line.name}: no more than it needs`);
   }
   console.log("  " + lines.filter((l) => l.cases).map((l) => `${l.line.name} ${l.line.count} (min ${l.line.low}) → ${casesText(l, l.cases)} = ${after(l, l.cases)}`).join("; "));
-  assert.equal(lines.filter((l) => l.cases).length, 3, "the alert says 3 items are low");
-  assert.equal(suggest({ ...stock.items[0], low: 0.5, count: 0 }, 1), 1);
+  assert.equal(stock.items.filter(isLowLine).length, 3, "the alert says 3 items are low");
+  const it = (count: number | null, low: number | null, coming?: number) => ({ ...stock.items[0], count, low, coming });
+  assert.equal(suggest(it(0, 0.5), 1), 1);
+  assert.equal(suggest(it(1, 2), 1, 0.8, 2), 3, "oil: 0.8 × 2 + 2 − 1 = 2.6");
+  assert.equal(suggest(it(3, 2), 1, 0.8, 2), 1, "not low yet, but it would be");
+  assert.equal(suggest(it(16, 20), 12, 10.6, 2), 3, "tofu, in cases");
+  assert.equal(suggest(it(12, 8), 4, 8.8, 2), 4, "chicken thigh");
+  assert.equal(suggest(it(12, 8, 16), 4, 8.8, 2), 0, "what's on its way isn't ordered again");
+  assert.equal(suggest(it(null, 8), 4, 8.8, 2), 0, "not counted");
+  assert.equal(suggest(it(1, null), 4), 0, "no minimum and no use a day");
+  assert.equal(suggest(it(0.7, 0.5), 1, 0.1, 2), 0, "exactly enough");
   p.act({ do: "order", stock, cases: {} });
   assert.deepEqual(p.todo(), ["stock"], "an empty order isn't one");
   p.act({ do: "order", stock, cases: { a: 1, b: 0 } });
@@ -110,7 +120,7 @@ const ok = (what: string) => console.log(`✓ ${what}`);
   q.act({ do: "seen", stock: q.s.sample! });
   assert.deepEqual(q.todo(), []);
   assert.deepEqual(todos(q.s, [{ ...q.s.sample!, at: "2026-12-22T20:00:00.000Z" }]).map((t) => t.to), ["stock"], "a correction shows again");
-  ok("the order gets low items back to their minimum, and no more");
+  ok("the order covers what's used until the delivery and the minimum, and no more");
 }
 {
   const p = phone(["North", "South", "East"]);

@@ -14,21 +14,23 @@ const CAFE = [
 ];
 // In the order of the kitchen's own count sheet, zone by zone: Main 1, Main 2, freezer, fridge. "Low under" is one outlet's
 // minimum (each outlet has its own), and "check over" is a little above the most the kitchen has written down. Neither is
-// "keep" or "shelf", so these still aren't reordered.
+// "keep" or "shelf", so the desktop's Inventory agent still doesn't reorder these; the phone app's order does (managerPractice, suggest).
+// "Uses a day" is a rough average from the Tennessee outlet's daily counts, one day to the next, leaving out days it went up.
+// Fried garlic had only 9 such days. Other outlets start with the same numbers.
 // Not confirmed: elsewhere fried shallot is written as 227 g and fried garlic as 8 oz.
 const SJ_DISTRIBUTOR = [
   // 560 oz is 35 lb, the usual jug of frying oil: a weight, not fluid ounces.
-  "Vegetable oil: unit (560 oz / 35 lb), single, SJ Distributor, low under 2, check over 6, on Main 1",
-  "Fried shallot: unit (1000 g), case of 12, SJ Distributor, low under 2, check over 40, on Main 2",
-  "Fried garlic: unit (300 g), case of 12, SJ Distributor, low under 3, check over 30, on Main 2",
-  "Ground pork: bag (10 lb), single, SJ Distributor, low under 2, check over 14, in Freezer",
-  "Tofu: unit (1 lb), case of 12, SJ Distributor, low under 20, check over 45, in Refrigerator",
-  "Cilantro: bundle (70 g), single, SJ Distributor, low under 2, check over 12, in Refrigerator",
-  "Thai basil: bag (1 lb), single, SJ Distributor, low under 0.5, check over 4, in Refrigerator",
-  "Bell pepper: bag (5 lb), single, SJ Distributor, low under 0.5, check over 4, in Refrigerator",
-  "Thai green chilli: bag (1 lb), single, SJ Distributor, low under 0.5, check over 6, in Refrigerator",
-  "Raw chicken breast: bag (10 lb), case of 4, SJ Distributor, low under 4, check over 15, in Refrigerator",
-  "Raw chicken thigh: bag (10 lb), case of 4, SJ Distributor, low under 8, check over 55, in Refrigerator",
+  "Vegetable oil: unit (560 oz / 35 lb), single, SJ Distributor, low under 2, uses 0.8 a day, check over 6, on Main 1",
+  "Fried shallot: unit (1000 g), case of 12, SJ Distributor, low under 2, uses 1.8 a day, check over 40, on Main 2",
+  "Fried garlic: unit (300 g), case of 12, SJ Distributor, low under 3, uses 3.1 a day, check over 30, on Main 2",
+  "Ground pork: bag (10 lb), single, SJ Distributor, low under 2, uses 0.3 a day, check over 14, in Freezer",
+  "Tofu: unit (1 lb), case of 12, SJ Distributor, low under 20, uses 10.6 a day, check over 45, in Refrigerator",
+  "Cilantro: bundle (70 g), single, SJ Distributor, low under 2, uses 0.8 a day, check over 12, in Refrigerator",
+  "Thai basil: bag (1 lb), single, SJ Distributor, low under 0.5, uses 0.4 a day, check over 4, in Refrigerator",
+  "Bell pepper: bag (5 lb), single, SJ Distributor, low under 0.5, uses 0.4 a day, check over 4, in Refrigerator",
+  "Thai green chilli: bag (1 lb), single, SJ Distributor, low under 0.5, uses 0.3 a day, check over 6, in Refrigerator",
+  "Raw chicken breast: bag (10 lb), case of 4, SJ Distributor, low under 4, uses 1.3 a day, check over 15, in Refrigerator",
+  "Raw chicken thigh: bag (10 lb), case of 4, SJ Distributor, low under 8, uses 8.8 a day, check over 55, in Refrigerator",
 ];
 /** Everything My restaurant knows. The cafe items stay because the order forecast works from them. */
 export const STOCK_NOTE = [...CAFE, ...SJ_DISTRIBUTOR].join("\n");

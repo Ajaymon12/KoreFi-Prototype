@@ -1,5 +1,6 @@
 // The suppliers (My restaurant → Vendors): where orders are emailed and what things cost, and emailing an order a manager approved, from the
 // restaurant's connected Gmail (server/gmail). One mc_connections row a supplier (piece "vendor-email"). Server only.
+import { DEFAULT_DELIVERY, deliveryIn, MAX_NOTICE, type Delivery } from "../delivery";
 import { unitName } from "../inventory";
 import { priceOf } from "../orderMessage";
 import type { StockOrder } from "../stock";
@@ -9,7 +10,7 @@ import { db, dbConfigured } from "./db";
 import { GmailError, isAddress, sendGmail } from "./gmail";
 import { VENDOR_PIECE } from "./people";
 
-type Meta = { email: string; prices?: Record<string, number>; by: string; at: string };
+type Meta = { email: string; prices?: Record<string, number>; delivery?: Delivery; by: string; at: string };
 type Row = { id: string; name: string; meta: Meta };
 const NAMES = [...new Set(COUNT_ITEMS.map((i) => i.supplier).filter((s): s is string => !!s))];
 const rows = (more: Record<string, string> = {}) => db.select<Row>("mc_connections", { piece: `eq.${VENDOR_PIECE}`, order: "created_at.desc", ...more });
@@ -22,6 +23,7 @@ const asVendor = (name: string, m?: Meta): Vendor => ({
   usual: NAMES.includes(name),
   email: m?.email ?? "",
   checked: !!m?.prices,
+  delivery: m?.delivery ?? null,
   items: COUNT_ITEMS.map((i) => ({ name: i.name, per: i.pack > 1 ? `case of ${i.pack}` : unitName(i, 1), price: priceOf({ name: i.name, price: m?.prices?.[i.name] }) ?? 0 })),
 });
 /** The ones the stock list names, then the ones people added. */
@@ -30,25 +32,28 @@ export async function listVendors(): Promise<Vendor[]> {
   return [...NAMES.map((name) => asVendor(name, saved.find((r) => r.name === name)?.meta)), ...saved.filter((r) => !NAMES.includes(r.name)).map((r) => asVendor(r.name, r.meta))];
 }
 
-/** Each item's price at its usual vendor, by item name. Without a database, or when it can't be read, the starting prices are used. */
-export async function savedPrices(): Promise<Record<string, number>> {
-  if (!dbConfigured()) return {};
+/** From the usual vendors: each item's price, by item name, and when each vendor delivers. Without a database, or when it can't be read, the starting ones are used. */
+export async function usualTerms(): Promise<{ prices: Record<string, number>; deliveries: Record<string, Delivery> }> {
+  let saved: Row[] = [];
   try {
-    const saved = await rows();
-    return Object.fromEntries(COUNT_ITEMS.flatMap((i) => {
-      const price = saved.find((r) => r.name === i.supplier)?.meta.prices?.[i.name];
-      return price == null ? [] : [[i.name, price]];
-    }));
+    if (dbConfigured()) saved = await rows();
   } catch (e) {
-    console.warn("[moncafe] vendor prices:", e instanceof Error ? e.message : e);
-    return {};
+    console.warn("[moncafe] vendor terms:", e instanceof Error ? e.message : e);
   }
+  const of = (name: string) => saved.find((r) => r.name === name)?.meta;
+  return {
+    prices: Object.fromEntries(COUNT_ITEMS.flatMap((i) => {
+      const price = of(i.supplier)?.prices?.[i.name];
+      return price == null ? [] : [[i.name, price]];
+    })),
+    deliveries: Object.fromEntries(NAMES.map((n) => [n, of(n)?.delivery ?? DEFAULT_DELIVERY])),
+  };
 }
 
-/** What one vendor charges. null: it isn't on the list. */
-export async function pricesAt(vendor: string): Promise<Record<string, number> | null> {
+/** What one vendor charges and when it delivers. null: it isn't on the list. */
+export async function termsAt(vendor: string): Promise<{ prices: Record<string, number>; delivery: Delivery } | null> {
   const v = dbConfigured() ? (await listVendors()).find((x) => x.name === vendor) : NAMES.includes(vendor) ? asVendor(vendor) : undefined;
-  return v ? Object.fromEntries(v.items.map((i) => [i.name, i.price])) : null;
+  return v ? { prices: Object.fromEntries(v.items.map((i) => [i.name, i.price])), delivery: v.delivery ?? DEFAULT_DELIVERY } : null;
 }
 
 const checkEmail = (email: string) => {
@@ -66,8 +71,8 @@ export async function addVendor(name: string, email: string, by: string): Promis
   await db.insert("mc_connections", { piece: VENDOR_PIECE, name, secret: "", meta: { email, by, at: new Date().toISOString() } satisfies Meta });
 }
 
-/** `email` "": orders aren't emailed. `prices`: by item name. */
-export async function saveVendor(name: string, v: { email: string; prices: Record<string, unknown> }, by: string): Promise<void> {
+/** `email` "": orders aren't emailed. `prices`: by item name. `delivery` left out: it stays as it was. */
+export async function saveVendor(name: string, v: { email: string; prices: Record<string, unknown>; delivery?: unknown }, by: string): Promise<void> {
   const [was] = await rows({ name: `eq.${name}`, limit: "1" });
   if (!was && !NAMES.includes(name)) throw new VendorError("That vendor isn't on the list any more.");
   checkEmail(v.email);
@@ -77,7 +82,9 @@ export async function saveVendor(name: string, v: { email: string; prices: Recor
     if (typeof p !== "number" || !Number.isFinite(p) || p < 0 || p > 100_000) throw new VendorError(`Check the price of ${item.toLowerCase()}.`);
     prices[item] = Math.round(p * 100) / 100;
   }
-  const meta: Meta = { email: v.email, prices, by, at: new Date().toISOString() };
+  const delivery = v.delivery === undefined ? was?.meta.delivery : deliveryIn(v.delivery);
+  if (delivery === null) throw new VendorError(`Pick the delivery days, and a number of days from 0 to ${MAX_NOTICE}.`);
+  const meta: Meta = { email: v.email, prices, ...(delivery && { delivery }), by, at: new Date().toISOString() };
   if (was) await db.update("mc_connections", was.id, { meta });
   else await db.insert("mc_connections", { piece: VENDOR_PIECE, name, secret: "", meta });
 }

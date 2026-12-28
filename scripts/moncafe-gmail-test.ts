@@ -136,6 +136,12 @@ async function main() {
   assert.deepEqual([listed.sending, listed.vendors.length, listed.vendors[0].email, listed.vendors[0].checked, listed.vendors[0].items.length], [true, 1, "vendor@x.test", true, COUNT_ITEMS.length]);
   assert.ok(listed.vendors[0].items.every((i) => i.price === 10.5));
   assert.ok(!JSON.stringify(await (await conns.GET(await req("boss@x.test"))).json()).includes("vendor@x.test"));
+  // Delivery days: kept when they're left out, and only ones that make sense.
+  const setDays = async (delivery?: unknown) => (await vendors.PUT(await send("boss@x.test", "PUT", { name: "SJ Distributor", email: "vendor@x.test", prices, delivery }))).status;
+  const days = async () => ((await (await vendors.GET(await req("nitish@x.test"))).json()) as { vendors: { delivery: unknown }[] }).vendors[0].delivery;
+  assert.equal(await days(), null, "nobody has saved them");
+  assert.deepEqual([await setDays({ days: [5, 2], notice: 1 }), await setDays({ days: [9], notice: 1 }), await setDays()], [204, 400, 204]);
+  assert.deepEqual(await days(), { days: [2, 5], notice: 1 });
   // Saving the address doesn't send an order approved before it.
   await approve();
   assert.equal(google.sent.length, 0);

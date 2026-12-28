@@ -2,7 +2,8 @@
 // The stock is real (counts staff shared, lib/moncafe/stock). Shifts, requests and deliveries are made up, and nothing is
 // sent to anyone. Rules only, no React: tested by scripts/moncafe-manager-practice-test.ts. Design: Figma 865:18815 (3 and 4).
 
-import { matchName } from "./inventory";
+import { arrivesOn, DEFAULT_DELIVERY, dayText } from "./delivery";
+import { fmtNum, matchName } from "./inventory";
 import { dailyCount, dayOfMonth, mondayOf, weekday } from "./staffPractice";
 import type { TeamView } from "./people";
 import { isLowLine, orderOf, type OutletStock, type StockLine } from "./stock";
@@ -248,9 +249,10 @@ export function todos(s: ManagerState, stocks: OutletStock[]): Todo[] {
   for (const o of stocks) {
     if (s.orders[o.id] || s.seen.includes(stockKey(o))) continue;
     const low = o.items.filter(isLowLine).length;
+    const order = orderLines(o).filter((l) => l.cases).length;
     // Nothing to decide. It's in the list of outlets.
-    if (!low) continue;
-    out.push({ to: "stock", outlet: o.outlet, title: `${firstName(o.by)} counted ${o.outlet}`, detail: "Check what to order", go: "Check the order", facts: [["Counted", `${o.counted} of ${o.items.length}`], ["Low", String(low)]] });
+    if (!order) continue;
+    out.push({ to: "stock", outlet: o.outlet, title: `${firstName(o.by)} counted ${o.outlet}`, detail: "Check what to order", go: "Check the order", facts: [["Counted", `${o.counted} of ${o.items.length}`], ["Low", String(low)], ["To order", String(order)]] });
   }
   if (s.delivery?.state === "short") out.push({ to: "delivery", title: `1 case of ${s.delivery.item.toLowerCase()} is missing`, detail: `Nora checked the ${home} delivery`, go: "See the delivery", facts: [] });
   const asks = s.requests.filter((r) => !r.answer).length;
@@ -300,17 +302,34 @@ export { dayOfMonth };
 
 // ───────── The order ─────────
 
-/** `each`: how many units one of them holds: a case, or 1 for what comes singly. */
-export type OrderLine = { line: StockLine; each: number; supplier: string; cases: number };
+/** `each`: how many units one of them holds: a case, or 1 for what comes singly. `use`: units a day. `days`: from the count until the delivery, on `on`. */
+export type OrderLine = { line: StockLine; each: number; supplier: string; cases: number; use: number; days: number; on: string };
 const known = (l: StockLine) => COUNT_ITEMS.find((i) => i.key === l.key) ?? matchName(l.name, COUNT_ITEMS, (i) => i.name);
-/** Enough to be back at the minimum, and no more: nobody has said how much of these to keep. */
-export const suggest = (l: StockLine, each: number) => (isLowLine(l) ? Math.max(1, Math.ceil((l.low! - l.count!) / each - 1e-9)) : 0);
+/** What's used until the delivery comes, plus the buffer (the minimum), less what's here and on its way. In full cases. */
+export function suggest(l: StockLine, each: number, use = 0, days = 0): number {
+  if (l.count == null || (l.low == null && !use)) return 0;
+  const need = use * days + (l.low ?? 0) - l.count - (l.coming ?? 0);
+  return need > 1e-9 ? Math.ceil(need / each - 1e-9) : 0;
+}
+/** When it isn't known (a sample count): KoreFi's usual wait. */
+function usualWait(o: OutletStock) {
+  const d = new Date(o.at);
+  return { on: arrivesOn(DEFAULT_DELIVERY, isoDay(Date.UTC(d.getFullYear(), d.getMonth(), d.getDate()))), days: DEFAULT_DELIVERY.notice };
+}
 export const orderLines = (o: OutletStock): OrderLine[] =>
   o.items.flatMap((line) => {
     const i = known(line);
-    return i && line.count != null ? [{ line, each: i.pack, supplier: i.supplier, cases: suggest(line, i.pack) }] : [];
+    if (!i || line.count == null) return [];
+    const use = i.use ?? 0;
+    const wait = o.arrives?.[i.supplier] ?? usualWait(o);
+    return [{ line, each: i.pack, supplier: i.supplier, cases: suggest(line, i.pack, use, wait.days), use, ...wait }];
   });
 /** "2 cases", or "3 bags" for what comes singly. */
 export const casesText = (l: Pick<OrderLine, "line" | "each">, n: number) => (l.each > 1 ? `${n} ${n === 1 ? "case" : "cases"}` : `${n} ${n === 1 ? l.line.unit : l.line.units}`);
-/** What there'll be once it comes. */
-export const after = (l: Pick<OrderLine, "line" | "each">, n: number) => Math.round((l.line.count! + n * l.each) * 100) / 100;
+/** There's something to order from this count. Not the same as low: enough today can be too little by the delivery. */
+export const needsOrder = (o: OutletStock) => orderLines(o).some((l) => l.cases);
+/** About how much there'll be once it comes: what's left by then, and the order. */
+export const after = (l: Pick<OrderLine, "line" | "each" | "use" | "days">, n: number) => Math.round((Math.max(0, l.line.count! + (l.line.coming ?? 0) - l.use * l.days) + n * l.each) * 10) / 10;
+/** Why it's on the order: "Uses about 9 a day, arrives Wed, Dec 30. 24 on the way". */
+export const whyText = (l: OrderLine) =>
+  `${l.use ? `Uses about ${fmtNum(l.use)} a day, arrives` : "Arrives"} ${dayText(l.on)}${l.line.coming ? `. ${fmtNum(l.line.coming)} already on the way` : ""}${l.use && l.line.count! + (l.line.coming ?? 0) < l.use * l.days ? ". May run out before then" : ""}`;
