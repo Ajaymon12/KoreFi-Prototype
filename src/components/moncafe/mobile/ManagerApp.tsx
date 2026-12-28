@@ -7,7 +7,7 @@
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import { Bell, ChevronRight, ClipboardList, Monitor, Package, Smartphone, UserRound, UsersRound } from "lucide-react";
 import { chatFor, MANAGER_CHATS, newChats, pick, practiceShiftAnswer, put, readChat, stockAnswer, tell, unreadIn, type ManagerChatId, type ManagerChats, type ManagerMsg, type Told } from "@/lib/moncafe/managerChat";
-import { dayOfMonth, daysNextWeek, firstName, FREE, homeOutlet, isSample, managerAct, MANAGER_MOMENTS, managerMoment, managerTick, lowRows, NEARBY, newManager, nextWeek, orderLines, outletCount, outletRows, outletsNextWeek, outletsToday, PRACTICE_TEAM, practising, requestText, stockKey, stocksFor, todos, withOrders, type ManagerAction, type ManagerMoment, type ManagerState, type Place } from "@/lib/moncafe/managerPractice";
+import { dayOfMonth, daysNextWeek, firstName, FREE, homeOutlet, isSample, managerAct, MANAGER_MOMENTS, managerMoment, managerTick, lowRows, NEARBY, needsOrder, newManager, nextWeek, orderLines, outletCount, outletRows, outletsNextWeek, outletsToday, PRACTICE_TEAM, practising, requestText, stockKey, stocksFor, todos, withOrders, type ManagerAction, type ManagerMoment, type ManagerState, type Place } from "@/lib/moncafe/managerPractice";
 import { shiftTodos, type Gap, type ManagerShiftAction, type ManagerShifts as ShiftsView } from "@/lib/moncafe/managerShifts";
 import { FULL_COOKIE, worksAt, namesText, type Me, type TeamView } from "@/lib/moncafe/people";
 import { newDay, shortDay } from "@/lib/moncafe/staffPractice";
@@ -107,7 +107,7 @@ export function ManagerApp({ counted, onBack, me, owner = "", problem: trouble, 
   };
   const { all, problem: stockProblem, update, drop } = useStock((o) => {
     const low = o.items.filter(isLowLine).length;
-    setBanner({ title: `${firstName(o.by)} counted ${o.outlet}`, body: `${o.counted} of ${o.items.length} items. ${low ? `${low} low` : "Nothing is low"}`, stock: true, open: () => seeStock(o.outlet) });
+    setBanner({ title: `${firstName(o.by)} counted ${o.outlet}`, body: `${o.counted} of ${o.items.length} items. ${low ? `${low} low` : needsOrder(o) ? "Nothing is low yet, but there’s an order to check" : "Nothing is low"}`, stock: true, open: () => seeStock(o.outlet) });
   });
 
   const set = useCallback((s: ManagerState) => {
@@ -163,7 +163,7 @@ export function ManagerApp({ counted, onBack, me, owner = "", problem: trouble, 
     setTab("stock");
     if (!o) return setViews([]);
     setOutlet(o.outlet);
-    setViews(o.items.some(isLowLine) ? [{ at: "order", outlet: o.outlet }] : []);
+    setViews(needsOrder(o) ? [{ at: "order", outlet: o.outlet }] : []);
   };
 
   const showing = view?.at;
@@ -193,7 +193,7 @@ export function ManagerApp({ counted, onBack, me, owner = "", problem: trouble, 
   const day: Item[] = todos(seen, stocks).filter((t) => !locked || t.to === "stock").map((t) => {
     const o = t.to === "stock" ? stocks.find((x) => x.outlet === t.outlet) : undefined;
     const stock = t.to === "stock" || t.to === "delivery";
-    return { key: `${t.to}|${o ? stockKey(o) : t.title}`, chat: stock ? "stock" : "shifts", title: t.title, detail: o ? `Shared ${when(o.at)}` : t.detail, facts: t.facts, go: t.go, art: stock ? "inventory-full" : "shifts-full", open: () => show(t.to, t.outlet), next: o && { title: `Approve the order for ${o.outlet}`, detail: lowNames(o) } };
+    return { key: `${t.to}|${o ? stockKey(o) : t.title}`, chat: stock ? "stock" : "shifts", title: t.title, detail: o ? `Shared ${when(o.at)}` : t.detail, facts: t.facts, go: t.go, art: stock ? "inventory-full" : "shifts-full", open: () => show(t.to, t.outlet), next: o && { title: `Approve the order for ${o.outlet}`, detail: orderNames(o) } };
   });
   const theirs = real && !locked && shifts.view ? shiftTodos(shifts.view).map((t) => ({ urgent: t.urgent, item: { ...t, chat: "shifts", art: "shifts-full", open: () => {
     setSheet(null);
@@ -202,9 +202,9 @@ export function ManagerApp({ counted, onBack, me, owner = "", problem: trouble, 
     setViews([t.open.at === "gap" ? { at: "real-gap", gap: t.open.gap } : t.open.at === "asks" ? { at: "real-asks" } : { at: "real-invite", week: t.open.week }]);
   } } satisfies Item })) : [];
   const items: Item[] = [...theirs.filter((t) => t.urgent).map((t) => t.item), ...day, ...theirs.filter((t) => !t.urgent).map((t) => t.item)];
-  // KoreFi says it in the chat too. A count with nothing low needs no answer, so it's only said there.
+  // KoreFi says it in the chat too. A count with nothing to order needs no answer, so it's only said there.
   const told: Told[] = [
-    ...stocks.filter((o) => !o.items.some(isLowLine) && new Date(o.at).toDateString() === new Date().toDateString()).map((o): Told => ({ key: `count|${stockKey(o)}`, chat: "stock", text: `${firstName(o.by)} counted ${o.outlet}: ${o.counted} of ${o.items.length} items, and nothing is low.`, go: "See the stock", quiet: false })),
+    ...stocks.filter((o) => !needsOrder(o) && new Date(o.at).toDateString() === new Date().toDateString()).map((o): Told => ({ key: `count|${stockKey(o)}`, chat: "stock", text: `${firstName(o.by)} counted ${o.outlet}: ${o.counted} of ${o.items.length} items, and there’s nothing to order.`, go: "See the stock", quiet: false })),
     // The most urgent last, so it’s the newest in the chat.
     ...items.toReversed().map((i): Told => ({ key: i.key, chat: i.chat, text: `${i.title}. ${i.detail}.`, go: i.go, quiet: true })),
   ];
@@ -475,9 +475,9 @@ function AlertsSheet({ alerts, onChange, onClose }: { alerts: string; onChange: 
 // ───────── Today ─────────
 
 const DONE_SHOWN = 3;
-const lowNames = (o: OutletStock) => {
-  const names = o.items.filter(isLowLine).map((l) => l.name.toLowerCase());
-  return `Low on ${names.length > 2 ? `${names.slice(0, 2).join(", ")} and ${names.length - 2} more` : names.join(" and ")}`;
+const orderNames = (o: OutletStock) => {
+  const names = orderLines(o).filter((l) => l.cases).map((l) => l.line.name.toLowerCase());
+  return `For ${names.length > 2 ? `${names.slice(0, 2).join(", ")} and ${names.length - 2} more` : names.join(" and ")}`;
 };
 
 function Today({ s, real, items, stocks, shifts, loading, problem, aside, trying, onAlerts, onStock, onOrder, onShifts, onRequests }: { s: ManagerState; /** Their own shifts, not practice. */ real: boolean; items: Item[]; stocks: OutletStock[]; /** The real schedule. null: not here yet. */ shifts: ShiftsView | null; loading: boolean; problem: string; aside: ReactNode; trying: ReactNode; /** They’re off. */ onAlerts?: () => void; onStock: (outlet?: string) => void; onOrder: (outlet: string) => void; onShifts: () => void; onRequests: () => void }) {
@@ -489,7 +489,7 @@ function Today({ s, real, items, stocks, shifts, loading, problem, aside, trying
   const lows = lowRows(s, stocks);
 
   // ── Orders: what's waiting, or else what was approved ──
-  const waiting = stocks.filter((o) => !s.orders[o.id] && o.items.some(isLowLine));
+  const waiting = stocks.filter((o) => !s.orders[o.id] && needsOrder(o));
   const approved = stocks.filter((o) => s.orders[o.id]);
   const orders = waiting.length ? waiting : approved;
   const lines = orders.flatMap((o) => orderLines(o).map((item) => ({ item, n: s.orders[o.id] ? (s.orders[o.id].cases[item.line.key] ?? 0) : item.cases })).filter((l) => l.n));
@@ -796,5 +796,5 @@ function AfterCount({ s, stock, onOpen }: { s: ManagerState; stock: OutletStock;
   const locked = useDemoLock();
   const o = s.orders[stock.id];
   if (o) return <div className="mt-1 border-t border-[#e9e5e2]"><Row title="Order approved" detail={isSample(stock) ? `${clock(o.at)}. Practice, not sent` : `${clock(o.at)}, by ${stock.order!.by}. ${sentText(stock.order!, locked)}`} onClick={onOpen} /></div>;
-  return stock.items.some(isLowLine) ? <Button kind="orange" className="mt-2" onClick={onOpen}>Check the order</Button> : null;
+  return needsOrder(stock) ? <Button kind="orange" className="mt-2" onClick={onOpen}>Check the order</Button> : null;
 }

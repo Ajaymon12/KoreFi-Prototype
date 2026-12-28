@@ -9,12 +9,14 @@ import { ListChecks, Package, Plus, Store, Truck, Users, Wallet } from "lucide-r
 import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle } from "@/components/shadcn/alert-dialog";
 import { Button } from "@/components/shadcn/button";
 import { Skeleton } from "@/components/shadcn/skeleton";
+import { ToggleGroup, ToggleGroupItem } from "@/components/shadcn/toggle-group";
 import { Initials, NumberInput, PickOne, TextArea, TextInput } from "@/components/mvp3/controls";
 import { useAccount } from "@/components/mvp3/AccountSwitcher";
 import { Toast } from "@/components/ui/Toast";
 import { saveCostSettings, settingText } from "@/lib/finance/costSettings";
 import { mc, useMc, type CostsView } from "@/lib/moncafe/client";
 import { FIELD_MAX, LIMIT_KEYS, LIMITS, noteMax, NOTES, ROLE_IDS, ROLES, SHIFT_KEYS, SHIFTS, type Knowledge, type Limits, type Manager, type NoteKey, type OutletInfo, type Pay, type ShiftNeeds } from "@/lib/moncafe/knowledge";
+import { DEFAULT_DELIVERY, deliveryText, MAX_NOTICE, WEEKDAYS } from "@/lib/moncafe/delivery";
 import { money } from "@/lib/moncafe/orderMessage";
 import { allows } from "@/lib/moncafe/people";
 import type { Vendor } from "@/lib/moncafe/vendors";
@@ -55,7 +57,7 @@ function Page() {
             { id: "outlets", label: "Outlets", Icon: Store, about: "What you do, and each outlet's hours and manager. Used by every agent.", content: body(OutletsPanel) },
             { id: "team", label: "Team and shifts", Icon: Users, about: "Who manages, how many people each shift needs, pay and rules. Used by the Schedule and Labor agents.", content: body(TeamPanel) },
             { id: "stock", label: "Menu and stock", Icon: Package, about: "What you sell, what it's made from and who supplies it. Used by the Inventory agent.", content: body(StockPanel) },
-            { id: "vendors", label: "Vendors", Icon: Truck, about: "Who you order from, where orders are emailed, and what each item costs. Managers pick from this list when they approve an order in the phone app.", content: <VendorsPanel onSaved={() => setToast("Saved")} /> },
+            { id: "vendors", label: "Vendors", Icon: Truck, about: "Who you order from, where orders are emailed, when they deliver, and what each item costs. Managers pick from this list when they approve an order in the phone app.", content: <VendorsPanel onSaved={() => setToast("Saved")} /> },
             { id: "guide", label: "Staff guide", Icon: ListChecks, about: "How things are done. The Schedule agent answers staff questions from it, and sends the opening checklist and upkeep reminders.", content: body(GuidePanel) },
             { id: "costs", label: "Costs", Icon: Wallet, about: "What the P&L takes off your sales. Used by the Daily P&L agent and the P&L page.", content: <CostsPanel onSaved={() => setToast("Saved")} /> },
           ],
@@ -190,7 +192,7 @@ function VendorsPanel({ onSaved }: { onSaved: () => void }) {
   const admin = allows(me, "admin");
   const save = async (v: Vendor) => {
     const next = { ...v, email: v.email.trim(), checked: true };
-    await mc.saveVendor({ name: next.name, email: next.email, prices: Object.fromEntries(next.items.map((i) => [i.name, i.price])) });
+    await mc.saveVendor({ name: next.name, email: next.email, prices: Object.fromEntries(next.items.map((i) => [i.name, i.price])), ...(next.delivery && { delivery: next.delivery }) });
     setData({ ...data, vendors: data.vendors.map((x) => (x.name === v.name ? next : x)) });
     onSaved();
   };
@@ -198,6 +200,7 @@ function VendorsPanel({ onSaved }: { onSaved: () => void }) {
     <>
       <p className="text-body-md font-medium text-(--color-text-primary)">{v.name}</p>
       <p className="text-body-md [overflow-wrap:anywhere] text-(--color-text-secondary)">{v.email || "No email yet, so orders aren’t emailed"}</p>
+      <p className="text-body-md text-(--color-text-secondary)">{deliveryText(v.delivery ?? DEFAULT_DELIVERY)}{v.delivery ? "" : ". KoreFi’s guess until you save the real days"}</p>
       <dl className="mt-3 max-w-[480px] text-body-md">
         {v.items.map((i) => (
           <div key={i.name} className="flex justify-between gap-4 py-1">
@@ -223,6 +226,14 @@ function VendorsPanel({ onSaved }: { onSaved: () => void }) {
               fields={(d, set) => (
                 <div className="space-y-4">
                   <TextInput label="Email for orders" type="email" autoFocus autoComplete="off" spellCheck={false} placeholder="orders@vendor.com" value={d.email} onChange={(email) => set({ ...d, email })} />
+                  <fieldset>
+                    <legend className="mb-2 text-body-md text-(--color-text-primary)">Delivery days</legend>
+                    <ToggleGroup type="multiple" variant="outline" size="sm" spacing={1} aria-label="Delivery days" className="flex-wrap" value={(d.delivery ?? DEFAULT_DELIVERY).days.map(String)} onValueChange={(days) => set({ ...d, delivery: { ...(d.delivery ?? DEFAULT_DELIVERY), days: days.map(Number).sort() } })}>
+                      {[1, 2, 3, 4, 5, 6, 0].map((n) => <ToggleGroupItem key={n} value={String(n)}>{WEEKDAYS[n]}</ToggleGroupItem>)}
+                    </ToggleGroup>
+                    <p className="mt-2 text-body-sm text-(--color-text-secondary)">Pick none if they deliver any day. Suggested orders cover what’s used until the delivery.</p>
+                    <NumberInput className="mt-4" width={280} label="Days from ordering to delivery, at least" integer min={0} max={MAX_NOTICE} value={(d.delivery ?? DEFAULT_DELIVERY).notice} onChange={(notice) => set({ ...d, delivery: { ...(d.delivery ?? DEFAULT_DELIVERY), notice } })} />
+                  </fieldset>
                   <fieldset>
                     <legend className="mb-2 text-body-md text-(--color-text-primary)">Prices in dollars</legend>
                     <div className="grid gap-4 sm:grid-cols-2">

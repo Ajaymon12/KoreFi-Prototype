@@ -74,7 +74,7 @@ export function approvalsTab(stocks: OutletStock[], tz: string, unshared = ""): 
       const what = got ? got.amount : !l?.cases ? "" : order ? "Not ordered" : `${state} (${casesText(l, l.cases)} suggested)`;
       rows.push([outlet, i.name, describe(i.name), got?.count ?? i.count ?? "", i.low ?? "", what, price == null ? "" : money(price), got && price != null ? money(price * got.cases) : "", got?.supplier ?? itemOf(i.name)?.supplier ?? "", got ? order!.by : "", got ? when(order!.at) : ""]);
     }
-    rows.push([outlet, "Order total", "", "", "", stock.id && !order && !lines.some((l) => l.cases) ? "Nothing is low" : "", "", order ? money(total) : "", "", "", ""]);
+    rows.push([outlet, "Order total", "", "", "", stock.id && !order && !lines.some((l) => l.cases) ? "Nothing to order" : "", "", order ? money(total) : "", "", "", ""]);
   }
   return { tab: "Manager approvals", index: 1, rows, header: [0], widths: [150, 200, 220, 90, 90, 290, 160, 140, 150, 140, 210] };
 }

@@ -6,10 +6,11 @@
 import { useEffect, useState } from "react";
 import { ChevronDown, ChevronLeft, Minus, Plus, SquarePen } from "lucide-react";
 import { asset } from "@/lib/asset";
-import { after, casesText, firstName, isSample, orderLines, type ManagerState, type OrderLine } from "@/lib/moncafe/managerPractice";
+import { after, casesText, firstName, isSample, orderLines, whyText, type ManagerState, type OrderLine } from "@/lib/moncafe/managerPractice";
+import { dayText } from "@/lib/moncafe/delivery";
 import { draftMessage, MAX_SUBJECT, MAX_TEXT, money, packText, priceOf, totalOf, type OrderMessage } from "@/lib/moncafe/orderMessage";
 import { NEXT } from "@/lib/moncafe/demoLock";
-import { isLowLine, type OutletStock } from "@/lib/moncafe/stock";
+import type { OutletStock } from "@/lib/moncafe/stock";
 import type { VendorsView } from "@/lib/moncafe/vendors";
 import { COUNT_ITEMS } from "@/lib/moncafe/stockList";
 import { Done, Muted } from "./ManagerShifts";
@@ -23,9 +24,9 @@ const VENDORS = [...new Set(COUNT_ITEMS.map((i) => i.supplier).filter(Boolean))]
 const CHANNELS = [["Email", "email", "#f5660a"], ["WhatsApp", "whatsapp", ""], ["iMessage", "imessage", "#34c759"]] as const;
 const box = "w-full rounded-[12px] border border-[#c7c7c7] bg-[#f7f5f3] px-4 focus:border-[#1f1c1a] focus:outline-none";
 
-/** What's there now, what the order adds, and the minimum as a line. */
+/** On the delivery day: what's left by then, what the order adds, and the minimum as a line. */
 function Level({ l, n }: { l: OrderLine; n: number }) {
-  const now = l.line.count!;
+  const left = after(l, 0);
   const then = after(l, n);
   const full = Math.max(then, l.line.low ?? 0, 1) / 0.875;
   const at = (x: number) => `${(x / full) * 100}%`;
@@ -33,7 +34,7 @@ function Level({ l, n }: { l: OrderLine; n: number }) {
     <div aria-hidden className="relative h-[14px]">
       <span className="absolute inset-x-0 top-[3px] h-2 rounded bg-[#f4e6db]" />
       <span className="absolute top-[3px] left-0 h-2 rounded bg-[#f5660a]" style={{ width: at(then) }} />
-      <span className="absolute top-[3px] left-0 h-2 rounded bg-[#d9a878]" style={{ width: at(now) }} />
+      <span className="absolute top-[3px] left-0 h-2 rounded bg-[#d9a878]" style={{ width: at(left) }} />
       {l.line.low != null && <span className="absolute top-0 h-[14px] w-0.5 rounded-[1px] bg-[#1f1c1a]" style={{ left: at(l.line.low) }} />}
     </div>
   );
@@ -108,7 +109,7 @@ export function OrderScreen({ s, stock, onSeen, approve, onBack }: { s: ManagerS
   const total = money(totalOf(lines));
   const vendor = pick || [...new Set(real ? real.lines.map((l) => l.supplier) : chosen.map((l) => l.supplier))].join(" and ") || VENDORS[0];
   const items = `${chosen.length} ${chosen.length === 1 ? "item" : "items"}`;
-  const still = all.filter((l) => isLowLine(l.line) && after(l, picked[l.line.key] ?? 0) < l.line.low!).length;
+  const still = all.filter((l) => l.line.low != null && after(l, picked[l.line.key] ?? 0) < l.line.low).length;
   const message = edited ?? draftMessage({ outlet: stock.outlet, restaurant: RESTAURANT, supplier: vendor, by: s.name, lines, date: new Date() });
   const sample = isSample(stock);
   /** Where a real email goes. "": it doesn't. */
@@ -154,9 +155,9 @@ export function OrderScreen({ s, stock, onSeen, approve, onBack }: { s: ManagerS
             <div className="border-b border-[#ede7e2] pb-3">
               <p className="text-[13px] text-[#6f6f6f]">Order total</p>
               <p className="text-[34px] leading-tight font-medium tabular-nums" aria-live="polite">{total}</p>
-              <p className="text-[14px] text-[#6f6f6f]">{items}{order ? "" : still ? `. ${still} still below the minimum` : ". Nothing stays below the minimum"}</p>
+              <p className="text-[14px] text-[#6f6f6f]">{items}{order ? "" : still ? `. ${still} below the minimum after delivery` : ". Nothing is below the minimum after delivery"}</p>
             </div>
-            <Vendor name={vendor} detail={`By email${email || to ? `, ${email?.to ?? to}` : ""}`} />
+            <Vendor name={vendor} detail={`${real?.arrives ? `Arrives ${dayText(real.arrives)}. ` : ""}By email${email || to ? `, ${email?.to ?? to}` : ""}`} />
           </section>
           <section className={staff.list}>
             {shown.map((l) => {
@@ -170,7 +171,7 @@ export function OrderScreen({ s, stock, onSeen, approve, onBack }: { s: ManagerS
                     <Picture name={l.line.name} />
                     <span className="flex min-w-0 flex-1 flex-col gap-0.5">
                       <span className="text-[15px] leading-[21px] font-medium">{l.line.name}</span>
-                      <span className="text-[13px] leading-[18px] text-[#6f6f6f]">{l.line.count} now{n ? `, ${after(l, n)} after` : ""}</span>
+                      <span className="text-[13px] leading-[18px] text-[#6f6f6f]">{l.line.count} now, about {after(l, n)} after</span>
                     </span>
                     <RoundButton aria-label={`Less ${l.line.name.toLowerCase()}`} disabled={!n} onClick={() => change(l, -1)}><Minus size={18} /></RoundButton>
                     <span className="min-w-[48px] text-center text-[15px]" aria-live="polite">{casesText(l, n)}</span>
@@ -178,6 +179,7 @@ export function OrderScreen({ s, stock, onSeen, approve, onBack }: { s: ManagerS
                   </div>
                   <div className="flex flex-col gap-2 pl-[42px]">
                     <Level l={l} n={n} />
+                    <p className="text-[13px] leading-[18px] text-[#6f6f6f]">{whyText(l)}</p>
                     <p className="flex items-center justify-between gap-2 text-[13px] text-[#6f6f6f]"><span>{l.each > 1 ? `Case of ${l.each}` : `1 ${l.line.unit}`}{price != null && `, ${money(price)} each`}</span><span className="text-[15px] font-medium text-[#1f1c1a] tabular-nums">{cost}</span></p>
                   </div>
                 </div>

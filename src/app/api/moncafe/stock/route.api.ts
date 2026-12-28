@@ -47,7 +47,8 @@ export async function POST(req: Request) {
     if (f.get("only") === "live") return Response.json({ sheet: await withOrg(me.org, () => liveCountSheet(c, by, new Date())) });
     if (f.get("only") === "sheet") return Response.json({ sheet: await withOrg(me.org, () => finalCountSheet(c, by, new Date())) });
     const { at, to, sheet } = await withOrg(me.org, async () => {
-      const stock = await shareCount(c, by, new Date());
+      // With when an order would arrive: the alert and the email say what to order.
+      const [stock] = await priced([await shareCount(c, by, new Date())]);
       // Who can see it now, by name. The count is saved either way.
       const managers = !dbConfigured() ? Promise.resolve([]) : listPeople().then((all) => all.filter((p) => p.role === "manager" && worksAt(p, stock.outlet)).map((p) => p.name.split(" ")[0]), () => []);
       const [names, sheet] = await Promise.all([managers, updateCountSheet(stock.outlet), tellManagers(stock, me, siteOf(req)), emailManagers(stock, me, siteUrl(req))]);

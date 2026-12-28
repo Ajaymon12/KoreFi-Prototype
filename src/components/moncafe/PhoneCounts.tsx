@@ -3,8 +3,9 @@
 // Part of Stock & orders (InventoryDashboard), laid out like it. Report only: approving is done on the phone.
 import { CardTray, SearchBox, bad, good, grid, gridTable, headRowOf, nameCellOf, reportCard, rowCls, useScrolled } from "@/components/finance/reportParts";
 import { isLowLine, orderOf, sentText, type OutletStock, type StockLine } from "@/lib/moncafe/stock";
-import { after, casesText, orderLines } from "@/lib/moncafe/managerPractice";
+import { after, casesText, needsOrder, orderLines, whyText } from "@/lib/moncafe/managerPractice";
 import { cn } from "@/lib/utils";
+import { dayText } from "@/lib/moncafe/delivery";
 import { useDemoLock } from "@/lib/moncafe/demoLock";
 import { useState } from "react";
 
@@ -18,7 +19,6 @@ const when = (iso: string) => {
   const time = t.toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit" });
   return isToday(iso) ? `today at ${time}` : `${t.toLocaleDateString("en-US", { month: "short", day: "numeric" })} at ${time}`;
 };
-const lowsOf = (o: OutletStock) => o.items.filter(isLowLine);
 const outletsText = (n: number) => `${n} ${n === 1 ? "outlet" : "outlets"}`;
 
 function status(i: StockLine): { label: string; tone?: string } {
@@ -39,7 +39,7 @@ function OutletCount({ o, items, scrolled }: { o: OutletStock; items: StockLine[
       <div className="flex flex-wrap items-baseline gap-x-2 px-4">
         <h2 className="text-heading-sm text-(--color-text-primary)">{o.outlet}</h2>
         <span className="text-body-sm text-(--color-text-secondary)">
-          Counted by {o.by}, {when(o.at)}, {o.counted} of {o.items.length} items. {order ? `Order approved by ${order.by}, ${when(order.at)}. ${sentText(order, locked)}.` : lowsOf(o).length ? "Waiting for a manager to approve the order." : "Nothing is low."}
+          Counted by {o.by}, {when(o.at)}, {o.counted} of {o.items.length} items. {order ? `Order approved by ${order.by}, ${when(order.at)}. ${sentText(order, locked)}.${order.arrives ? ` Arrives ${dayText(order.arrives)}.` : ""}` : needsOrder(o) ? "Waiting for a manager to approve the order." : "Nothing to order."}
         </span>
         {o.notes.length > 0 && <p className="w-full text-body-sm text-(--color-text-primary)">Notes from staff: {o.notes.join("; ")}</p>}
       </div>
@@ -53,6 +53,7 @@ function OutletCount({ o, items, scrolled }: { o: OutletStock; items: StockLine[
               <th className={figure}>Buffer (minimum)</th>
               <th className={cell}>Status</th>
               <th className={cell}>Suggested order</th>
+              <th className={cell}>Why</th>
               <th className={cell}>Approved order</th>
               <th className={figure}>After delivery</th>
             </tr>
@@ -76,8 +77,9 @@ function OutletCount({ o, items, scrolled }: { o: OutletStock; items: StockLine[
                   <td className={figure}>{i.low ?? "–"}</td>
                   <td className={cn(cell, s.tone)}>{s.label}</td>
                   <td className={cell}>{line?.cases ? casesText(line, line.cases) : ""}</td>
+                  <td className={cell}>{line?.cases ? whyText(line) : ""}</td>
                   <td className={cell}>{approved?.amount ?? ""}</td>
-                  <td className={figure}>{then == null ? "" : `${then} ${then === 1 ? i.unit : i.units}`}</td>
+                  <td className={figure}>{then == null ? "" : `About ${then} ${then === 1 ? i.unit : i.units}`}</td>
                 </tr>
               );
             })}
@@ -99,7 +101,7 @@ export function PhoneCounts({ stocks, problem }: { stocks: OutletStock[]; proble
   });
   const lows = shown.flatMap(({ o, items }) => items.filter(isLowLine).map((i) => ({ o, i })));
   const outlets = shown.map((x) => x.o);
-  const waiting = outlets.filter((o) => lowsOf(o).length && !orderOf(o));
+  const waiting = outlets.filter((o) => needsOrder(o) && !orderOf(o));
   const approved = outlets.filter((o) => orderOf(o));
   const today = outlets.filter((o) => isToday(o.at));
   return (
