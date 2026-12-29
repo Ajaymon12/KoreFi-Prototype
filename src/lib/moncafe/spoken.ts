@@ -2,7 +2,7 @@
 // Shared: the server saves what it reads (server/countCall), and the phone shows the numbers while they're still talking.
 
 import { langOf, toEnglish, type Lang } from "./languages";
-import { matchName, toCountUnits, type StockItem } from "./inventory";
+import { gramsIn, matchName, toCountUnits, type Packs, type StockItem } from "./inventory";
 
 export const UNIT_RE = "cases?|boxe?s?|packs?|gallons?|gal|cartons?|bags?|tins?|liters?|litres?|lbs?|pounds?|kgs?|kilos?|kilograms?|grams?|grammes?|g|millilit(?:er|re)s?|ml|oz|ounces?|quarts?|cups?|pints?|floz|units?|bundles?|bunch(?:es)?|each|pieces?|pcs?";
 export const ALIASES: Record<string, string> = { coffee: "espresso", bean: "espresso", avo: "avocado", coriander: "cilantro", chili: "chilli", chile: "chilli", chillie: "chilli", chilie: "chilli" };
@@ -11,7 +11,10 @@ export const ALIASES: Record<string, string> = { coffee: "espresso", bean: "espr
  * `loose`: singles on top of the cases ("4 cases plus 7"), or missing from them ("4 cases minus 8", -8). `how`: they said it's more ("two more tofu"), or the right number ("no, two").
  * `place`: where it was counted, because the same item is often kept in more than one place.
  */
-export type Said = { item: StockItem; qty: number; unit: string; keep: boolean; loose?: number; how?: "add" | "set"; place?: string };
+export type Said = { item: StockItem; qty: number; unit: string; keep: boolean; loose?: number; how?: "add" | "set"; place?: string; /** Which packs, when they said the sizes. */ packs?: Packs };
+
+/** "5 fried shallot", when it comes in more than one pack size: nobody can tell how much that is. None is none, and a case is on the list. */
+export const needsSize = (s: Said) => !!s.item.sizes && !s.keep && s.qty > 0 && (!s.unit || /^(?:units?|packs?|bags?|each|pieces?|pcs?)$/.test(s.unit));
 
 /** What was said as count units: cases and singles added up, "300 g" as 1 unit. Null: a unit that doesn't fit the item. */
 export function inCountUnits(s: Said): number | null {
@@ -58,7 +61,7 @@ const lastCounted = (run: string) => {
 const part = (w: string) => (/3 quarters/.test(w) ? 0.75 : /half/.test(w) ? 0.5 : /quarter/.test(w) ? 0.25 : /2 thirds/.test(w) ? 0.67 : 0.33);
 
 /** "a hundred and fifty" → "150", "twenty-four" → "24", "two and a half" → "2.5", "a dozen" → "12". */
-export function digits(text: string): string {
+export function digits(text: string, /** "5 packs of 300 g" stays as it is. */ sized = false): string {
   let t = text.toLowerCase().replace(/[’‘]/g, "'");
   for (const [from, to] of SOUNDS) t = t.replace(from, to);
   return t
@@ -110,7 +113,7 @@ export function digits(text: string): string {
     // "3 rows of 4".
     .replace(/(?<![\d.])(\d+(?:\.\d+)?) ?(?:(?:rows?|stacks?|layers?|shelves) (?:of|by)|by|times|x) ?(\d+(?:\.\d+)?)\b/g, (_, a: string, b: string) => String(hundredths(Number(a) * Number(b))))
     // "2 jars of 8 ounces": not always the pack on the list.
-    .replace(new RegExp(`\\b(\\d+(?:\\.\\d+)?) (?:jars?|bottles?|tubs?|containers?|packs?|packets?|bags?|blocks?|cans?|units?) of (\\d+(?:\\.\\d+)?) ?(${WEIGHT})\\b`, "g"), (_, n: string, size: string, unit: string) => `${Math.round(Number(n) * Number(size) * 100) / 100} ${unit}`)
+    .replace(sized ? /(?!)/g : new RegExp(`\\b(\\d+(?:\\.\\d+)?) (?:jars?|bottles?|tubs?|containers?|packs?|packets?|bags?|blocks?|cans?|units?) of (\\d+(?:\\.\\d+)?) ?(${WEIGHT})\\b`, "g"), (_, n: string, size: string, unit: string) => `${Math.round(Number(n) * Number(size) * 100) / 100} ${unit}`)
     .replace(/\b(\d+(?:\.\d+)?) (?:jars?|bottles?|tubs?|blocks?|containers?|jugs?|packets?|cans?|heads?)\b/g, "$1 units")
     .replace(/\b(\d+(?:\.\d+)?) sacks?\b/g, "$1 bags")
     .replace(new RegExp(`\\b(\\d+(?:\\.\\d+)?) more (${UNIT_RE})\\b`, "g"), "$1 $2 more")
@@ -184,6 +187,82 @@ export function fits(words: string, items: StockItem[]) {
   return { same, odd: said.some((w) => !same.some((i) => wordsOf(i.name).includes(w))) };
 }
 
+const HOLDER = "(?:jars?|bottles?|tubs?|containers?|packs?|packets?|bags?|units?|ones?)";
+const AMOUNT = "(\\d+(?:\\.\\d+)?)";
+/** A pack size in words, as grams: "300", "300 g", "1 kilo", "the small ones". */
+const sizeRe = (sizes: number[]) => `(?:(${sizes.join("|")})(?: ?(?:grams?|g))?|(${sizes.filter((s) => s % 1000 === 0).map((s) => s / 1000).join("|") || "(?!)"}) ?(?:kilos?|kilograms?|kgs?)|(big|bigger|large|larger)|(small|smaller|little))\\b`;
+const sizeOfMatch = (sizes: number[], [g, kg, big, small]: (string | undefined)[]) => (g ? Number(g) : kg ? Number(kg) * 1000 : big ? sizes[0] : small ? sizes.at(-1)! : NaN);
+/**
+ * "2 big and 5 small fried shallot", "5 of the 300 grams": put as one weight, "3500 g", for an item that comes in more than one
+ * pack size. `packs`: which ones, in the order they come. Null: no such item in it.
+ */
+function inSizes(text: string, items: StockItem[], current?: StockItem): { t: string; packs: Packs[] } | null {
+  if (!items.some((i) => i.sizes)) return null;
+  const parts = digits(text, true).split(/([,;\n?!]|\.(?!\d)|\band\b|\bthen\b|\bplus\b)/);
+  const named = parts.map((p, i) => (i % 2 ? undefined : itemOf(p.replace(/\b(?:big|bigger|large|larger|small|smaller|little)\b/g, " "), items)));
+  if (!current?.sizes && !named.some((i) => i?.sizes)) return null;
+  const packs: Packs[] = [];
+  /** The part the item's weight so far is in, for "2 big and 5 small". */
+  let open: { at: number; packs: Packs } | undefined;
+  let owner = current?.sizes ? current : undefined;
+  for (let i = 0; i < parts.length; i += 2) {
+    if (!parts[i].trim()) continue;
+    const next = named.slice(i + 1).find((x) => x);
+    const mine = named[i] ?? (owner?.sizes ? owner : next?.sizes && !parts.slice(i, named.indexOf(next)).some((p) => /[;.\n?!]/.test(p) && !/\d/.test(p)) ? next : owner);
+    if (named[i] && open && named[i] !== owner && owner) open = undefined;
+    owner = mine;
+    if (!mine?.sizes) {
+      open = undefined;
+      continue;
+    }
+    const here: Packs = {};
+    const add = (n: string, size: number) => ((here[size] = (here[size] ?? 0) + Number(n)), " \ue200 ");
+    const size = sizeRe(mine.sizes);
+    const rest = parts[i]
+      .replace(new RegExp(`${AMOUNT} ?(more )?(?:x |${HOLDER} ?)?(?:of (?:them |those )?)?(?:(?:are|is|in) )?(?:the )?${size}(?: ${HOLDER}\\b)?`, "g"), (_, n: string, more: string | undefined, ...m: string[]) => `${more ?? ""}${add(n, sizeOfMatch(mine.sizes!, m))}`)
+      // Any other size, said in full: "2 packs of 500 g".
+      .replace(new RegExp(`${AMOUNT} ${HOLDER} of (?:the )?${AMOUNT} ?(grams?|g|kilos?|kgs?|lbs?|pounds?|oz|ounces?)\\b`, "g"), (_, n: string, w: string, u: string) => add(n, Math.round(toCountUnits(mine, Number(w), u)! * mine.per)))
+      // "The big ones 2", "1000 gram packs 2".
+      .replace(new RegExp(`(?<![\\d.] ?)\\b(?:the )?${size}( ${HOLDER})? ${AMOUNT}\\b(?! ?(?:grams?|g|kilos?|kgs?)\\b)`, "g"), (all, ...m: string[]) => ((m[0] || m[1]) && !m[4] ? all : add(m[5], sizeOfMatch(mine.sizes!, m))));
+    if (!Object.keys(here).length) {
+      if (/\d|\b(?:no|sorry|actually|wait|i mean|make|change)\b/.test(parts[i])) open = undefined;
+      continue;
+    }
+    // "2 big and 5 small" is one count. "2 big, no, 3 big" isn't.
+    const words = rest.replace(/\ue200/g, " ");
+    if (open && !named[i] && !/\b(?:no|not|sorry|actually|wait|i mean|make|change|more|add|another)\b/.test(words) && !/\d/.test(words)) {
+      for (const [k, n] of Object.entries(here)) open.packs[k] = (open.packs[k] ?? 0) + n;
+      parts[i] = rest.replace(/\ue200/g, " ");
+      parts[i - 1] = " ";
+      continue;
+    }
+    // "2 big and 5 small fried shallot": the name comes with the second one.
+    if (open && named[i] && !named[open.at]) {
+      for (const [k, n] of Object.entries(here)) open.packs[k] = (open.packs[k] ?? 0) + n;
+      parts[i] = rest.replace(/\ue200/g, " ");
+      parts[i - 1] = " ";
+      continue;
+    }
+    packs.push(here);
+    let first = true;
+    parts[i] = rest.replace(/\ue200/g, () => (first ? ((first = false), `\ue201${packs.length - 1}\ue202`) : " "));
+    open = { at: i, packs: here };
+  }
+  if (!packs.length) return null;
+  const t = parts.join("").replace(/\ue201(\d+)\ue202/g, (_, i: string) => ` ${gramsIn(packs[Number(i)])} g `).replace(/ +/g, " ").trim();
+  return { t, packs };
+}
+
+/** The one pack size an answer names: "300", "the small ones", "they're all 1 kilo", "500 grams". Undefined: none, or more than one. */
+export function sizeIn(text: string, item: StockItem): number | undefined {
+  const t = digits(text).replace(/\b(big|bigger|large|larger|small|smaller|little) 1\b/g, "$1");
+  const found = [...t.matchAll(new RegExp(`(?<![\\d.])${sizeRe(item.sizes!)}`, "g"))].map((m) => sizeOfMatch(item.sizes!, m.slice(1)));
+  if (found.length) return new Set(found).size === 1 ? found[0] : undefined;
+  const other = new RegExp(`${AMOUNT} ?(${WEIGHT})\\b`).exec(t);
+  const g = other && toCountUnits(item, Number(other[1]), other[2]);
+  return g && !/\b(?:total|in all|altogether)\b/.test(t) ? Math.round(g * item.per) : undefined;
+}
+
 /** Reads counts said in any order. `current`: the item just asked about, which wins when a name fits two ("milk"). */
 export function readSpoken(text: string, items: StockItem[], current?: StockItem): Heard {
   const list = current ? [current, ...items.filter((i) => i !== current)] : items;
@@ -199,7 +278,8 @@ export function readSpoken(text: string, items: StockItem[], current?: StockItem
     const words = p.replace(/\d+(?:\.\d+)?/g, " ").replace(FILLER, " ").replace(/[^a-z\s]/g, " ").trim();
     return { words, item: /[a-z]{3,}/.test(words) ? matchName(words, list, (i) => i.name, ALIASES) : undefined };
   };
-  const t = joinCases(forUs(digits(text)), !current)
+  const sized = inSizes(text, items, current);
+  const t = joinCases(forUs(digits(sized?.t ?? text)), !current)
     .replace(GONE_86, "$1 0 ")
     .replace(PLACES, (_, a?: string, b?: string) => ` ${String.fromCharCode(0xe100 + places.push(placeKey((a ?? b)!)) - 1)} `)
     .replace(/\bplus\b/g, ", more ")
@@ -260,6 +340,10 @@ export function readSpoken(text: string, items: StockItem[], current?: StockItem
     }
   }
   out.waiting = waiting;
+  for (const s of sized ? out.said : []) {
+    const p = s.item.sizes && /^g/.test(s.unit) && sized!.packs.find((x) => Math.abs(gramsIn(x) - s.qty) < 0.01);
+    if (p) s.packs = p;
+  }
   // Said twice in one go: the last one, unless it's more of it or in another place.
   out.said = out.said.filter((s, i) => !out.said.slice(i + 1).some((x) => x.item === s.item && x.how !== "add" && (x.place ?? "") === (s.place ?? "")));
   return out;
@@ -281,6 +365,8 @@ export function countsIn(text: string, items: StockItem[], asking?: string, lang
   const all: Said[] = [...said, ...(named && bare.length === 1 && !said.length ? [{ item: named, ...bare[0], keep: false }] : [])];
   const now: Record<string, number> = {};
   for (const s of all) {
+    // KoreFi asks which size first.
+    if (needsSize(s)) continue;
     const n = inCountUnits(s);
     if (n != null) now[s.item.key] = round(s.item.key in now && s.how !== "set" ? now[s.item.key] + n : n);
   }

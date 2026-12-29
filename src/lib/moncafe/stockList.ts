@@ -17,11 +17,12 @@ const CAFE = [
 // "keep" or "shelf", so the desktop's Inventory agent still doesn't reorder these; the phone app's order does (managerPractice, suggest).
 // "Uses a day" is a rough average from the Tennessee outlet's daily counts, one day to the next, leaving out days it went up.
 // Fried garlic had only 9 such days. Other outlets start with the same numbers.
+// "Also in" is another pack size it has come in: the count asks which one when they don't say, and shows grams.
 // Not confirmed: elsewhere fried shallot is written as 227 g and fried garlic as 8 oz.
 const SJ_DISTRIBUTOR = [
   // 560 oz is 35 lb, the usual jug of frying oil: a weight, not fluid ounces.
   "Vegetable oil: unit (560 oz / 35 lb), single, SJ Distributor, low under 2, uses 0.8 a day, check over 6, on Main 1",
-  "Fried shallot: unit (1000 g), case of 12, SJ Distributor, low under 2, uses 1.8 a day, check over 40, on Main 2",
+  "Fried shallot: unit (1000 g), also in 300 g, case of 12, SJ Distributor, low under 2, uses 1.8 a day, check over 40, on Main 2",
   "Fried garlic: unit (300 g), case of 12, SJ Distributor, low under 3, uses 3.1 a day, check over 30, on Main 2",
   "Ground pork: bag (10 lb), single, SJ Distributor, low under 2, uses 0.3 a day, check over 14, in Freezer",
   "Tofu: unit (1 lb), case of 12, SJ Distributor, low under 20, uses 10.6 a day, check over 45, in Refrigerator",

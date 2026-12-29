@@ -5,7 +5,7 @@
 import type { Knowledge } from "./knowledge";
 
 /** One counted item. `per`: how much of the base unit one count unit holds (fl oz for volume, grams for weight, 1 for each). */
-export type StockItem = { key: string; name: string; unit: string; kind: "vol" | "wt" | "each"; per: number; pack: number; keep: number; shelf: number | null; supplier: string; price: number | null; /** Where it's kept. */ place?: string; /** Fewer than this is low. */ low?: number; /** More than this is checked when it's counted. */ high?: number; /** Count units used in a day, roughly. */ use?: number };
+export type StockItem = { key: string; name: string; unit: string; kind: "vol" | "wt" | "each"; per: number; pack: number; keep: number; shelf: number | null; supplier: string; price: number | null; /** Where it's kept. */ place?: string; /** Fewer than this is low. */ low?: number; /** More than this is checked when it's counted. */ high?: number; /** Count units used in a day, roughly. */ use?: number; /** Grams in each pack it comes in, biggest first, when that changes between deliveries. The count is still kept in count units; what's said and shown is grams. */ sizes?: number[] };
 /** `lead`: days from ordering to delivery. `cutoff`: order by, minutes from midnight. `orderDays`: null = every day. */
 export type SupplierRule = { name: string; lead: number; cutoff: number | null; orderDays: number[] | null; note: string };
 /** One menu item and the stock it uses, in each item's count unit. */
@@ -99,8 +99,26 @@ export function unitName(item: StockItem, n = 2): string {
   if (u === "each") return "";
   return n === 1 ? u : u.endsWith("s") ? u : `${u}s`;
 }
-/** "6 gallons", "20 butter croissants" (each items read as their name). */
-export const amountText = (item: StockItem, n: number) => `${fmtNum(n)}${unitName(item, n) ? ` ${unitName(item, n)}` : ""}`;
+/** "6 gallons", "20 butter croissants" (each items read as their name). In grams when it comes in more than one pack size: "3,500 grams". */
+export const amountText = (item: StockItem, n: number) => (item.sizes ? `${gramsText(n * item.per)} grams` : inUnits(item, n));
+/** The same in count units, whatever the item. */
+export const inUnits = (item: StockItem, n: number) => `${fmtNum(n)}${unitName(item, n) ? ` ${unitName(item, n)}` : ""}`;
+/** Only the number, where the item says the rest. */
+export const shortAmount = (item: StockItem, n: number) => (item.sizes ? amountText(item, n) : fmtNum(n));
+/** 3500 → "3,500". */
+export const gramsText = (g: number) => Math.round(g).toLocaleString("en-US");
+/** How many of each pack size, by grams: { 1000: 2, 300: 5 }. */
+export type Packs = Record<string, number>;
+export const gramsIn = (p: Packs) => Object.entries(p).reduce((g, [size, n]) => g + Number(size) * n, 0);
+/** The packs an amount could be made of, when nobody said: whole ones if that fits, the biggest first. */
+export function packsFor(sizes: number[], g: number): Packs {
+  const [big, small] = sizes;
+  for (let n = Math.floor(g / big + 1e-9); n >= 0; n--) {
+    const m = (g - n * big) / small;
+    if (Math.abs(m - Math.round(m)) < 1e-6) return { [big]: n, [small]: Math.round(m) };
+  }
+  return { [big]: Math.round((g / big) * 100) / 100, [small]: 0 };
+}
 /** One decimal, or two when that's exactly the number: 0.25 of a bag stays 0.25. */
 export const fmtNum = (n: number) => (Math.abs(n * 100 - Math.round(n * 100)) < 1e-6 ? String(Math.round(n * 100) / 100) : n.toFixed(1).replace(/\.0$/, ""));
 /** "10 lb": what one count unit holds, when the note says. */
@@ -126,6 +144,7 @@ export function stockItemsOf(k: Pick<Knowledge, "stockItems">): StockItem[] {
       else if ((m = /^shelf(?: max| space)?\s*(\d+)/i.exec(part))) item.shelf = Number(m[1]);
       else if ((m = /\$\s*(\d+(?:\.\d+)?)/.exec(part))) item.price = Number(m[1]);
       else if (/^single$/i.test(part)) item.pack = 1;
+      else if ((m = /^also (?:comes )?in (\d+) g$/i.exec(part)) && item.kind === "wt") item.sizes = [...(item.sizes ?? [item.per]), Number(m[1])].sort((a, b) => b - a);
       else if (i > 0 && (m = /^(?:in|on) (?:the )?(.+)/i.exec(part))) item.place = m[1];
       else if (i === 0) Object.assign(item, { unit: part }, sizeOf(part));
       else if (!item.supplier) item.supplier = part;

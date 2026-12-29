@@ -39,7 +39,7 @@ export function withCount(old: OutletStock | null, c: StockCount, by: string, at
       const counted = i.key in c.counts;
       // Sharing the same count again only corrects it: the number before is still the one from the count before.
       const was = !counted || (again && had?.at === old!.at) ? (had?.was ?? null) : (had?.count ?? null);
-      return { key: i.key, name: i.name, unit: unitName(i, 1), units: unitName(i), place: i.place ?? "", low: i.low ?? null, count: counted ? c.counts[i.key] : (had?.count ?? null), at: counted ? at : (had?.at ?? ""), was, na: i.key in (c.na ?? {}) };
+      return { key: i.key, name: i.name, unit: unitName(i, 1), units: unitName(i), place: i.place ?? "", low: i.low ?? null, count: counted ? c.counts[i.key] : (had?.count ?? null), at: counted ? at : (had?.at ?? ""), was, na: i.key in (c.na ?? {}), ...(i.sizes && { grams: i.per }) };
     }),
   };
 }

@@ -5,7 +5,7 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { Check, ChevronLeft, Keyboard, Mic, MicOff, Phone, X } from "lucide-react";
 import { asset } from "@/lib/asset";
-import { isLow, settled, zonesOf, type CountCallReply } from "@/lib/moncafe/countCall";
+import { countText, isLow, settled, zonesOf, type CountCallReply } from "@/lib/moncafe/countCall";
 import { itemName, screenWord, unitWord, zoneName, type Lang } from "@/lib/moncafe/languages";
 import { countsIn } from "@/lib/moncafe/spoken";
 import { COUNT_ITEMS } from "@/lib/moncafe/stockList";
@@ -154,7 +154,9 @@ export function CountCard({ reply, hearing, onOpen }: { reply: CountCallReply; h
   const { lang } = reply;
   // A second number for something counted may be more of it, so that one waits for the server.
   // The server's number takes over once it has these words.
-  const soon = hearing && hearing.trim() !== reply.heard ? countsIn(hearing, COUNT_ITEMS, reply.asking, reply.lang) : {};
+  const soon = hearing && hearing.trim() !== reply.heard ? countsIn(hearing, COUNT_ITEMS, reply.whichSize == null ? reply.asking : "", reply.lang) : {};
+  // What they're saying is which pack size: the server puts the two together.
+  if (reply.whichSize != null) delete soon[reply.asking];
   const items = reply.items.map((i) => (i.key in soon && i.count == null ? { ...i, count: soon[i.key], odd: null, na: false } : i));
   const left = items.filter((i) => !settled(i));
   // Only at the end: until then it would interrupt.
@@ -184,13 +186,13 @@ export function CountCard({ reply, hearing, onOpen }: { reply: CountCallReply; h
                   const n = i.count ?? i.odd;
                   const blank = n == null && !i.na;
                   return (
-                    <button key={i.key} type="button" aria-label={i.na ? `${i.name}, not today. Change it` : n == null ? `${i.name}, not counted yet. Type it` : `Change ${i.name}, ${n}${i.odd != null ? ", KoreFi will check this one" : ""}`} onClick={() => onOpen(i.key)} className="flex flex-col items-center gap-1 self-start">
+                    <button key={i.key} type="button" aria-label={i.na ? `${i.name}, not today. Change it` : n == null ? `${i.name}, not counted yet. Type it` : `Change ${i.name}, ${countText(i, n)}${i.odd != null ? ", KoreFi will check this one" : ""}`} onClick={() => onOpen(i.key)} className="flex flex-col items-center gap-1 self-start">
                       <span className={staff.slot} data-now={now || undefined} data-left={i.na || (blank && !now && !reply.listing) || undefined}>
                         <Picture name={i.name} size={42} />
-                        {n != null && <span className={staff.number} data-odd={i.odd != null || undefined}>{n}</span>}
+                        {n != null && <span className={staff.number} data-odd={i.odd != null || undefined}>{countText(i, n)}</span>}
                       </span>
                       <span className={`text-center text-[13px] leading-[18px] ${now ? "font-medium text-[#b84a06]" : blank && !reply.listing ? "text-[#6f6f6f]" : ""}`}>{itemName(i.name, lang)}</span>
-                      {(i.na || i.units || i.size) && <span className="-mt-0.5 text-center text-[12px] leading-4 text-[#6f6f6f]">{i.na ? screenWord("na", lang) : i.size ? `${unitWord(i.unit || "each", lang)}, ${i.size}` : unitWord(i.units, lang)}</span>}
+                      {(i.na || i.units || i.size) && <span className="-mt-0.5 text-center text-[12px] leading-4 text-[#6f6f6f]">{i.na ? screenWord("na", lang) : i.packs ? screenWord("sizes", lang).replace("2", String(i.packs.sizes.length)) : i.size ? `${unitWord(i.unit || "each", lang)}, ${i.size}` : unitWord(i.units, lang)}</span>}
                     </button>
                   );
                 })}

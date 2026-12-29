@@ -171,7 +171,7 @@ export function OrderScreen({ s, stock, onSeen, approve, onBack }: { s: ManagerS
                     <Picture name={l.line.name} />
                     <span className="flex min-w-0 flex-1 flex-col gap-0.5">
                       <span className="text-[15px] leading-[21px] font-medium">{l.line.name}</span>
-                      <span className="text-[13px] leading-[18px] text-[#6f6f6f]">{l.line.count} now, about {after(l, n)} after</span>
+                      <span className="text-[13px] leading-[18px] text-[#6f6f6f]">{l.line.grams ? `${amount(l.line, l.line.count!)} now, about ${amount(l.line, after(l, n))} after` : `${l.line.count} now, about ${after(l, n)} after`}</span>
                     </span>
                     <RoundButton aria-label={`Less ${l.line.name.toLowerCase()}`} disabled={!n} onClick={() => change(l, -1)}><Minus size={18} /></RoundButton>
                     <span className="min-w-[48px] text-center text-[15px]" aria-live="polite">{casesText(l, n)}</span>

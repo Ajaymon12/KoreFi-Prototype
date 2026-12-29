@@ -84,6 +84,7 @@ const ES: [RegExp, string][] = [
   [/\b(?:en la |la )?oficina/g, "in the office"],
   [/\b(?:esta|estan) vaci[oa]s?\b/g, "is empty"],
   [/\b(?:en (?:el|la) |el |la )?(?:estante|repisa)/g, "on the shelf"],
+  [/\b(?:grandes?)\b/g, "big"], [/\b(?:pequen[oa]s?|chic[oa]s?)\b/g, "small"],
   // Units and small words.
   [/\bbolsas\b/g, "bags"], [/\bbolsa\b/g, "bag"], [/\bcajas\b/g, "cases"], [/\bcaja\b/g, "case"],
   [/\b(?:unidad(?:es)?|piezas?|botellas?|frascos?|paquetes?|bloques?)\b/g, "units"],
@@ -140,6 +141,7 @@ const TH: [string, string][] = [
   ["เนื้ออกไก่", "chicken breast"], ["อกไก่", "chicken breast"], ["เนื้อสะโพกไก่", "chicken thigh"], ["สะโพกไก่", "chicken thigh"], ["น่องไก่", "chicken thigh"], ["ไก่", "chicken"],
   // Places.
   ["ช่องแช่แข็ง", "in the freezer"], ["ตู้แช่แข็ง", "in the freezer"], ["ห้องเย็น", "in the walk-in"], ["ตู้เย็น", "in the fridge"], ["บนชั้น", "on the shelf"], ["ในครัว", "on the line"], ["ชั้น", "on the shelf"],
+  ["ใหญ่", "big"], ["เล็ก", "small"],
   // Units and small words.
   ["ถุง", "bags"], ["ลัง", "cases"], ["กล่อง", "cases"], ["กำ", "bundles"], ["มัด", "bundles"], ["ขวด", "units"], ["กระปุก", "units"], ["ก้อน", "units"], ["แพ็ค", "units"], ["แพ็ก", "units"], ["ห่อ", "units"], ["อัน", "units"], ["ชิ้น", "units"], ["หน่วย", "units"],
   ["กิโลกรัม", "kilos"], ["กิโล", "kilos"], ["กรัม", "grams"], ["ปอนด์", "pounds"], ["ออนซ์", "ounces"], ["โหล", "dozen"],
@@ -264,6 +266,10 @@ const LINES: [RegExp, string, string][] = [
   [/^Send me (.+) when you can\.$/, "Mándame $1 cuando puedas.", "ส่ง $1 มาได้เมื่อพร้อม"],
   [/^Thanks, (.+)\.$/, "Gracias, $1.", "ขอบคุณ $1"],
   [/^Bye\.$/, "Adiós.", "แล้วเจอกัน"],
+  [/^Which pack size\?$/, "¿De qué tamaño es el paquete?", "แพ็คขนาดไหน"],
+  [/^([\d.,]+) (fried shallot)\.$/, "$1 de $2.", "$2 $1 แพ็ค"],
+  [/^How many packs of (.+), and which size\?$/, "¿Cuántos paquetes de $1, y de qué tamaño?", "$1 มีกี่แพ็ค ขนาดไหน"],
+  [/^(.+) comes in packs of (.+)\.$/, "$1 viene en paquetes de $2.", "$1 มีแพ็คขนาด $2"],
   // Answers to questions.
   [/^One (.+?) of (.+) is (.+)\.$/, "1 $1 de $2 son $3.", "$2 1 $1 คือ $3"],
   [/^A case of (.+) is (.+)\.$/, "Una caja de $1 trae $2.", "$1 1 ลัง มี $2"],
@@ -332,6 +338,7 @@ const SCREEN = {
   title: ["Today’s list", "La lista de hoy", "รายการวันนี้"], counted: ["All counted", "Todo contado", "นับครบแล้ว"], change: ["Tap one to change it", "Toca uno para cambiarlo", "แตะเพื่อแก้ไข"],
   all: ["That’s all", "Eso es todo", "เท่านี้"], finish: ["Finish without the rest", "Terminar sin el resto", "จบโดยไม่นับที่เหลือ"], yes: ["Yes, that’s right", "Sí, está bien", "ใช่ ถูกต้อง"], no: ["No", "No", "ไม่ใช่"],
   low: ["Low", "Queda poco", "ใกล้หมด"], notes: ["Notes for your manager", "Notas para tu gerente", "ข้อความถึงผู้จัดการ"], shared: ["Shared with your manager", "Compartido con tu gerente", "ส่งให้ผู้จัดการแล้ว"], na: ["Not today", "Hoy no", "วันนี้ไม่นับ"], zero: ["Yes, zero", "Sí, cero", "ใช่ ศูนย์"],
+  sizes: ["2 pack sizes", "2 tamaños", "2 ขนาด"],
   add: ["Add", "Suma", "เพิ่ม"], changeTo: ["Change to", "Cambia a", "เปลี่ยนเป็น"], listening: ["Listening", "Escuchando", "กำลังฟัง"], offline: ["No signal. Keep counting, it’s saved on this phone.", "Sin señal. Sigue contando, se guarda en este teléfono.", "ไม่มีสัญญาณ นับต่อได้ เก็บไว้ในเครื่องนี้"],
 } as const;
 export const screenWord = (k: keyof typeof SCREEN, lang: Lang) => SCREEN[k][lang === "en" ? 0 : lang === "es" ? 1 : 2];

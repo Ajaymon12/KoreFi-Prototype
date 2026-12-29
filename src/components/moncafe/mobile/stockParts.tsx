@@ -3,11 +3,11 @@
 
 import type { ReactNode } from "react";
 import { Check } from "lucide-react";
-import { isLow, settled, zonesOf } from "@/lib/moncafe/countCall";
+import { countText, isLow, settled, zonesOf } from "@/lib/moncafe/countCall";
 import { itemName, screenWord, unitWord, zoneName } from "@/lib/moncafe/languages";
 import type { CountCard } from "@/lib/moncafe/staffPractice";
 import { isSample } from "@/lib/moncafe/managerPractice";
-import { isLowLine, type OutletStock, type StockLine } from "@/lib/moncafe/stock";
+import { isLowLine, stockAmount, type OutletStock, type StockLine } from "@/lib/moncafe/stock";
 import { Card } from "./phoneParts";
 import { clock, Picture, staff } from "./staffParts";
 
@@ -31,7 +31,7 @@ export function StockCard({ card, onFix }: { card: CountCard; onFix?: (key: stri
               <Picture name={i.name} />
               <span className="min-w-0 flex-1 text-[15px] leading-[19px]">{itemName(i.name, lang)}</span>
               {isLow(i) && <span className={LOW}>{screenWord("low", lang)}</span>}
-              <span className={`shrink-0 text-right text-[15px] ${settled(i) && !i.na ? "font-medium" : "text-[#6f6f6f]"}`}>{i.na ? screenWord("na", lang) : i.count == null ? "–" : `${i.count} ${unitWord(i.count === 1 ? i.unit : i.units, lang)}`}</span>
+              <span className={`shrink-0 text-right text-[15px] ${settled(i) && !i.na ? "font-medium" : "text-[#6f6f6f]"}`}>{i.na ? screenWord("na", lang) : i.count == null ? "–" : i.packs ? countText(i, i.count) : `${i.count} ${unitWord(i.count === 1 ? i.unit : i.units, lang)}`}</span>
             </button>
           ))}
         </div>
@@ -53,7 +53,7 @@ export function StockCard({ card, onFix }: { card: CountCard; onFix?: (key: stri
 
 const day = (iso: string) => new Date(iso).toLocaleDateString("en-US", { month: "short", day: "numeric" });
 export const when = (iso: string) => (new Date(iso).toDateString() === new Date().toDateString() ? `today at ${clock(Date.parse(iso))}` : `${day(iso)} at ${clock(Date.parse(iso))}`);
-export const amount = (i: StockLine, n: number) => `${n}${i.unit ? ` ${n === 1 ? i.unit : i.units}` : ""}`;
+export const amount = stockAmount;
 
 function Line({ i, last }: { i: StockLine; last: string }) {
   const old = i.count != null && i.at !== last;
@@ -63,7 +63,7 @@ function Line({ i, last }: { i: StockLine; last: string }) {
       <Picture name={i.name} />
       <span className="flex min-w-0 flex-1 flex-col">
         <span className="text-[16px] font-medium">{i.name}</span>
-        {isLowLine(i) && <span className="text-[13px] leading-[18px] text-[#b84a06]">Low, minimum {i.low}</span>}
+        {isLowLine(i) && <span className="text-[13px] leading-[18px] text-[#b84a06]">Low, minimum {i.grams ? amount(i, i.low!) : i.low}</span>}
         {detail && <span className="text-[13px] leading-[18px] text-[#6f6f6f]">{detail}</span>}
       </span>
       <span className={`shrink-0 text-[16px] ${i.count == null ? "text-[#6f6f6f]" : ""}`}>{i.count == null ? (i.na ? "Not there today" : "Not counted") : amount(i, i.count)}</span>

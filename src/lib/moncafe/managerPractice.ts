@@ -100,7 +100,7 @@ function sampleCount(outlet: string, at: string): OutletStock {
   const counts: Record<string, number> = { "Vegetable oil": 3, "Fried shallot": 8, "Fried garlic": 5, "Ground pork": 1, Tofu: 16, Cilantro: 3, "Thai basil": 1.5, "Bell pepper": 2, "Thai green chilli": 1, "Raw chicken breast": 3, "Raw chicken thigh": 12 };
   return {
     outlet, id: `sample-${at}`, by: "Nora Kim", at, counted: COUNT_ITEMS.length, notes: ["The kitchen needs cornstarch"],
-    items: COUNT_ITEMS.map((i) => ({ i, unit: i.unit.replace(/\s*\(.*\)/, "") })).map(({ i, unit }) => ({ key: i.key, name: i.name, unit, units: `${unit}s`, place: i.place ?? "", low: i.low ?? null, count: counts[i.name] ?? 1, at, was: null, na: false })),
+    items: COUNT_ITEMS.map((i) => ({ i, unit: i.unit.replace(/\s*\(.*\)/, "") })).map(({ i, unit }) => ({ key: i.key, name: i.name, unit, units: `${unit}s`, place: i.place ?? "", low: i.low ?? null, count: counts[i.name] ?? 1, at, was: null, na: false, ...(i.sizes && { grams: i.per }) })),
   };
 }
 

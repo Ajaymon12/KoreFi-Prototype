@@ -10,12 +10,15 @@ import { callSummary, countCallTurn, voiceSaid, endCall, fixCount, listFromNow, 
 import { inventorySays, type StockCount } from "../src/lib/moncafe/server/inventory";
 import { STARTER } from "../src/lib/moncafe/server/knowledge";
 import { localDay } from "../src/lib/moncafe/server/phrases";
-import { COUNT_ITEMS } from "../src/lib/moncafe/stockList";
+import { COUNT_ITEMS as LIST } from "../src/lib/moncafe/stockList";
 import { countsIn, digits, readSpoken, splitQuestions, stopIn } from "../src/lib/moncafe/spoken";
 import { seal, unseal } from "../src/lib/moncafe/server/seal";
 
+// Every item in one pack size here. Which size it is, for what comes in two: moncafe-pack-size-test.
+const oneSize = (all: typeof LIST) => all.map((i) => ({ ...i, sizes: undefined }));
+const COUNT_ITEMS = oneSize(LIST);
 const show = process.argv.includes("show");
-const all18 = stockItemsOf(STARTER);
+const all18 = oneSize(stockItemsOf(STARTER));
 // The question-by-question checks use the seven cafe items; saying the list uses all of them.
 const items = all18.slice(0, 7);
 const item = (name: string) => items.find((i) => i.name === name)!;

@@ -1,9 +1,9 @@
 import { randomUUID } from "node:crypto";
-import { sizeText, unitName } from "@/lib/moncafe/inventory";
+import { packsFor, sizeText, unitName, type Packs, type StockItem } from "@/lib/moncafe/inventory";
 import { langId } from "@/lib/moncafe/languages";
 import { chatModelId, hearingId } from "@/lib/moncafe/models";
 import { COUNT_ITEMS } from "@/lib/moncafe/stockList";
-import { allCounted, callSummary, countCallTurn, endCall, fixCount, listFromNow, startCall, toTodaysList, voiceSaid } from "@/lib/moncafe/server/countCall";
+import { allCounted, callSummary, countCallTurn, endCall, fixCount, listFromNow, packsAre, startCall, toTodaysList, voiceSaid } from "@/lib/moncafe/server/countCall";
 import { answerFromCount, askAboutCount } from "@/lib/moncafe/server/countQuestions";
 import { hearWith } from "@/lib/moncafe/server/hearing";
 import { fail } from "@/lib/moncafe/server/http";
@@ -35,9 +35,22 @@ function lastCounts(text: string): Record<string, number> | undefined {
   }
 }
 
+/** "1000:2,300:5". */
+function packsIn(text: string): Packs | undefined {
+  const all = text.split(",").flatMap((p) => (/^\d{1,5}:\d{1,4}(?:\.\d{1,2})?$/.test(p) && Number(p.split(":")[1]) ? [p.split(":")] : []));
+  return all.length ? Object.fromEntries(all.map(([size, n]) => [size, Number(n)])) : undefined;
+}
+/** For an item that comes in more than one pack size: what its count is made of. */
+function packsOf(c: StockCount, i: StockItem) {
+  if (!i.sizes) return {};
+  const n = c.counts[i.key] ?? c.pending[i.key] ?? 0;
+  const said = c.call?.packs?.[i.key];
+  return { packs: { sizes: i.sizes, per: i.per, now: packsAre(i, n, said) ? said! : packsFor(i.sizes, Math.round(n * i.per)) } };
+}
+
 /**
  * One turn of a stock count by talking (server/countCall). A form: `do` = start | say | ask | voice | fix | end, `state` (from the last
- * reply), `chat` when it's a message and not a call, for start `person`, `outlet`, `lang` and `prev` (the last count), for say either `text` or `audio` (heard here, when live hearing isn't used, by `model`), and for fix `key`, `qty`, `to`, or `na` for not today.
+ * reply), `chat` when it's a message and not a call, for start `person`, `outlet`, `lang` and `prev` (the last count), for say either `text` or `audio` (heard here, when live hearing isn't used, by `model`), and for fix `key`, `qty`, `to`, or `na` for not today, and `packs` for which sizes.
  * `own`: the live voice answers questions itself. When it can't, `ask` with the `text` gets it an answer. `voice`: what the live voice said itself, as `text`, to check against the count. `chatModel`: who answers what the count can't.
  */
 export async function POST(req: Request) {
@@ -65,7 +78,7 @@ export async function POST(req: Request) {
     }
     else if (what === "end") endCall(c, new Date());
     else if (what === "fix") {
-      const r = fixCount(c, field("key"), Number(field("qty") || NaN), field("to") || undefined, !!field("na"));
+      const r = fixCount(c, field("key"), Number(field("qty") || NaN), field("to") || undefined, !!field("na"), packsIn(field("packs")));
       if (!r) return Response.json({ error: "That isn't a number KoreFi can use." }, { status: 400 });
       answer = r.say;
     } else if (what === "voice") {
@@ -99,15 +112,16 @@ export async function POST(req: Request) {
       checking: !end && !!n.call?.checking,
       listing: !end && !!n.call?.listing,
       rest: !end && !!n.call?.listing && !!n.call.rest,
-      asking: (!end && (n.call?.again?.key ?? n.call?.asking ?? n.call?.confirm)) || "",
+      asking: (!end && (n.call?.size?.key ?? n.call?.again?.key ?? n.call?.asking ?? n.call?.confirm)) || "",
       empty: !end && !!n.call?.empty,
       again: (!end && n.call?.again?.qty) || null,
+      whichSize: (!end && n.call?.size?.qty) || null,
       lang: n.call?.lang ?? "en",
       loose: !end && !!n.call?.loose,
       done: allCounted(n),
       outlet: n.outlet,
       person: n.person,
-      items: n.items.map((i) => ({ key: i.key, name: i.name, unit: unitName(i, 1), units: unitName(i), pack: i.pack, group: i.supplier, count: n.counts[i.key] ?? null, at: at.indexOf(i.key), size: sizeText(i), place: i.place ?? "", odd: n.pending[i.key] ?? null, na: i.key in (n.na ?? {}), low: i.low ?? null, said: n.call?.said?.[i.key] ?? "", was: n.call?.was?.[i.key] ?? null })),
+      items: n.items.map((i) => ({ key: i.key, name: i.name, unit: unitName(i, 1), units: unitName(i), pack: i.pack, group: i.supplier, count: n.counts[i.key] ?? null, at: at.indexOf(i.key), size: sizeText(i), place: i.place ?? "", odd: n.pending[i.key] ?? null, na: i.key in (n.na ?? {}), low: i.low ?? null, said: n.call?.said?.[i.key] ?? "", was: n.call?.was?.[i.key] ?? null, ...packsOf(n, i) })),
       notes: n.notes ?? [],
       summary: end ? callSummary(n) : null,
     } satisfies CountCallReply);
