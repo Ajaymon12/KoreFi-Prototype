@@ -3,7 +3,8 @@
 
 import { useEffect, useRef, useState } from "react";
 import { Check, Minus, Plus } from "lucide-react";
-import type { CountCallItem } from "@/lib/moncafe/countCall";
+import { countText, type CountCallItem } from "@/lib/moncafe/countCall";
+import { gramsIn, gramsText, type Packs } from "@/lib/moncafe/inventory";
 import { DEFAULT_VOICE, VOICES, type VoiceId } from "@/lib/moncafe/countVoices";
 import { langId, LANGS, type Lang } from "@/lib/moncafe/languages";
 import { CHAT_MODELS, chatModelId, HEARINGS, hearingId, type Model } from "@/lib/moncafe/models";
@@ -80,8 +81,57 @@ function Stepper({ label, value, onChange, big }: { label: string; value: string
   );
 }
 
+type FixProps = { item: CountCallItem; items: CountCallItem[]; onClose: () => void; onSave: (key: string, qty: number | "na", to: string, packs?: Packs) => void };
+export const Fix = (p: FixProps) => (p.item.packs ? <FixPacks {...p} packs={p.item.packs} /> : <FixOne {...p} />);
+
+/** For what comes in more than one pack size: how many of each, and what that weighs. */
+function FixPacks({ item, packs, onClose, onSave }: FixProps & { packs: NonNullable<CountCallItem["packs"]> }) {
+  const { sizes, per, now } = packs;
+  const others = Object.keys(now).filter((g) => !sizes.includes(Number(g)) && now[g]);
+  const [n, setN] = useState<Record<string, string>>(() => Object.fromEntries([...sizes.map(String), ...others].map((g) => [g, String(now[g] ?? 0)])));
+  const [last, setLast] = useState(String(sizes[0]));
+  const [adding, setAdding] = useState(false);
+  const [other, setOther] = useState("");
+  const all: Packs = Object.fromEntries(Object.entries(n).filter(([, v]) => Number(v)).map(([g, v]) => [g, Number(v)]));
+  const good = Object.values(n).every((v) => num(v) >= 0);
+  const grams = good ? gramsIn(all) : NaN;
+  const set = (g: string, v: string) => (setLast(g), setN((x) => ({ ...x, [g]: v })));
+  const size = Number(other);
+  const sizeOk = Number.isInteger(size) && size > 0 && size <= 50_000;
+  const add = () => {
+    if (!(String(size) in n)) set(String(size), "1");
+    setAdding(false);
+    setOther("");
+  };
+  const about = [item.place, item.low != null && `Minimum ${countText(item, item.low)}`, item.said && `KoreFi heard “${item.said}”`].filter(Boolean).join(". ");
+  return (
+    <Sheet title={item.name} detail={about || undefined} onClose={onClose}>
+      {Object.keys(n).sort((a, b) => Number(b) - Number(a)).map((g) => <Stepper key={g} label={`${gramsText(Number(g))} g packs`} value={n[g]} onChange={(v) => set(g, v)} />)}
+      {adding ? (
+        <form className="flex items-end gap-2" onSubmit={(e) => (e.preventDefault(), sizeOk && add())}>
+          <label className="flex min-w-0 flex-1 flex-col gap-1 text-[14px] text-[#6f6f6f]">
+            Grams in one pack
+            <input autoFocus value={other} onChange={(e) => setOther(e.target.value.replace(/\D/g, ""))} inputMode="numeric" className="h-12 w-full rounded-[14px] border border-[#e9e5e2] bg-white px-3.5 text-[16px] text-[#1f1c1a]" />
+          </label>
+          <button type="submit" disabled={!sizeOk} className={`${css.choice} h-12 disabled:opacity-50`}>Add</button>
+        </form>
+      ) : (
+        <div className="flex justify-center gap-2">
+          {([["Add a quarter", "+ ¼", 0.25], ["Add a half", "+ ½", 0.5]] as const).map(([label, text, d]) => (
+            <button key={d} type="button" aria-label={`${label} of a ${gramsText(Number(last))} g pack`} onClick={() => set(last, String(tidy((Number(n[last]) || 0) + d)))} className={css.choice}>{text}</button>
+          ))}
+          <button type="button" onClick={() => setAdding(true)} className={css.choice}>Another size</button>
+        </div>
+      )}
+      <p aria-live="polite" className="text-center text-[15px] text-[#6f6f6f]">{good ? `${gramsText(grams)} g in all` : "Type a number for each size"}</p>
+      <Button kind="dark" disabled={!good || adding} onClick={() => onSave(item.key, grams / per, item.key, all)}>Save</Button>
+      {!item.na && <Button kind="glass" onClick={() => onSave(item.key, "na", item.key)}>Not today</Button>}
+    </Sheet>
+  );
+}
+
 /** Set one number: cases and singles together, halves and quarters, and which item it was for. */
-export function Fix({ item, items, onClose, onSave }: { item: CountCallItem; items: CountCallItem[]; onClose: () => void; onSave: (key: string, qty: number | "na", to: string) => void }) {
+function FixOne({ item, items, onClose, onSave }: FixProps) {
   const now = item.count ?? item.odd ?? 0;
   const [to, setTo] = useState(item.key);
   const target = items.find((i) => i.key === to)!;

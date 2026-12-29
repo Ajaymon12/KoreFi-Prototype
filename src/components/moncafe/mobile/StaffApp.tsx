@@ -4,7 +4,8 @@
 // phone. The stock count, the staff guide and reading a photo are the real ones. Design: Figma "Staff" 884:30144.
 
 import { useCallback, useEffect, useRef, useState, type CSSProperties } from "react";
-import { settled, type CountCallReply } from "@/lib/moncafe/countCall";
+import { countText, settled, type CountCallReply } from "@/lib/moncafe/countCall";
+import { gramsText, type Packs } from "@/lib/moncafe/inventory";
 import type { Me } from "@/lib/moncafe/people";
 import { useDemoLock } from "@/lib/moncafe/demoLock";
 import { act, chatName, dayOffText, first, hoursText, moment, newDay, openAsk, tick, unread, weekday, withUnit, type Action, type ChatId, type Effect, type MomentId, type StaffState } from "@/lib/moncafe/staffPractice";
@@ -405,9 +406,9 @@ function Day({ me }: { me: Me | null }) {
   const liveCount = useRef<(r: CountCallReply) => Line>(said);
 
   // ── Changing a number ──
-  const save = (key: string, qty: number | "na", to: string) => {
+  const save = (key: string, qty: number | "na", to: string, packs?: Packs) => {
     setFixing(null);
-    const fix = () => counting("fix", qty === "na" ? { key, na: "1" } : { key, qty: String(qty), to });
+    const fix = () => counting("fix", qty === "na" ? { key, na: "1" } : { key, qty: String(qty), to, ...(packs && { packs: Object.entries(packs).map((p) => p.join(":")).join(",") }) });
     if (calling) {
       call.hold(false);
       return call.turn(async () => liveCount.current(await fix()));
@@ -424,8 +425,11 @@ function Day({ me }: { me: Me | null }) {
   const lang = count?.lang ?? "en";
   const odd = calling === "stock" ? count?.items.find((i) => i.odd != null && (!listing || i.key === count.asking)) : undefined;
 
-  const button = (word: Parameters<typeof screenWord>[0], say: string, n?: number) => ({ label: `${screenWord(word, lang)}${n == null ? "" : ` ${n}`}`, say });
-  const stockChoices = !count ? [] : count.empty ? [button("zero", "Yes"), button("no", "No")] : count.again != null ? [button("add", `Add ${count.again}`, count.again), button("changeTo", `Change to ${count.again}`, count.again)] : odd ? [button("yes", `Yes, ${odd.odd}`), button("no", "No")] : listing ? (count.items.some(settled) ? [count.rest ? button("finish", "Finish without the rest") : button("all", "That’s all")] : []) : count.checking ? [button("yes", "Yes, that’s right")] : [];
+  const button = (word: Parameters<typeof screenWord>[0], say: string, n?: string) => ({ label: `${screenWord(word, lang)}${n == null ? "" : ` ${n}`}`, say });
+  const asked = count?.items.find((i) => i.key === count.asking);
+  const sizes = asked?.packs?.sizes;
+  const againText = count?.again == null ? undefined : countText(asked ?? {}, count.again);
+  const stockChoices = !count ? [] : count.empty ? [button("zero", "Yes"), button("no", "No")] : count.whichSize != null && sizes ? sizes.map((g) => ({ label: `${gramsText(g)} g`, say: `${g} grams` })) : count.again != null ? [button("add", asked?.packs ? "Add it" : `Add ${count.again}`, againText), button("changeTo", asked?.packs ? "Change it" : `Change to ${count.again}`, againText)] : odd ? [button("yes", odd.packs ? "Yes" : `Yes, ${odd.odd}`), button("no", "No")] : listing ? (count.items.some(settled) ? [count.rest ? button("finish", "Finish without the rest") : button("all", "That’s all")] : []) : count.checking ? [button("yes", "Yes, that’s right")] : [];
 
   return (
     <>

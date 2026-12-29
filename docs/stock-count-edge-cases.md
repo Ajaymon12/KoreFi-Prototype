@@ -45,6 +45,7 @@ Rules that hold throughout: staff say the list in any order, KoreFi never goes i
 | What happens | What staff say | What KoreFi does |
 |---|---|---|
 | Zones | "main 2, fried shallot 8" | The list is grouped by zone (Main 1, Main 2, Freezer, Refrigerator), with a tick when one is finished. Any order works |
+| Pack sizes | "5 fried shallot" | It comes in 1,000 g and 300 g packs, so KoreFi asks "Which pack size?" and writes nothing down until they say. "2 big and 5 small" is 3,500 g and isn't asked about. Shown in grams. Only fried shallot so far ("also in 300 g" in the stock list) |
 | A zone is done | "main 2 is done" | Names only what's missing there. Quiet if nothing is |
 | A zone is empty | "nothing in the freezer" | "Put zero for ground pork?" Only a yes saves it |
 | Taking away | "4 cases minus 8", "2 cases, 3 short", "=12*3-2" | Works it out |

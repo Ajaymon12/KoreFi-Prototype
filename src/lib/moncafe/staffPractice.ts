@@ -7,7 +7,8 @@
 
 import { inLanguage } from "./languages";
 import { STOCK_NAMES } from "./stockList";
-import { settled, type CountCallItem, type CountCallReply } from "./countCall";
+import { gramsText } from "./inventory";
+import { countText, settled, type CountCallItem, type CountCallReply } from "./countCall";
 import { dayIn, localDay, parseStaff } from "./server/phrases";
 import { DAY, isoDay, weekLabel } from "./time";
 
@@ -248,7 +249,7 @@ export function moment(was: StaffState, id: Exclude<MomentId, "call">, now: Date
       put(s, "shifts", { who: "korefi", text: `Good morning, ${name}. You’re opening today. Tick these off as you go.`, tasks: OPENING.map((text) => ({ text, done: false })), ask: "opening", choices: [{ id: "yes", label: "All done" }] }, t);
       return done({ chat: "shifts", title: "You’re opening today", body: `${OPENING.length} things to tick off.` });
     case "count":
-      close("stock", "count", "odd", "empty", "again", "rest", "carry-on");
+      close("stock", "count", "odd", "empty", "again", "size", "rest", "carry-on");
       begin(s, "count");
       put(s, "stock", { who: "korefi", text: `${now.getHours() < 12 ? "Morning" : "Hi"} ${name}. ${dailyCount(s.date)}: tell me what you have, in any order. Type it, send a voice note, or call.` }, t);
       return done({ chat: "stock", title: "Time to count", body: `${dailyCount(s.date)}, ${STOCK_NAMES.length} items.` });
@@ -539,6 +540,8 @@ function answer(s: StaffState, chat: ChatId, m: Msg, c: Choice, t: number): Effe
       return { do: "count", text: yes ? "Yes" : "No" };
     case "again":
       return { do: "count", text: yes ? "Add it" : "Change it" };
+    case "size":
+      return { do: "count", text: `${c.id} grams` };
     case "rest":
       return { do: "count", text: "That’s all" };
     case "carry-on":
@@ -642,7 +645,7 @@ export const dayOffText = (iso: string) => `Can I have ${fullDay(iso)} off?`;
 
 // ───────── The stock count ─────────
 
-export const withUnit = (i: CountCallItem, n: number) => `${n}${i.unit ? ` ${n === 1 ? i.unit : i.units}` : ""}`;
+export const withUnit = (i: CountCallItem, n: number) => i.packs ? countText(i, n) : `${n}${i.unit ? ` ${n === 1 ? i.unit : i.units}` : ""}`;
 export const countRows = (items: CountCallItem[]): Row[] => items.map((i) => ({ item: i.name, value: i.na ? "Not today" : i.count == null ? "Not counted" : withUnit(i, i.count) }));
 
 /** "Give me the list", "what's left?" */
@@ -677,8 +680,13 @@ function counted(s: StaffState, r: CountCallReply, t: number, call: boolean) {
   if (odd && !call) {
     const most = /usually have up to ([\d.,]*\d)/.exec(r.answer)?.[1];
     const things = odd.unit ? `${odd.units} of ${odd.name.toLowerCase()}` : odd.name.toLowerCase();
-    return reply(s, "stock", `Did you say ${odd.odd} ${things}?${most ? ` You usually have up to ${most}.` : ""}`, t, { rows: [{ item: odd.name, value: withUnit(odd, odd.odd!) }], ask: "odd", choices: [{ id: "yes", label: `${odd.odd} is right` }, { id: "no", label: "Say it again" }] });
+    return reply(s, "stock", `Did you say ${odd.packs ? `${withUnit(odd, odd.odd!)} of ${odd.name.toLowerCase()}` : `${odd.odd} ${things}`}?${most ? ` You usually have up to ${most}.` : ""}`, t, { rows: [{ item: odd.name, value: withUnit(odd, odd.odd!) }], ask: "odd", choices: [{ id: "yes", label: `${countText(odd, odd.odd!)} is right` }, { id: "no", label: "Say it again" }] });
   }
+  // So many, but of which packs? Also when they hung up without saying.
+  const unsized = r.whichSize != null && r.items.find((i) => i.key === r.asking);
+  const which = unsized ? `${r.whichSize} ${unsized.name.toLowerCase()}. Which pack size?` : "";
+  const sizes = { ask: "size", choices: (unsized && unsized.packs?.sizes || []).map((g) => ({ id: String(g), label: `${gramsText(g)} g` })) };
+  if (call && unsized) return reply(s, "stock", which, t, sizes);
   if (r.end && !call) return reply(s, "stock", `I’ve saved what you counted. Send me the rest when you can.`, t);
   if (call) return reply(s, "stock", `I’ve saved what you counted. Carry on when you’re ready.`, t, { ask: "carry-on", choices: [{ id: "call", label: "Carry on the call" }] });
   if (!r.listing) return reply(s, "stock", r.answer, t);
@@ -691,13 +699,17 @@ function counted(s: StaffState, r: CountCallReply, t: number, call: boolean) {
   // They said that's all.
   if (r.rest && r.answer.startsWith("I still need")) return reply(s, "stock", still, t, { ...(rows.length && { rows }), ask: "rest", choices: [{ id: "finish", label: "Finish without the rest" }] });
   const waiting = left.find((i) => i.key === r.asking);
-  const ask = waiting && `How many ${waiting.units ? `${waiting.units} of ` : ""}${waiting.name.toLowerCase()}?`;
+  const ask = waiting && `How many ${waiting.packs ? "packs of " : waiting.units ? `${waiting.units} of ` : ""}${waiting.name.toLowerCase()}?`;
   const next = ask ?? (left.length > 4 ? "" : still);
   const more = rows.length ? { rows } : {};
   if (!rows.length && LIST.test(heard)) return reply(s, "stock", `Here’s the list. Send me ${got ? "the rest" : "the numbers"} in any order.`, t, { rows: countRows([...left, ...r.items.filter(settled)]) });
   if (r.empty) return reply(s, "stock", r.answer, t, { ...more, ask: "empty", choices: [{ id: "yes", label: "Yes, zero" }, { id: "no", label: "No" }] });
+  if (unsized) return reply(s, "stock", r.answer.includes("Which pack size?") ? r.answer : which, t, { ...more, ...sizes });
   // Counted already: more of it, or a different number?
-  if (r.again != null) return reply(s, "stock", r.answer, t, { ...more, ask: "again", choices: [{ id: "yes", label: `Add ${r.again}` }, { id: "no", label: `Change to ${r.again}` }] });
+  if (r.again != null) {
+    const n = countText(r.items.find((i) => i.key === r.asking) ?? {}, r.again);
+    return reply(s, "stock", r.answer, t, { ...more, ask: "again", choices: [{ id: "yes", label: `Add ${n}` }, { id: "no", label: `Change to ${n}` }] });
+  }
   // A question from KoreFi, or an answer to theirs. "I still need…" is only the way back to the list after an odd number.
   if (r.answer && !/^(?:OK\. )?I still need/.test(r.answer)) return reply(s, "stock", r.answer, t, more);
   if (!rows.length && !r.answer && heard) return reply(s, "stock", ask ?? "I didn’t find a count in that. Send the item and how many, like “tofu 7”.", t);

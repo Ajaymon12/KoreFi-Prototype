@@ -189,7 +189,7 @@ const done = (name: string, p: ReturnType<typeof phone>) => {
 {
   const p = phone();
   const item = (name: string, count: number | null, odd: number | null = null) => ({ key: name, name, unit: "", units: "", pack: 1, group: "", count, at: 0, size: "", place: "", odd, na: false, low: null as number | null, said: "", was: null });
-  const say = (r: Partial<CountCallReply>, call = false) => (p.run({ do: "counted", call, reply: { state: "", heard: "", answer: "", sig: "", end: false, checking: false, listing: false, rest: false, asking: "", empty: false, again: null, lang: "en", loose: false, done: false, outlet: "Hyde Park", person: "Nora Kim", items: [], notes: [], summary: null, ...r } }), p.wait(), p.last("stock"));
+  const say = (r: Partial<CountCallReply>, call = false) => (p.run({ do: "counted", call, reply: { state: "", heard: "", answer: "", sig: "", end: false, checking: false, listing: false, rest: false, asking: "", empty: false, again: null, whichSize: null, lang: "en", loose: false, done: false, outlet: "Hyde Park", person: "Nora Kim", items: [], notes: [], summary: null, ...r } }), p.wait(), p.last("stock"));
   p.moment("count");
   p.run({ do: "text", chat: "stock", text: "20 butter croissants" });
   assert.deepEqual(p.effect, { do: "count", text: "20 butter croissants" });

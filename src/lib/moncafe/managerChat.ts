@@ -5,7 +5,7 @@ import { matchName } from "./inventory";
 import { casesText, firstName, nextWeek, orderLines, outletsNextWeek, outletsToday, requestText, type ManagerState } from "./managerPractice";
 import type { ManagerShiftAction } from "./managerShifts";
 import { dayOfMonth, weekday, type Msg } from "./staffPractice";
-import { isLowLine, orderOf, type OutletStock } from "./stock";
+import { isLowLine, orderOf, stockAmount, type OutletStock, type StockLine } from "./stock";
 
 export const MANAGER_CHATS = { shifts: "Shifts", stock: "Stock" } as const;
 export type ManagerChatId = keyof typeof MANAGER_CHATS;
@@ -50,7 +50,8 @@ export function tell(was: ManagerChats, items: Told[], now: number): ManagerChat
 
 const list = (l: string[]) => (l.length < 2 ? l.join("") : `${l.slice(0, -1).join(", ")} and ${l.at(-1)}`);
 const plain = (s: string) => s.toLowerCase().replace(/[’']/g, "").replace(/[^a-z0-9& ]+/g, " ");
-const has = (n: number, i: { unit: string; units: string }) => `${n} ${n === 1 ? i.unit : i.units}`;
+const has = (n: number, i: StockLine) => stockAmount(i, n);
+const least = (i: StockLine) => (i.grams ? stockAmount(i, i.low!) : i.low);
 const NUMBERS = /^(?:\d+(?:st|nd|rd|th)?|and|the)$/;
 /** The outlet a question names, also by one of its words ("Cicero"). */
 export const outletIn = (q: string, outlets: string[]) => {
@@ -81,7 +82,7 @@ export function stockAnswer(q: string, all: OutletStock[], when: (iso: string) =
       .map((o) => {
         const i = o.items.find((x) => x.key === item.key);
         if (!i || i.count == null) return `${several ? `${o.outlet}: ` : ""}${item.name} hasn’t been counted.`;
-        return `${several ? `${o.outlet}: ` : ""}${has(i.count, i)} of ${i.name.toLowerCase()}, counted ${when(i.at)}.${isLowLine(i) ? ` That’s low: the minimum is ${i.low}.` : ""}`;
+        return `${several ? `${o.outlet}: ` : ""}${has(i.count, i)} of ${i.name.toLowerCase()}, counted ${when(i.at)}.${isLowLine(i) ? ` That’s low: the minimum is ${least(i)}.` : ""}`;
       })
       .join("\n");
   if (/\border\b/.test(t)) {
@@ -96,7 +97,7 @@ export function stockAnswer(q: string, all: OutletStock[], when: (iso: string) =
   if (asksLow) {
     const low = some.map((o) => ({ o, l: o.items.filter(isLowLine) })).filter((x) => x.l.length);
     if (!low.length) return `Nothing is low${at ? ` at ${at}` : several ? "" : ` at ${some[0].outlet}`} in the last count.`;
-    return low.map(({ o, l }) => `${o.outlet}: ${list(l.map((i) => `${i.name.toLowerCase()} (${has(i.count!, i)}, minimum ${i.low})`))}.`).join("\n");
+    return low.map(({ o, l }) => `${o.outlet}: ${list(l.map((i) => `${i.name.toLowerCase()} (${has(i.count!, i)}, minimum ${least(i)})`))}.`).join("\n");
   }
   if (asksWho) return some.map((o) => `${firstName(o.by)} counted ${o.outlet} ${when(o.at)}, ${o.counted} of ${o.items.length} items.`).join("\n");
   return null;

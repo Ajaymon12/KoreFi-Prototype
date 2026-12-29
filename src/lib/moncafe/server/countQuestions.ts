@@ -3,7 +3,7 @@
 // On OpenAI's live voice the model answers by itself from `itemFacts` (server/liveCall). Server only.
 
 import type { Knowledge } from "../knowledge";
-import { amountText, convert, fmtNum, fromCountUnits, isMeasure, matchName, sizeText, toCountUnits, unitName, type StockItem } from "../inventory";
+import { amountText, convert, fmtNum, fromCountUnits, gramsText, inUnits, isMeasure, matchName, shortAmount, sizeText, toCountUnits, unitName, type StockItem } from "../inventory";
 import type { Lang } from "../languages";
 import type { ChatModelId } from "../models";
 import { ALIASES, digits, FILLER, fits, placeIn, placeKey, PLACES, UNIT_RE } from "../spoken";
@@ -16,8 +16,9 @@ const cap = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
 const names = (xs: string[]) => (xs.length < 2 ? (xs[0] ?? "") : `${xs.slice(0, -1).join(", ")} and ${xs.at(-1)}`);
 const one = (i: StockItem) => unitName(i, 1) || "one";
 const where = (i: StockItem) => (/^main|shelf/i.test(i.place ?? "") ? `on ${i.place!}` : `in the ${i.place!.toLowerCase()}`);
-const size = (i: StockItem) => (sizeText(i) ? `One ${one(i)} of ${lower(i)} is ${sizeText(i)}.` : `${cap(lower(i))} is counted in ${unitName(i) || "ones"}.`);
-const pack = (i: StockItem) => (i.pack > 1 ? `A case of ${lower(i)} is ${i.pack} ${unitName(i, i.pack) || "pieces"}.` : `${cap(lower(i))} comes one ${one(i)} at a time, not in cases.`);
+const packSizes = (i: StockItem) => names(i.sizes!.map((s) => `${gramsText(s)} grams`));
+const size = (i: StockItem) => (i.sizes ? `${cap(lower(i))} comes in packs of ${packSizes(i)}.` : sizeText(i) ? `One ${one(i)} of ${lower(i)} is ${sizeText(i)}.` : `${cap(lower(i))} is counted in ${unitName(i) || "ones"}.`);
+const pack = (i: StockItem) => (i.pack > 1 ? `A case of ${lower(i)} is ${i.pack} ${i.sizes ? `packs of ${gramsText(i.per)} grams` : unitName(i, i.pack) || "pieces"}.` : `${cap(lower(i))} comes one ${one(i)} at a time, not in cases.`);
 
 /** 9.07, 453.6, 9072: as many figures as anyone needs. */
 const neat = (n: number) => fmtNum(Math.abs(n) >= 1000 ? Math.round(n) : Math.abs(n) >= 100 ? Math.round(n * 10) / 10 : Math.round(n * 100) / 100);
@@ -36,10 +37,10 @@ const inOthers = (i: StockItem) => {
 
 /** One item in plain words, for a model to answer from. */
 /** What the AI knows about an item. Not its minimum: with it, the voice called items low while they were still being counted. */
-export const itemFacts = (i: StockItem) => [`${i.name}: counted in ${unitName(i) || "ones"}.`, size(i), inOthers(i), pack(i), i.place && `Kept ${where(i)}.`].filter(Boolean).join(" ");
+export const itemFacts = (i: StockItem) => [`${i.name}: counted in ${i.sizes ? "packs, and shown in grams" : unitName(i) || "ones"}.`, size(i), i.sizes ? "When they don't say which size, the app asks." : inOthers(i), pack(i), i.place && `Kept ${where(i)}.`].filter(Boolean).join(" ");
 
 /** Counted, and under its minimum: "tofu 16 (minimum 20)". */
-export const lowNow = (c: StockCount) => c.items.filter((i) => i.low != null && i.key in c.counts && c.counts[i.key] < i.low).map((i) => `${lower(i)} ${fmtNum(c.counts[i.key])} (minimum ${fmtNum(i.low!)})`);
+export const lowNow = (c: StockCount) => c.items.filter((i) => i.low != null && i.key in c.counts && c.counts[i.key] < i.low).map((i) => `${lower(i)} ${shortAmount(i, c.counts[i.key])} (minimum ${shortAmount(i, i.low!)})`);
 
 /** What isn't counted yet: by name when it's a few. More than that are at the top of the list on the screen. */
 export const still = (c: StockCount, place?: string) => {
@@ -78,7 +79,7 @@ function conversion(c: StockCount, t: string, it?: StockItem): { say: string; of
   const counted = !from && /\b(?:did|have|has|had|got|counted|so far|do)\b/.test(t) ? c.counts[it.key] : undefined;
   const units = counted ?? (from ? (/^(?:case|box)/.test(from) ? (it.pack > 1 ? n * it.pack : null) : toCountUnits(it, n, from)) : null);
   if (units == null || (/^(?:case|box)/.test(from) && n === 1 && (!to || holds(to)))) return null;
-  const what = counted != null ? amountText(it, counted) : holds(from) ? amountText(it, n) : measured(n, from);
+  const what = counted != null ? amountText(it, counted) : holds(from) ? inUnits(it, n) : measured(n, from);
   if (to && !holds(to)) {
     const out = fromCountUnits(it, units, to);
     return out == null ? null : { say: `${what} of ${lower(it)} is ${measured(out, to)}.` };
@@ -86,7 +87,7 @@ function conversion(c: StockCount, t: string, it?: StockItem): { say: string; of
   if (counted != null || holds(from)) return null;
   // "How many units in a case?" is about the case, and not what they have.
   const theirs = n !== 1 || /\b(?:have|got|there's)\b/.test(t);
-  return { say: `${what} of ${lower(it)} is ${amountText(it, Math.round(units * 100) / 100)}.`, ...(theirs && { offer: Math.round(units * 100) / 100 }) };
+  return { say: `${what} of ${lower(it)} is ${inUnits(it, Math.round(units * 100) / 100)}.`, ...(theirs && { offer: Math.round(units * 100) / 100 }) };
 }
 
 /** Null: not something the list or the count can answer. `about`: the item they were just talking about. */
@@ -109,7 +110,7 @@ export function answerFromCount(c: StockCount, asked: string, about?: StockItem)
   if (/\b(?:outlet|location|branch|which (?:store|restaurant|place)|what (?:store|restaurant)|where (?:am i|are we))\b/.test(t)) return say(`This is the count for ${c.outlet}.`, undefined);
 
   const got = c.items.filter((i) => i.key in c.counts);
-  if (/\bread\b.*\bback\b|\bso far\b|\bwhat (?:have|did) (?:i|we|you)(?: already)? (?:counted?|got|get|said|say|have|written?|write)(?: down)?$/.test(t) && !match) return say(got.length ? `So far: ${got.map((i) => `${lower(i)} ${fmtNum(c.counts[i.key])}`).join(", ")}.` : "Nothing yet. Tell me what you have.", undefined);
+  if (/\bread\b.*\bback\b|\bso far\b|\bwhat (?:have|did) (?:i|we|you)(?: already)? (?:counted?|got|get|said|say|have|written?|write)(?: down)?$/.test(t) && !match) return say(got.length ? `So far: ${got.map((i) => `${lower(i)} ${shortAmount(i, c.counts[i.key])}`).join(", ")}.` : "Nothing yet. Tell me what you have.", undefined);
   const place = placeIn(asked);
   if (!match && !other && place && /\b(?:left|missing|remaining|still need|what's|anything)\b/.test(t)) return say(still(c, place) ? `I still need ${still(c, place)}.` : "Nothing. Everything has a number.", undefined);
   if (!match && !other && /\b(?:left|missing|remaining|still need|anything else|that all|that everything|am i done|are we done|haven't)\b/.test(t)) return say(still(c) ? `I still need ${still(c)}.` : "Nothing. Everything has a number.", undefined);
@@ -128,9 +129,9 @@ export function answerFromCount(c: StockCount, asked: string, about?: StockItem)
   const amount = new RegExp(`(\\d+(?:\\.\\d+)?)\\s*(${UNIT_RE})\\b`).exec(t);
   if (amount && it && Number(amount[1]) !== 1 && amount[2].replace(/s$/, "") === unitName(it, 1)) {
     const inside = /^([\d.]+) (.+)$/.exec(sizeText(it));
-    if (inside) return say(`${amountText(it, Number(amount[1]))} of ${lower(it)} is ${fmtNum(Number(amount[1]) * Number(inside[1]))} ${inside[2]}.`);
+    if (inside) return say(`${inUnits(it, Number(amount[1]))} of ${lower(it)} is ${fmtNum(Number(amount[1]) * Number(inside[1]))} ${inside[2]}.`);
   }
-  if (it && /\b(?:did (?:i|we|you)|have (?:i|we|you)|do you have|i (?:say|said)|get the|got the)\b/.test(t) && !/\bfind|see\b/.test(t)) return say(it.key in c.counts ? `You said ${amountText(it, c.counts[it.key])} of ${lower(it)}.` : `Not yet. ${unitName(it) ? `How many ${unitName(it)}` : "How many"} of ${lower(it)}?`);
+  if (it && /\b(?:did (?:i|we|you)|have (?:i|we|you)|do you have|i (?:say|said)|get the|got the)\b/.test(t) && !/\bfind|see\b/.test(t)) return say(it.key in c.counts ? `You said ${amountText(it, c.counts[it.key])} of ${lower(it)}.` : `Not yet. ${it.sizes ? `How many packs` : unitName(it) ? `How many ${unitName(it)}` : "How many"} of ${lower(it)}?`);
   if (it?.place && /\b(?:where|where's|find|see|kept|shelf|fridge|freezer)\b/.test(t) && !/\bhow\b/.test(t)) {
     const all = items.length ? items : [it];
     const together = all.every((i) => i.place === it.place);
