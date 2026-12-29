@@ -52,6 +52,16 @@ run("a weight", [["fried shallot 3500 grams", "", 3.5]]);
 run("a case", [["fried shallot 1 case", "", 12]]);
 run("none", [["fried shallot zero", "", 0]]);
 
+// The size after a pause, or before the name. Never one pack's weight for the whole count.
+for (const t of ["fried shallot 4 packs, 300 grams", "fried shallot four packs, each one is 300 grams", "fried shallot 300 grams, 4 packs", "4 packs of fried shallot, 300 gram", "4 fried shallot, 300 grams each", "fried shallot 4 units, one unit is 300 grams", "fried shallot 4 300 grams", "300 gram fried shallot 4", "300 gram packs of fried shallot, 4", "4 packs of 300 gram fried shallot", "fried shallot 4 packs. They're 300 grams."]) run(t, [[t, "That's 1,200 grams of fried shallot.", 1.2]]);
+run("their weight together", [["fried shallot 4 packs, 1200 grams", "That's 1,200 grams of fried shallot.", 1.2]]);
+c = run("next to another item", [["tofu 4, 300 grams of fried shallot", "", 0.3]]);
+assert.equal(c.counts.tofu, 4);
+c = run("another item after it", [["fried shallot 300 grams, 4 tofu", "", 0.3]]);
+assert.equal(c.counts.tofu, 4);
+run("not that size", [["4 fried shallot", ASK(4)], ["it's not 1000 grams, it's 300 grams", "That's 1,200 grams of fried shallot.", 1.2]]);
+run("the wrong size", [["4 big fried shallot", "That's 4,000 grams of fried shallot.", 4], ["no, they're 300 gram packs", "Changed fried shallot to 1,200 grams.", 1.2]]);
+
 // They carry on, take it back, or change their mind.
 c = run("carries on", [["5 fried shallot", ASK(5)], ["tofu 7", ""], ["the 300", "That's 1,500 grams of fried shallot.", 1.5]]);
 assert.equal(c.counts.tofu, 7);

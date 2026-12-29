@@ -192,13 +192,34 @@ const AMOUNT = "(\\d+(?:\\.\\d+)?)";
 /** A pack size in words, as grams: "300", "300 g", "1 kilo", "the small ones". */
 const sizeRe = (sizes: number[]) => `(?:(${sizes.join("|")})(?: ?(?:grams?|g))?|(${sizes.filter((s) => s % 1000 === 0).map((s) => s / 1000).join("|") || "(?!)"}) ?(?:kilos?|kilograms?|kgs?)|(big|bigger|large|larger)|(small|smaller|little))\\b`;
 const sizeOfMatch = (sizes: number[], [g, kg, big, small]: (string | undefined)[]) => (g ? Number(g) : kg ? Number(kg) * 1000 : big ? sizes[0] : small ? sizes.at(-1)! : NaN);
+/** How many, and the size after a pause or on the other side of the name: "4 packs of fried shallot, 300 grams each", "300 gram packs of fried shallot, 4". Said as one: "4 packs of 300 g". */
+function together(t: string, item: StockItem): string {
+  const name = `(?:the )?(?:${item.name.toLowerCase().split(" ").slice(0, -1).join(" ")} )?${item.name.toLowerCase().split(" ").at(-1)}s?`;
+  const kinds = item.sizes!.flatMap((s) => [`${s} ?(?:grams?|g)`, ...(s % 1000 === 0 ? [`${s / 1000} ?(?:kilos?|kilograms?|kgs?)`] : [])]).join("|");
+  const weight = "\\d+(?:\\.\\d+)? ?(?:grams?|g|kilos?|kilograms?|kgs?)";
+  const glue = `[\\s,.]+(?:(?:and )?(?:each|every|1|an?|the|they|they're|it|it's|all|those|these)\\b(?: (?:1|one|of them|${HOLDER})\\b)? ?(?:is|are|weighs?)? ?)?(?:of )?`;
+  const end = "(?=\\s*(?:$|[,.;!?]|and\\b))";
+  const grams = (w: string) => Math.round((toCountUnits(item, parseFloat(w), w.replace(/[\d.\s]+/, "")) ?? 0) * item.per);
+  const put = (n: string, w: string) => {
+    const g = grams(w);
+    // "5 packs, 1500 grams": what they weigh together.
+    const each = item.sizes!.includes(g) ? g : (item.sizes!.find((s) => Math.abs(s * Number(n) - g) < 0.01) ?? g);
+    return ` ${item.name.toLowerCase()} ${n} packs of ${each} g`;
+  };
+  return t
+    .replace(new RegExp(`\\b${name}[\\s,:]+(?:is |are )?${AMOUNT}(?: ${HOLDER})?${glue}(${weight})(?: ${HOLDER})?(?: each)?${end}`, "g"), (_, n: string, w: string) => put(n, w))
+    .replace(new RegExp(`${AMOUNT} (?:${HOLDER} )?(?:of )?${name}${glue}(${weight})(?: ${HOLDER})?(?: each)?${end}`, "g"), (_, n: string, w: string) => put(n, w))
+    .replace(new RegExp(`(?<![\\d.] ?|${HOLDER} (?:of )?)\\b(${kinds})(?: ${HOLDER})?(?: of)? ${name}[\\s,:]+${AMOUNT}(?: ${HOLDER})?${end}`, "g"), (_, w: string, n: string) => put(n, w))
+    .replace(new RegExp(`\\b${name}[\\s,:]+(${kinds})(?: ${HOLDER})?[\\s,]+${AMOUNT}(?: ${HOLDER})?${end}`, "g"), (_, w: string, n: string) => put(n, w));
+}
+
 /**
  * "2 big and 5 small fried shallot", "5 of the 300 grams": put as one weight, "3500 g", for an item that comes in more than one
  * pack size. `packs`: which ones, in the order they come. Null: no such item in it.
  */
 function inSizes(text: string, items: StockItem[], current?: StockItem): { t: string; packs: Packs[] } | null {
   if (!items.some((i) => i.sizes)) return null;
-  const parts = digits(text, true).split(/([,;\n?!]|\.(?!\d)|\band\b|\bthen\b|\bplus\b)/);
+  const parts = items.filter((i) => i.sizes).reduce(together, digits(text, true)).split(/([,;\n?!]|\.(?!\d)|\band\b|\bthen\b|\bplus\b)/);
   const named = parts.map((p, i) => (i % 2 ? undefined : itemOf(p.replace(/\b(?:big|bigger|large|larger|small|smaller|little)\b/g, " "), items)));
   if (!current?.sizes && !named.some((i) => i?.sizes)) return null;
   const packs: Packs[] = [];
@@ -255,7 +276,7 @@ function inSizes(text: string, items: StockItem[], current?: StockItem): { t: st
 
 /** The one pack size an answer names: "300", "the small ones", "they're all 1 kilo", "500 grams". Undefined: none, or more than one. */
 export function sizeIn(text: string, item: StockItem): number | undefined {
-  const t = digits(text).replace(/\b(big|bigger|large|larger|small|smaller|little) 1\b/g, "$1");
+  const t = digits(text).replace(/\b(big|bigger|large|larger|small|smaller|little) 1\b/g, "$1").replace(new RegExp(`\\bnot (?:the |a )?${sizeRe(item.sizes!)}`, "g"), " ");
   const found = [...t.matchAll(new RegExp(`(?<![\\d.])${sizeRe(item.sizes!)}`, "g"))].map((m) => sizeOfMatch(item.sizes!, m.slice(1)));
   if (found.length) return new Set(found).size === 1 ? found[0] : undefined;
   const other = new RegExp(`${AMOUNT} ?(${WEIGHT})\\b`).exec(t);

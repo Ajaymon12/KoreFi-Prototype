@@ -163,7 +163,7 @@ const NEVER_MIND = /\b(?:never ?mind|don't know|not sure|no idea|forget (?:it|th
  * `said`: now known. `say`: what's still to ask, or that it's dropped. Null: this wasn't about it.
  */
 function sizeAnswer(c: StockCount, call: CountCall, text: string, t: string): { said?: Said; say?: string } | null {
-  const { size } = call;
+  const size = call.size ?? wrongSize(c, call, text, t);
   const item = byKey(c, size?.key);
   // "Fried garlic" … "300 grams": that one's.
   if (!size || !item || (call.asking && call.asking !== size.key)) return null;
@@ -185,7 +185,7 @@ function sizeAnswer(c: StockCount, call: CountCall, text: string, t: string): { 
   }
   if (one) {
     // Another number in it, so it isn't clear how many are that size.
-    if ((t.match(/\d+(?:\.\d+)?/g) ?? []).some((n) => ![qty, one, one / item.per].includes(Number(n))) && !/\b(?:lbs?|pounds?|oz|ounces?)\b/.test(t)) return { say: sizeLine(item, qty) };
+    if ((t.replace(/\bnot (?:the |a )?\d+(?:\.\d+)?/g, " ").match(/\d+(?:\.\d+)?/g) ?? []).some((n) => ![qty, one, one / item.per].includes(Number(n))) && !/\b(?:lbs?|pounds?|oz|ounces?)\b/.test(t)) return { say: sizeLine(item, qty) };
     call.size = undefined;
     // "1500 grams", for five of 300: that's all of it.
     const each = item.sizes!.find((s) => !item.sizes!.includes(one) && Math.abs(s * qty - one) < 0.01);
@@ -197,6 +197,16 @@ function sizeAnswer(c: StockCount, call: CountCall, text: string, t: string): { 
   }
   if (!/\d/.test(t) && (NO.test(t) || NEVER_MIND.test(t))) return ([call.size, call.asking] = [undefined, undefined]), { say: "OK." };
   return null;
+}
+/** "No, they're 300 gram packs", about the number just written down: as many, in the other size. */
+function wrongSize(c: StockCount, call: CountCall, text: string, t: string): CountCall["size"] {
+  const item = byKey(c, call.last);
+  if (!item?.sizes || call.again || call.confirm || !(item.key in c.counts) || !/^(?:no|not|it's|they're|they are|those|these|actually|sorry|wrong|each|all)\b/.test(t)) return undefined;
+  const now = Object.entries(call.packs?.[item.key] ?? {}).filter(([, n]) => n);
+  const one = sizeIn(text, item);
+  if (now.length !== 1 || !one || !item.sizes.includes(one)) return undefined;
+  const nums = (t.match(/\d+(?:\.\d+)?/g) ?? []).map(Number);
+  return nums.every((n) => item.sizes!.includes(n) || n * item.per === one || n === Number(now[0][0])) ? { key: item.key, qty: now[0][1], how: "set" } : undefined;
 }
 const readPacks = (text: string, items: StockItem[], item: StockItem): Packs | undefined => {
   const r = readSpoken(`${lower(item)} ${text}`, items);
