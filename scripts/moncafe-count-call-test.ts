@@ -6,7 +6,7 @@ import { spokenLines, VOICES } from "../src/lib/moncafe/countVoices";
 import { inLanguage } from "../src/lib/moncafe/languages";
 import { stockItemsOf } from "../src/lib/moncafe/inventory";
 import { emptyStore, type Ctx } from "../src/lib/moncafe/server/cover";
-import { callSummary, countCallTurn, voiceSaid, endCall, fixCount, listFromNow, startCall, toTodaysList } from "../src/lib/moncafe/server/countCall";
+import { callSummary, countCallTurn, numberFor, voiceSaid, endCall, fixCount, listFromNow, startCall, toTodaysList } from "../src/lib/moncafe/server/countCall";
 import { inventorySays, type StockCount } from "../src/lib/moncafe/server/inventory";
 import { STARTER } from "../src/lib/moncafe/server/knowledge";
 import { localDay } from "../src/lib/moncafe/server/phrases";
@@ -474,6 +474,10 @@ const quick = "vegetable oil 2, fried shallot 1 case and 3, fried garlic 5, grou
 {
   assert.deepEqual(countsIn("tofu seven, cilantro thr", COUNT_ITEMS), { tofu: 7 });
   assert.deepEqual(countsIn("300 g", COUNT_ITEMS, "friedgarlic"), { friedgarlic: 1 });
+  // A pause after each name: the commas land between a name and its number.
+  assert.deepEqual(countsIn("cilantro, 6 bundles tofu, 12", COUNT_ITEMS), { cilantro: 6, tofu: 12 });
+  assert.deepEqual(countsIn("chicken breast, 6 bags chicken thigh, 10 bags", COUNT_ITEMS), { rawchickenbreast: 6, rawchickenthigh: 10 });
+  assert.deepEqual(countsIn("tofu, 6 bags of ground pork, 3", COUNT_ITEMS), { groundpork: 6 });
   assert.deepEqual(countsIn("how many units is 300 g of fried garlic", COUNT_ITEMS), {});
   assert.deepEqual([digits("a thousand grams"), digits("one thousand two hundred")], ["1000 grams", "1200"]);
 }
@@ -629,6 +633,25 @@ for (const t of ["tofu 3", "that's all", "we should stop by the store", "don't s
   assert.ok(!("friedgarlic" in c.counts), "an answer isn't a count");
   countCallTurn(c, "yes, put that down", start, true);
   assert.equal((c.counts as Record<string, number>).friedgarlic, 2);
+}
+
+// A name with no number: there's a question for it, until the number comes.
+{
+  const { c } = setup(COUNT_ITEMS, true);
+  startCall(c, start, true);
+  assert.equal(numberFor(c), "");
+  countCallTurn(c, "both match", start);
+  assert.equal(numberFor(c), "", "not an item");
+  assert.equal(countCallTurn(c, "vegetable oil", start).say, "");
+  assert.equal(numberFor(c), "How many units of vegetable oil?");
+  countCallTurn(c, "vegetable oil chicken thighs", start);
+  assert.match(numberFor(c), /^How many /);
+  countCallTurn(c, "chicken thigh", start);
+  assert.equal(numberFor(c), "How many bags of raw chicken thigh?");
+  countCallTurn(c, "10", start);
+  assert.deepEqual([c.counts, numberFor(c)], [{ rawchickenthigh: 10 }, ""]);
+  countCallTurn(c, "tofu 3, cilantro", start);
+  assert.equal(numberFor(c), "How many bundles of cilantro?");
 }
 
 console.log("✓ count by call");

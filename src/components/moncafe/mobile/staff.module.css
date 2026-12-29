@@ -78,22 +78,6 @@
 .recording { display: flex; height: 44px; min-width: 0; flex: 1; align-items: center; gap: 10px; border: 1px solid #ffd6b8; border-radius: 22px; padding: 0 16px; background: #ffe8d6; font-size: 16px; }
 
 /* On a call */
-.pair { flex-direction: row; }
-.pair .choice { flex: 1; text-align: center; }
-/* The count call on a short phone: the list needs the room more than the picture does. The faded edge says there's more below. */
-.short .scroll { padding-bottom: 28px; -webkit-mask-image: linear-gradient(#000 calc(100% - 28px), transparent); mask-image: linear-gradient(#000 calc(100% - 28px), transparent); }
-@media (max-height: 740px) {
-  .short [data-art] { display: none; }
-  .short [data-line] { font-size: 20px; line-height: 26px; }
-  .short .counted { padding: 10px 12px 12px; }
-  .short .slot { width: 48px; height: 48px; }
-}
-.counted { border-radius: 20px; padding: 14px 16px 16px; background: #fff; }
-.slot { position: relative; display: grid; width: 56px; height: 56px; place-items: center; border: 2px solid transparent; border-radius: 16px; background: #f6f3f0; }
-.slot[data-now] { border-color: #d9610f; background: #fff3ea; }
-.slot[data-left] > :first-child { opacity: 0.45; }
-.number { position: absolute; top: -8px; right: -8px; display: grid; min-width: 24px; height: 24px; place-items: center; border: 2px solid #fff; border-radius: 12px; padding: 0 4px; background: #171717; color: #fff; font-size: 12px; font-weight: 500; }
-.number[data-odd] { background: #ffc53d; color: #171717; }
 .ringing { background: linear-gradient(141deg, #3a2820 11%, #8a543b 53%, #d79a74 88%); color: #fff; }
 .answer { display: flex; flex-direction: column; align-items: center; gap: 10px; font-size: 15px; line-height: 20px; }
 .answer span { display: grid; width: 72px; height: 72px; place-items: center; border-radius: 999px; }

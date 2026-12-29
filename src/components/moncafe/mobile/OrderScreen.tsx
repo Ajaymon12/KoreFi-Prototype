@@ -24,19 +24,15 @@ const VENDORS = [...new Set(COUNT_ITEMS.map((i) => i.supplier).filter(Boolean))]
 const CHANNELS = [["Email", "email", "#f5660a"], ["WhatsApp", "whatsapp", ""], ["iMessage", "imessage", "#34c759"]] as const;
 const box = "w-full rounded-[12px] border border-[#c7c7c7] bg-[#f7f5f3] px-4 focus:border-[#1f1c1a] focus:outline-none";
 
-/** On the delivery day: what's left by then, what the order adds, and the minimum as a line. */
-function Level({ l, n }: { l: OrderLine; n: number }) {
-  const left = after(l, 0);
-  const then = after(l, n);
-  const full = Math.max(then, l.line.low ?? 0, 1) / 0.875;
-  const at = (x: number) => `${(x / full) * 100}%`;
+/** Why it's on the order, in numbers: what there is, the least there should be, and what there'll be once it comes. */
+function Levels({ l, n }: { l: OrderLine; n: number }) {
+  const { line } = l;
+  const low = line.low != null && line.count! < line.low;
+  const all: [string, string, string][] = [[low ? "Now, low" : "Now", amount(line, line.count!), low ? "font-medium text-[#b83d08]" : ""], ...(line.low != null ? [["Minimum", amount(line, line.low), ""] as [string, string, string]] : []), ["After delivery", `about ${amount(line, after(l, n))}`, "font-medium"]];
   return (
-    <div aria-hidden className="relative h-[14px]">
-      <span className="absolute inset-x-0 top-[3px] h-2 rounded bg-[#f4e6db]" />
-      <span className="absolute top-[3px] left-0 h-2 rounded bg-[#f5660a]" style={{ width: at(then) }} />
-      <span className="absolute top-[3px] left-0 h-2 rounded bg-[#d9a878]" style={{ width: at(left) }} />
-      {l.line.low != null && <span className="absolute top-0 h-[14px] w-0.5 rounded-[1px] bg-[#1f1c1a]" style={{ left: at(l.line.low) }} />}
-    </div>
+    <dl className="flex flex-wrap justify-between gap-x-3 gap-y-1 rounded-[12px] bg-[#f7f1ec] px-3 py-2">
+      {all.map(([label, value, look]) => <div key={label} className="whitespace-nowrap"><dt className="text-[13px] leading-[18px] text-[#6f6f6f]">{label}</dt><dd className={`text-[15px] leading-[21px] tabular-nums ${look}`}>{value}</dd></div>)}
+    </dl>
   );
 }
 
@@ -170,18 +166,15 @@ export function OrderScreen({ s, stock, onSeen, approve, onBack }: { s: ManagerS
                   <div className="flex items-center gap-2.5">
                     <Picture name={l.line.name} />
                     <span className="flex min-w-0 flex-1 flex-col gap-0.5">
-                      <span className="text-[15px] leading-[21px] font-medium">{l.line.name}</span>
-                      <span className="text-[13px] leading-[18px] text-[#6f6f6f]">{l.line.grams ? `${amount(l.line, l.line.count!)} now, about ${amount(l.line, after(l, n))} after` : `${l.line.count} now, about ${after(l, n)} after`}</span>
+                      <span className="text-[17px] leading-[22px] font-medium">{l.line.name}</span>
+                      <span className="text-[13px] leading-[18px] text-[#6f6f6f] tabular-nums">{cost}{l.each > 1 && `, ${n > 1 ? `${n} cases` : "case"} of ${l.each}`}</span>
                     </span>
                     <RoundButton aria-label={`Less ${l.line.name.toLowerCase()}`} disabled={!n} onClick={() => change(l, -1)}><Minus size={18} /></RoundButton>
                     <span className="min-w-[48px] text-center text-[15px]" aria-live="polite">{casesText(l, n)}</span>
                     <RoundButton aria-label={`More ${l.line.name.toLowerCase()}`} onClick={() => change(l, 1)}><Plus size={18} /></RoundButton>
                   </div>
-                  <div className="flex flex-col gap-2 pl-[42px]">
-                    <Level l={l} n={n} />
-                    <p className="text-[13px] leading-[18px] text-[#6f6f6f]">{whyText(l)}</p>
-                    <p className="flex items-center justify-between gap-2 text-[13px] text-[#6f6f6f]"><span>{l.each > 1 ? `Case of ${l.each}` : `1 ${l.line.unit}`}{price != null && `, ${money(price)} each`}</span><span className="text-[15px] font-medium text-[#1f1c1a] tabular-nums">{cost}</span></p>
-                  </div>
+                  <Levels l={l} n={n} />
+                  <p className="text-[13px] leading-[18px] text-[#6f6f6f]">{whyText(l)}</p>
                 </div>
               );
             })}

@@ -42,6 +42,13 @@ const oddLine = (c: StockCount, i: StockItem) => {
   return `${i.sizes ? `${amountText(i, c.pending[i.key])} of ` : `${fmtNum(c.pending[i.key])} ${unitName(i) ? `${unitName(i)} of ` : ""}`}${lower(i)}?${usual ? ` You usually have up to ${fmtNum(usual)}.` : last != null && (i.high || c.pending[i.key] <= most(i)) ? ` Last time it was ${shortAmount(i, last)}.` : ""} Is that right?`;
 };
 
+/** An item was named on a call and its number hasn't come: the question for it. */
+export function numberFor(c: StockCount): string {
+  const { call } = c;
+  if (!call?.listing || call.endedAt || call.size || call.again || call.confirm || call.empty || call.loose) return "";
+  const item = c.items.find((i) => i.key === call.asking);
+  return item && !(item.key in c.counts) && !(item.key in c.pending) && !c.na?.[item.key] ? question(item) : "";
+}
 /** Every item has a number, and none is waiting for a yes. */
 export const allCounted = (c: StockCount) => !missing(c).length && !Object.keys(c.pending).length;
 

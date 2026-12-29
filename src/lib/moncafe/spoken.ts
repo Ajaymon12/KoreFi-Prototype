@@ -311,13 +311,27 @@ export function readSpoken(text: string, items: StockItem[], current?: StockItem
     // "None", "we're out of matcha", "no matcha".
     .replace(/\b(?:none|nothing|nil)\b(?: of| left)?/g, " 0 ")
     .replace(/\b(?:(?:all |completely )?out of|no more|(?:we |i )?(?:don't|do not) have(?: any| an?)?|there (?:isn't|aren't)(?: any)?)\s+(?=[a-z])/g, " 0 ");
+  // "Cilantro, 6 bundles tofu, 12": a pause after each name puts the commas in the wrong place. The name came first and
+  // it ends on a number of its own, so each number is for the name before it. Not "6 bundles of tofu": that says whose it is.
+  const clauses = t.split(/[,;\n?!]|\.(?!\d)|\band\b|\bthen\b|\bplus\b/).map((x) => x.trim()).filter(Boolean);
+  const amountThenName = new RegExp(`^(\\d+(?:\\.\\d+)?(?:\\s*(?:${UNIT_RE})\\b)?)\\s+(?!(?:[a-z]+ )?of\\b)([a-z][^\\d]*)$`);
+  const justAmount = new RegExp(`^\\d+(?:\\.\\d+)?(?:\\s*(?:${UNIT_RE}))?$`);
+  for (let i = 0; i < clauses.length; i++) {
+    if (/\d/.test(clauses[i]) || !itemIn(clauses[i]).item) continue;
+    let end = i + 1;
+    while (end < clauses.length && itemIn(amountThenName.exec(clauses[end])?.[2] ?? "").item) end++;
+    if (end === i + 1 || !justAmount.test(clauses[end] ?? "")) continue;
+    const apart = clauses.slice(i + 1, end).flatMap((c) => amountThenName.exec(c)!.slice(1, 3));
+    clauses.splice(i + 1, end - i - 1, ...apart);
+    i += apart.length;
+  }
   // A name on its own waits for the number after it: "Whole milk, 6".
   let waiting: StockItem | undefined;
   // "In the freezer: pork 3, tofu 2".
   let here: string | undefined;
   let cue: Said["how"];
   let prev: Said | undefined;
-  for (const clause of t.split(/[,;\n?!]|\.(?!\d)|\band\b|\bthen\b|\bplus\b/).map((x) => x.trim()).filter(Boolean)) {
+  for (const clause of clauses) {
     const nums = [...clause.matchAll(new RegExp(N, "g"))];
     const how: Said["how"] = /\b(?:total|in all|altogether)\b/.test(clause) ? "set" : /\b(?:more|add(?:ed|ing)?|extra|additional)\b/.test(clause) ? "add" : /\b(?:no|nope|sorry|actually|wait|changed?|make (?:it|that)|should|instead|mean|meant|wrong|correction|set|put)\b/.test(clause) ? "set" : cue;
     cue = nums.length ? undefined : how;

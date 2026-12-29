@@ -10,6 +10,7 @@ import type { Me } from "@/lib/moncafe/people";
 import { useDemoLock } from "@/lib/moncafe/demoLock";
 import { act, chatName, dayOffText, first, hoursText, moment, newDay, openAsk, tick, unread, weekday, withUnit, type Action, type ChatId, type Effect, type MomentId, type StaffState } from "@/lib/moncafe/staffPractice";
 import type { Line } from "./countVoice";
+import { keepReport } from "./callReports";
 import { Fix, keepVoice, keptChatModel, keptHearing, keptVoice, VoicePicker, keepLastCount, keptLang, lastCount } from "./countSheets";
 import { NoSignal } from "./signal";
 import { inLanguage, itemName, screenWord, unitWord } from "@/lib/moncafe/languages";
@@ -17,7 +18,9 @@ import { InstallGuide } from "./InstallGuide";
 import { go } from "./moves";
 import { Button, css, Sheet } from "./phoneParts";
 import { alertsText, keepManagerAlerts, showAlert, stopManagerAlerts, turnOnAlerts } from "./staffAlerts";
-import { CallScreen, CountCard, NoMic, Ringing, useCall } from "./StaffCall";
+import { AfterCall, AllowMic, micIsNew, NoMic } from "./CallEnd";
+import { CallScreen, Ringing, useCall } from "./StaffCall";
+import { StockCall, type Turn } from "./StockCall";
 import { StaffChat } from "./StaffChat";
 import { StaffFirstRun } from "./StaffFirstRun";
 import { Opening } from "./Summary";
@@ -106,6 +109,12 @@ function Day({ me }: { me: Me | null }) {
   useEffect(() => {
     if (signedIn) void (manager ? alertsText() === "On" && keepManagerAlerts() : stopManagerAlerts());
   }, [signedIn, manager]);
+  /** The stock count's own call: what was said, and the screens before and after it. */
+  const [log, setLog] = useState<Turn[]>([]);
+  const [allowing, setAllowing] = useState(false);
+  const newMic = useRef(false);
+  const [after, setAfter] = useState<{ why: "ended" | "lost"; seconds: number } | null>(null);
+  useEffect(() => void micIsNew().then((n) => (newMic.current = n)), []);
   const [ringing, setRinging] = useState(false);
   const [noMic, setNoMic] = useState<"stock" | "shifts" | "deliveries" | null>(null);
   const [busy, setBusy] = useState<ChatId | null>(null);
@@ -342,10 +351,15 @@ function Day({ me }: { me: Me | null }) {
   const said = (r: CountCallReply): Line => {
     // Nothing to say while they go down the list: what was just written down is shown, to catch a mistake at a glance.
     const just = r.items.filter((i) => r.heard && settled(i) && i.said === r.heard).map((i) => i.na ? `${itemName(i.name, r.lang)}: ${screenWord("na", r.lang).toLowerCase()}` : `${itemName(i.name, r.lang)}, ${unitWord(withUnit(i, i.count!).replace(/^[\d.,]+ ?/, ""), r.lang) ? `${i.count} ${unitWord(withUnit(i, i.count!).replace(/^[\d.,]+ ?/, ""), r.lang)}` : i.count}`);
+    const at = Date.now();
+    const back = inLanguage(r.answer, r.lang) || (just.length ? `${just.join(". ")}.` : "");
+    setLog((l) => [...l, ...(r.heard ? [{ you: true, text: r.heard, at }] : []), ...(back ? [{ you: false, text: back, at }] : [])].slice(-60));
     if (r.answer || just.length) setLine(inLanguage(r.answer, r.lang) || (just.length > 3 ? `Got ${just.length} items` : just.join("\n")));
     const of = (some: typeof r.items) => some.map((i) => `${i.name.toLowerCase()}${i.count == null ? "" : ` ${withUnit(i, i.count)}`}`).join(", ") || "nothing";
     const note = `Counted so far: ${of(r.items.filter((i) => i.count != null))}. Not counted yet: ${of(r.items.filter((i) => !settled(i)))}. Not here today: ${of(r.items.filter((i) => i.na))}.`;
-    return { answer: inLanguage(r.answer, r.lang), sig: r.lang === "en" ? r.sig : "", lang: r.lang, end: r.end, listing: r.listing, loose: r.loose, note };
+    const how = r.ask ? inLanguage(r.ask.say, r.lang) : "";
+    const ask = r.ask ? { answer: how, sig: r.lang === "en" ? r.ask.sig : "", said: () => setLog((l) => [...l, { you: false, text: how, at: Date.now() }].slice(-60)) } : undefined;
+    return { ask, answer: inLanguage(r.answer, r.lang), sig: r.lang === "en" ? r.sig : "", lang: r.lang, end: r.end, listing: r.listing, loose: r.loose, note };
   };
   /** Begins a new count when none is waiting, without the alert that announces one, and goes straight into it. */
   const begin = (how?: "voice" | "call") => {
@@ -358,6 +372,14 @@ function Day({ me }: { me: Me | null }) {
   };
   const talk = (id: "stock" | "shifts" | "deliveries") => {
     setNoMic(null);
+    setAfter(null);
+    // Once on this phone: the browser is about to ask.
+    if (id === "stock" && newMic.current) {
+      newMic.current = false;
+      return setAllowing(true);
+    }
+    setAllowing(false);
+    setLog([]);
     setProblem("");
     setSheet(null);
     setLine("");
@@ -368,7 +390,12 @@ function Day({ me }: { me: Me | null }) {
       setCalling(null);
       setFixing(null);
       if (why === "mic") return setNoMic(id);
-      open(id, false, false);
+      // Something was counted: what comes next is a screen of its own. The chat has it too.
+      const counted = id === "stock" && !!last?.items.some(settled);
+      if (counted) {
+        setChat(null);
+        setAfter({ why: why === "lost" ? "lost" : "ended", seconds });
+      } else open(id, false, false);
       apply({ do: "called", chat: id, seconds });
       if (id === "stock" && last) follow(apply({ do: "counted", call: true, reply: last }));
       if (why === "lost") setProblem(`The call dropped. ${message ?? "What you said is saved."}`);
@@ -421,6 +448,14 @@ function Day({ me }: { me: Me | null }) {
   const total = (Object.keys(state.chats) as ChatId[]).reduce((n, c) => n + (locked && c !== "stock" ? 0 : unread(state, c)), 0);
   const toManager = () => (setSheet(null), go("in", () => setManaging(true)));
   const sayTo = (text: string) => sayIn("shifts", text);
+  /** After the call: the count waiting to be shared, or just shared, and the one their manager has. */
+  const cards = after ? state.chats.stock.filter((m) => m.card) : [];
+  const card = cards.at(-1)?.card;
+  const asks = after ? state.chats.stock.findLast((m) => m.ask === "count") : undefined;
+  const ours = card && (!card.shared || card.shared >= (state.chats.stock.findLast((m) => m.call != null)?.at ?? 0)) ? card : undefined;
+  const sharedTo = /Shared with ([^,.]+),/.exec(state.chats.stock.findLast((m) => m.who === "korefi" && /^Shared with /.test(m.text ?? ""))?.text ?? "")?.[1] ?? "";
+  const shareNow = () => asks && follow(apply({ do: "tap", chat: "stock", msg: asks.id, choice: "yes" }));
+  const finished = () => (setAfter(null), setProblem(""), setTab("today"));
   const listing = calling === "stock" && !!count?.listing;
   const lang = count?.lang ?? "en";
   const odd = calling === "stock" ? count?.items.find((i) => i.odd != null && (!listing || i.key === count.asking)) : undefined;
@@ -435,18 +470,20 @@ function Day({ me }: { me: Me | null }) {
     <>
       {managing ? (
         <ManagerApp key={counted?.n} counted={counted?.outlet} onBack={() => go("out", () => setManaging(false))} me={manager ? me : null} owner={me?.gate ? me.name : ""} problem={problem} onSignOut={() => void signOut()} />
+      ) : calling === "stock" ? (
+        <StockCall call={call} reply={count} choices={stockChoices} log={log} lang={lang} onFix={(k) => (call.hold(true), setFixing(k))} onReport={(what) => keepReport({ what, outlet: state.outlet, last: log.slice(-4) })} />
+      ) : allowing ? (
+        <AllowMic lang={lang} onGo={() => talk("stock")} onType={() => (setAllowing(false), open("stock"))} onBack={() => setAllowing(false)} />
+      ) : after && count ? (
+        <AfterCall why={after.why} seconds={after.seconds} reply={count} card={ours} before={cards.at(-2)?.card} to={sharedTo} busy={busy === "stock"} problem={problem} name={first(state)} onShare={() => void shareNow()} onList={() => (setAfter(null), open("stock"))} onResume={() => talk("stock")} onDone={finished} />
       ) : calling ? (
         <CallScreen
           call={call}
           title={chatName(state, calling)}
           art={calling === "shifts" ? "shifts-full" : "inventory-full"}
           line={line}
-          small={calling === "stock"}
-          lang={calling === "stock" ? lang : "en"}
-          choices={calling === "stock" ? stockChoices : openAsk(state, calling)?.choices?.map((c) => c.label)}
-        >
-          {calling === "stock" && count && <CountCard reply={count} hearing={call.hearing} onOpen={(k) => (call.hold(true), setFixing(k))} />}
-        </CallScreen>
+          choices={openAsk(state, calling)?.choices?.map((c) => c.label)}
+        />
       ) : noMic ? (
         <NoMic onRetry={() => talk(noMic)} onType={() => (setNoMic(null), open(noMic))} />
       ) : chat ? (
