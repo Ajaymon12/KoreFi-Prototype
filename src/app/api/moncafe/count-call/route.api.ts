@@ -3,7 +3,7 @@ import { packsFor, sizeText, unitName, type Packs, type StockItem } from "@/lib/
 import { langId } from "@/lib/moncafe/languages";
 import { chatModelId, hearingId } from "@/lib/moncafe/models";
 import { COUNT_ITEMS } from "@/lib/moncafe/stockList";
-import { allCounted, callSummary, countCallTurn, endCall, fixCount, listFromNow, packsAre, startCall, toTodaysList, voiceSaid } from "@/lib/moncafe/server/countCall";
+import { allCounted, callSummary, countCallTurn, endCall, fixCount, listFromNow, packsAre, startCall, toTodaysList, voiceSaid, numberFor } from "@/lib/moncafe/server/countCall";
 import { answerFromCount, askAboutCount } from "@/lib/moncafe/server/countQuestions";
 import { hearWith } from "@/lib/moncafe/server/hearing";
 import { fail } from "@/lib/moncafe/server/http";
@@ -102,12 +102,14 @@ export async function POST(req: Request) {
     }
     const n = c;
     const end = !!n.call?.endedAt;
+    const ask = answer || !heard ? "" : numberFor(n);
     const at = Object.keys(n.counts);
     return Response.json({
       state: seal("count", n, A_DAY),
       heard,
       answer,
       sig: answer && sign("line", answer),
+      ask: ask ? { say: ask, sig: sign("line", ask) } : null,
       end,
       checking: !end && !!n.call?.checking,
       listing: !end && !!n.call?.listing,

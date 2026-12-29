@@ -19,16 +19,23 @@ export const Opening = () => (
 
 const R = 48;
 const ROUND = 2 * Math.PI * R;
-/** How many of today's tasks are done. With none at all it's a tick. */
-export function Ring({ done, total }: { done: number; total: number }) {
-  const share = total ? done / total : 1;
+/** How many are done. With none at all it's a tick. Sunken like the switch, with its white knob where they've got to. It only shows progress. */
+export function Ring({ done, total, word = "done", of = (n, all) => `${n} of ${all}` }: { done: number; total: number; word?: string; of?: (n: number, all: number) => string }) {
+  const share = total ? Math.min(1, done / total) : 0;
   return (
-    <div className="relative grid size-28 shrink-0 place-items-center" role="img" aria-label={total ? `${done} of ${total} done` : "Nothing to do"}>
+    <div className="relative grid size-28 shrink-0 place-items-center" role="img" aria-label={total ? `${of(done, total)} ${word}` : "Nothing to do"}>
       <svg viewBox="0 0 112 112" className="absolute inset-0 -rotate-90" aria-hidden>
-        <circle cx="56" cy="56" r={R} fill="none" stroke="#f4e6db" strokeWidth="16" />
-        <circle cx="56" cy="56" r={R} fill="none" stroke="#f5660a" strokeWidth="16" strokeLinecap="round" strokeDasharray={`${Math.max(share * ROUND, 0.01)} ${ROUND}`} style={{ transition: "stroke-dasharray 500ms ease-out" }} />
+        <circle cx="56" cy="56" r={R} fill="none" stroke="#e9e4df" strokeWidth="16" />
+        {share > 0 && <circle cx="56" cy="56" r={R} fill="none" stroke="#f5660a" strokeWidth="16" strokeLinecap="round" strokeDasharray={`${share * ROUND} ${ROUND}`} style={{ transition: "stroke-dasharray 500ms ease-out" }} />}
       </svg>
-      {total ? <span className="relative text-center" aria-hidden><span className="block text-[20px] leading-6 font-medium">{done} of {total}</span><span className="block text-[13px] leading-4 text-[#6f6f6f]">done</span></span> : <Check size={32} className="relative text-[#d9610f]" aria-hidden />}
+      <span aria-hidden className="absolute inset-0 rounded-full shadow-[inset_0_2px_4px_rgb(74_52_42/0.22)]" />
+      <span aria-hidden className="absolute inset-4 rounded-full bg-white shadow-[0_-1px_3px_rgb(74_52_42/0.2)]" />
+      {total > 0 && (
+        <span aria-hidden className="absolute inset-0 transition-transform duration-500 ease-out motion-reduce:transition-none" style={{ transform: `rotate(${share * 360}deg)` }}>
+          <span className="absolute top-0.5 left-1/2 grid size-3 -translate-x-1/2 place-items-center rounded-full bg-white shadow-[0_1px_2px_rgb(74_52_42/0.35)]">{share === 1 && <Check size={9} strokeWidth={3.5} className="text-[#d9610f]" />}</span>
+        </span>
+      )}
+      {total ? <span className="relative text-center" aria-hidden><span className="block text-[18px] leading-6 font-medium">{of(done, total)}</span><span className="block text-[13px] leading-4 text-[#6f6f6f]">{word}</span></span> : <Check size={32} className="relative text-[#d9610f]" aria-hidden />}
     </div>
   );
 }

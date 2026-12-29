@@ -15,7 +15,7 @@ export type VoicePhase = "thinking" | "listening" | "speaking";
  * `listing`: they're saying a whole list, so the microphone stays open and an empty answer is normal.
  * `loose`: a number is waiting for its item.
  */
-export type Line = { answer: string; sig: string; end: boolean; listing?: boolean; loose?: boolean; /** Spanish and Thai are read by the phone's own voice: the recordings are English. */ lang?: Lang; /** What's counted and what isn't, for the live voice to answer from. */ note?: string };
+export type Line = { answer: string; sig: string; end: boolean; listing?: boolean; loose?: boolean; /** They named an item: asked out loud if its number doesn't come. `said`: it's being asked. */ ask?: { answer: string; sig: string; said: () => void }; /** Spanish and Thai are read by the phone's own voice: the recordings are English. */ lang?: Lang; /** What's counted and what isn't, for the live voice to answer from. */ note?: string };
 /** `own`: the live voice answers questions itself. `ask`: it couldn't, so the server does. */
 export type Said = { text: string; own?: "1"; ask?: true; /** The live voice's own words, to check against the count. */ voice?: true } | { audio: Blob };
 type Events = {
@@ -28,6 +28,8 @@ type Events = {
   voice: (whose: "recorded" | "deepgram" | "phone") => void;
   /** What KoreFi is saying in its own words, as it says it (the live voice). Empty: back to our line. */
   saying?: (text: string) => void;
+  /** True: the server couldn't answer, so they have to say it again. False: the next answer came. */
+  missed?: (on: boolean) => void;
   /** False: no signal, so what's said waits on the phone. */
   signal?: (on: boolean) => void;
   /** Seconds from the end of what was said to KoreFi's voice. */
@@ -40,6 +42,12 @@ const LOUD = 0.02;
 const VOICE_URL = "/api/moncafe/count-call/voice";
 /** Away longer than this (locked, or another app), and the call is over. */
 export const AWAY = 10 * 60_000;
+/** This many answers in a row that don't come, and the call ends. */
+const MOST_MISSED = 3;
+/** Quiet for this long after an item's name, and KoreFi asks how many. In a loud kitchen, this long without a word. */
+const ASK_AFTER = 2500;
+const ASK_AT_LAST = 6000;
+const MISSED = "Sorry, I didn't catch that.";
 const wait = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
 
 // 40 ms at a time, as 16-bit sound at 16,000 samples a second, whatever the phone records at.
@@ -94,6 +102,8 @@ export class CountVoice {
   private muted = false;
   /** Only the newest turn may speak or listen: a tap can start one while another is still going. */
   private turns = 0;
+  /** Answers in a row that didn't come. */
+  private misses = 0;
   private ctx: AudioContext | null = null;
   private mic: MediaStream | null = null;
   private lock: { release: () => Promise<void> } | null = null;
@@ -180,6 +190,7 @@ export class CountVoice {
       const line = await this.inOrder(ask);
       if (!this.on || mine !== this.turns) return;
       this.line = line;
+      this.answered();
       if (line.answer) {
         this.enter("speaking");
         await this.speak(line, () => voiced && this.events.waited((performance.now() - voiced) / 1000));
@@ -190,8 +201,21 @@ export class CountVoice {
       if (line.end) return this.finish("end");
       this.listen();
     } catch (e) {
-      if (this.on && mine === this.turns) this.finish("lost", e instanceof Error ? e.message : undefined);
+      if (this.on && mine === this.turns) await this.miss(e, mine);
     }
+  }
+  private answered() {
+    if (this.misses) this.events.missed?.(false);
+    this.misses = 0;
+  }
+  /** One answer that doesn't come isn't worth losing the call: KoreFi says so, and listens again. */
+  private async miss(e: unknown, mine: number) {
+    // Nothing to carry on from if the call never started.
+    if (!this.line || ++this.misses >= MOST_MISSED) return this.finish("lost", e instanceof Error ? e.message : undefined);
+    this.events.missed?.(true);
+    this.enter("speaking");
+    await this.speak({ answer: MISSED, sig: "", end: false }, () => {}).catch(() => {});
+    if (this.on && mine === this.turns) this.listen();
   }
 
   /** Stop KoreFi mid-sentence and answer. */
@@ -322,6 +346,22 @@ export class CountVoice {
     this.reset();
     this.lastLoud = 0;
     this.enter("listening");
+    void this.askNumber();
+  }
+  /** "Vegetable oil", and then nothing: ask how many, once. */
+  private async askNumber() {
+    const { line } = this;
+    if (!line?.ask) return;
+    const since = performance.now();
+    const quiet = () => {
+      const now = performance.now();
+      return this.phase === "listening" && !this.muted && !this.words && !this.sending && now - since > ASK_AFTER && (now - this.lastLoud > ASK_AFTER || now - since > ASK_AT_LAST);
+    };
+    while (this.on && this.line === line && !quiet()) await wait(100);
+    if (!this.on || this.line !== line) return;
+    const { said, ...ask } = line.ask;
+    said();
+    await this.turn(async () => ({ ...line, ...ask, ask: undefined }));
   }
 
   private inOrder(ask: () => Promise<Line>): Promise<Line> {
@@ -338,16 +378,17 @@ export class CountVoice {
       const line = await this.inOrder(() => this.post(said));
       if (!this.on || mine !== this.turns) return;
       this.line = line;
+      this.answered();
       if (line.answer) this.toSay = line;
       // They said which item it was before KoreFi could ask.
       else if (this.toSay?.loose && !line.loose) this.toSay = null;
     } catch (e) {
-      if (this.on && mine === this.turns) this.finish("lost", e instanceof Error ? e.message : undefined);
+      if (this.on && mine === this.turns) await this.miss(e, mine);
       return;
     } finally {
       this.sending--;
     }
-    if (!this.toSay) return;
+    if (!this.toSay) return void this.askNumber();
     // Not over their next words. A loud kitchen can't hold it up for more than three seconds.
     const since = performance.now();
     while (this.on && mine === this.turns && (this.sending || this.words || (performance.now() - this.lastLoud < 450 && performance.now() - since < 3000))) await wait(50);

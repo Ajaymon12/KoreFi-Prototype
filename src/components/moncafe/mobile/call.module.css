@@ -1,0 +1,91 @@
+/* The stock-count call and the screens around it (Figma 1195:68848). Spacing steps: 4, 8, 12, 16, 24. */
+.name { display: flex; height: 44px; align-items: center; gap: 8px; border: 1px solid #e9e5e2; border-radius: 999px; padding: 0 14px 0 10px; background: linear-gradient(180deg, #fff, rgb(248 244 241 / 0.9)); box-shadow: 0 2px 6px rgb(74 52 42 / 0.06), inset 0 -2px 5px rgb(168 154 144 / 0.16); }
+
+/* Warm light at the bottom, only while it's their turn. */
+.light { position: absolute; inset: auto 0 0; height: 260px; opacity: 0; transition: opacity 500ms ease-out; pointer-events: none; background: radial-gradient(65% 90% at 50% 100%, rgb(255 154 82 / 0.6), transparent), radial-gradient(60% 80% at 0% 100%, rgb(255 143 122 / 0.5), transparent), radial-gradient(60% 80% at 100% 100%, rgb(255 199 102 / 0.55), transparent); }
+.light[data-on] { opacity: 1; }
+
+.middle { position: relative; display: flex; min-height: 0; flex: 1; flex-direction: column; padding: 16px 16px 0; overflow-y: auto; }
+/* The pattern fades out behind the words. */
+.middle::before { content: ""; position: absolute; z-index: 0; inset: 8% 4% 4%; background: radial-gradient(closest-side, #f4eee8 55%, transparent); pointer-events: none; }
+.middle > * { position: relative; }
+.middle[data-open] { flex: none; padding-bottom: 16px; }
+.centre { display: flex; flex: 1; flex-direction: column; justify-content: safe center; gap: 12px; padding: 12px 0; }
+.swap { animation: swap 220ms ease-out; }
+@keyframes swap { from { opacity: 0; transform: translateY(6px); } }
+
+.big { display: grid; width: 112px; height: 112px; margin: 0 auto; place-items: center; border-radius: 24px; background: #eee6de; }
+.big[data-small] { width: 80px; height: 80px; border-radius: 20px; }
+.number { display: flex; align-items: baseline; justify-content: center; gap: 8px; font-weight: 500; }
+.number b { font-size: 64px; font-weight: 500; line-height: 72px; font-variant-numeric: tabular-nums; }
+.number s { color: #6f6f6f; font-size: 24px; font-weight: 400; }
+
+.card { border: 1px solid #e6e1dc; border-radius: 20px; padding: 4px 16px; background: linear-gradient(139deg, #fff 14%, #fffbf9 86%); box-shadow: 0 5px 18px rgb(74 52 42 / 0.06), inset -4px -6px 22px rgb(240 118 79 / 0.05); }
+.row { display: flex; min-height: 56px; align-items: center; gap: 12px; padding: 8px 0; }
+.row + .row { border-top: 1px solid #e9e5e2; }
+.two { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(10.25rem, 100%), 1fr)); gap: 8px; }
+.done { margin: 0 auto; }
+.badge { position: absolute; right: -10px; bottom: -6px; display: grid; width: 40px; height: 40px; place-items: center; border: 3px solid #f4eee8; border-radius: 999px; background: linear-gradient(180deg, #4a433e, #2a2522 50%, #1b1816); color: #fff; font-size: 17px; font-weight: 500; }
+.badge[data-orange] { background: #f5660a; }
+.step { display: grid; width: 32px; height: 32px; flex: none; place-items: center; border-radius: 999px; background: #ffe8da; font-size: 16px; font-weight: 500; }
+
+/* The list, over the bottom of the screen. The call bar floats on it. */
+.sheet { position: relative; display: flex; min-height: 0; flex: 1; flex-direction: column; border-radius: 24px 24px 0 0; background: #faf6f2; box-shadow: 0 -2px 16px rgb(74 52 42 / 0.08); animation: sheet 320ms cubic-bezier(0.22, 0.8, 0.24, 1); }
+@keyframes sheet { from { transform: translateY(100%); } }
+.items { min-height: 0; flex: 1; overflow-y: auto; overscroll-behavior: contain; padding: 0 16px calc(max(env(safe-area-inset-bottom), 24px) + 136px); }
+.items[data-foot] { padding-bottom: calc(max(env(safe-area-inset-bottom), 24px) + 180px); }
+.fade { position: absolute; inset: auto 0 0; height: 124px; pointer-events: none; background: linear-gradient(180deg, transparent, rgb(250 246 242 / 0.6) 25%, #faf6f2 60%); }
+/* As many columns as fit: four on most phones, three with larger text. */
+.grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(4.85rem, 1fr)); gap: 16px 4px; }
+.item { display: flex; flex-direction: column; align-items: center; text-align: center; }
+.slot { position: relative; display: grid; width: 56px; height: 56px; margin-bottom: 8px; place-items: center; border: 2px solid transparent; border-radius: 16px; background: #eee6de; }
+.slot[data-now] { border-color: #d9610f; background: #fff3ea; }
+.slot[data-na] > :first-child { opacity: 0.45; }
+.count { position: absolute; top: -9px; right: -9px; display: grid; min-width: 26px; height: 26px; place-items: center; border: 2px solid #faf6f2; border-radius: 13px; padding: 0 5px; background: #171717; color: #fff; font-size: 13px; font-weight: 500; white-space: nowrap; }
+.count[data-odd] { background: #ffc53d; color: #171717; }
+
+/* The call bar */
+.bar { position: absolute; inset: auto 16px max(env(safe-area-inset-bottom), 24px); z-index: 3; display: flex; height: 80px; align-items: center; gap: 12px; border: 1px solid rgb(217 205 196 / 0.9); border-radius: 999px; padding: 0 11px; background: linear-gradient(160deg, rgb(255 255 255 / 0.78), rgb(251 249 247 / 0.5)); -webkit-backdrop-filter: blur(24px); backdrop-filter: blur(24px); box-shadow: 0 8px 24px rgb(74 52 42 / 0.16), 0 1px 3px rgb(74 52 42 / 0.06), inset 0 1.2px 0.8px rgb(255 255 255 / 0.95); }
+.room { flex: none; height: calc(max(env(safe-area-inset-bottom), 24px) + 88px); }
+.wave { position: relative; display: flex; min-width: 0; height: 56px; flex: 1; justify-content: center; overflow: hidden; }
+.wave svg { position: absolute; inset: -8px 0 auto; width: 100%; height: 56px; overflow: hidden; -webkit-mask-image: linear-gradient(90deg, transparent, #000 25%, #000 75%, transparent); mask-image: linear-gradient(90deg, transparent, #000 25%, #000 75%, transparent); }
+.wave path { fill: none; stroke: #c24a00; stroke-width: 2.5; stroke-linecap: round; transform: scaleY(0); transform-origin: 0 28px; transition: transform 300ms ease-out; vector-effect: non-scaling-stroke; }
+.soft path { stroke-width: 2; opacity: 0.45; }
+.wave[data-phase="listening"] path { transform: scaleY(1); }
+.wave[data-phase="speaking"] path { transform: scaleY(0.5); }
+.wave[data-phase="off"] path { stroke: #b9aca2; transform: scaleY(0.04); }
+.main, .soft { animation: flow 1.6s linear infinite; }
+.soft { animation-duration: 2.6s; }
+@keyframes flow { to { transform: translateX(-64px); } }
+.wave span { position: absolute; bottom: 0; color: #5f5753; font-size: 13px; font-weight: 500; line-height: 16px; white-space: nowrap; }
+
+/* Connecting: today's items gather round KoreFi, then drop into their places in the list. */
+.orbit { position: relative; width: 290px; height: 290px; margin: 0 auto; background: radial-gradient(closest-side, rgb(255 154 82 / 0.42), transparent 80%); }
+.orbit > i { position: absolute; border: 1px dashed rgb(194 74 0 / 0.16); border-radius: 999px; }
+.orbit > i:nth-of-type(1) { inset: 57px; }
+.orbit > i:nth-of-type(2) { inset: 5px; }
+.orbit > .face { position: absolute; inset: 0; display: grid; place-items: center; }
+/* The pictures have a white background: multiply lets the light show through it. */
+.ring { position: absolute; inset: 0; animation: turn 26s linear infinite; mix-blend-mode: multiply; }
+.ring[data-out] { animation-duration: 40s; animation-direction: reverse; }
+.ring > span { position: absolute; top: 50%; left: 50%; margin: -18px; animation: out 520ms cubic-bezier(0.22, 0.8, 0.24, 1) backwards; }
+/* The picture turns the other way, so it stays upright. */
+.ring > span > span { display: block; animation: turn 26s linear infinite reverse; }
+.ring[data-out] > span > span { animation-duration: 40s; animation-direction: normal; }
+@keyframes turn { to { transform: rotate(360deg); } }
+@keyframes out { from { opacity: 0; transform: none; } }
+
+.on { position: absolute; z-index: 4; top: calc(env(safe-area-inset-top) + 60px); left: 50%; display: flex; align-items: center; gap: 12px; transform: translateX(-50%); border: 1px solid #e9e5e2; border-radius: 999px; padding: 3px 3px 3px 16px; background: #fff; box-shadow: 0 8px 24px rgb(74 52 42 / 0.14); font-size: 15px; font-weight: 500; white-space: nowrap; }
+.on button { height: 40px; border-radius: 999px; padding: 0 16px; background: #171717; color: #fff; }
+
+@media (max-height: 700px) {
+  .big { width: 88px; height: 88px; }
+  .number b { font-size: 52px; line-height: 58px; }
+  .centre { gap: 8px; }
+  .row { min-height: 48px; padding: 4px 0; }
+  .done { zoom: 0.72; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .sheet, .swap, .main, .soft, .ring, .ring > span, .ring > span > span { animation: none; }
+  .light { transition: none; }
+}
