@@ -157,8 +157,8 @@ function Table({ book, open, onOpen, children }: { book: MenuBook; open: Open; o
         <table className="kf-table text-body-md text-(--color-text-primary)">
           <thead className="text-body-sm text-(--color-text-secondary)">
             <tr>
-              <th className={cn(cell, "w-11 @max-md:hidden")}><span className="sr-only">Number</span></th>
-              <th scope="col" aria-sort={dir === "asc" ? "ascending" : dir === "desc" ? "descending" : "none"} className={cn(cell, "p-0 @max-md:rounded-tl-[11px] @2xl:w-[42%]")}>
+              <th className={cn(cell, "w-11 @max-sm:hidden")}><span className="sr-only">Number</span></th>
+              <th scope="col" aria-sort={dir === "asc" ? "ascending" : dir === "desc" ? "descending" : "none"} className={cn(cell, "p-0 @max-sm:rounded-tl-[11px] @2xl:w-[42%]")}>
                 <button type="button" onClick={() => setDir(dir === "asc" ? "desc" : dir === "desc" ? null : "asc")} className="flex h-9 w-full items-center justify-between gap-2 px-3 outline-none focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-(--color-focus-primary)">
                   Item
                   <SortIcon aria-hidden className="size-3.5" />
@@ -175,7 +175,7 @@ function Table({ book, open, onOpen, children }: { book: MenuBook; open: Open; o
               const check = d.check && <span className="shrink-0 rounded-circle bg-(--color-warning-light) px-2 py-0.5 text-body-sm text-(--color-text-warning)">Check</span>;
               return (
                 <tr key={d.id} onClick={() => onOpen({ id: d.id, editing: false })} className={cn("cursor-pointer transition-colors", d.id === openId ? "bg-(--brand-300)" : "hover:bg-(--color-neutral-lightest)")}>
-                  <td className={cn(cell, "text-center @max-md:hidden text-body-sm text-(--color-text-secondary) tabular-nums")}>{i + 1}</td>
+                  <td className={cn(cell, "text-center @max-sm:hidden text-body-sm text-(--color-text-secondary) tabular-nums")}>{i + 1}</td>
                   <th scope="row" className={cn(cell, "py-1")}>
                     {/* The row opens too; this is what the keyboard and a screen reader use. */}
                     <button type="button" aria-expanded={d.id === openId} className="flex w-full items-center gap-2.5 rounded-small text-left outline-none focus-visible:outline-2 focus-visible:outline-(--color-focus-primary)">
