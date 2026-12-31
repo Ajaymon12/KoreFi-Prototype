@@ -11,6 +11,8 @@ import { chatWithTools, type ChatMessage, type ToolSpec } from "./ai";
 import { chargebackReport, PERIOD_LABEL, type Period } from "./data";
 import { hasDemoData, NoDataError } from "./org";
 import { storePayouts } from "./storePayouts";
+import { storePos } from "./storePos";
+import { addCompared, posAgainstApps, type Compared, type StorePos } from "../storePos";
 import { addOffers, addUp, dayRange, OFFER_KINDS, PAYOUT_APPS, payoutShare, periodsFor, underLimit, type OfferKind, type PayoutSums, type StorePayouts } from "../storePayouts";
 import { salesFor } from "./uploadedSales";
 import { getCosts } from "./costs";
@@ -40,9 +42,60 @@ async function payoutsAnswer(period: string) {
   if (!data) throw new NoDataError("KoreFi doesn't have this restaurant's delivery payout reports yet.");
   return payoutsSaid(data, period);
 }
-export function payoutsSaid(data: StorePayouts, period: string) {
+const periodIn = (data: StorePayouts, period: string) => {
   const all = periodsFor(data.from, data.to);
-  const p = all.find((x) => x.id === ({ last_4_weeks: "4w", last_7_days: "1w" }[period] ?? period)) ?? all[0];
+  return { all, p: all.find((x) => x.id === ({ last_4_weeks: "4w", last_7_days: "1w" }[period] ?? period)) ?? all[0] };
+};
+
+/** The stores' POS orders beside what the apps reported. */
+async function posAnswer(period: string, store: string) {
+  const [data, pos] = await Promise.all([storePayouts(), storePos()]);
+  const said = data && posSaid(data, pos, period, store);
+  if (!said) throw new NoDataError("KoreFi doesn't have this restaurant's POS orders yet.");
+  return said;
+}
+export function posSaid(data: StorePayouts, pos: StorePos[], period: string, store = "") {
+  const { all, p } = periodIn(data, period);
+  const every = pos.flatMap((s) => posAgainstApps(s, data.lines, p.from, p.to) ?? []);
+  // My restaurant may call it "Damen & Chicago" where the reports say "Damen": the first word decides, if only one store has it.
+  const asked = store.trim().toLowerCase();
+  const first = (n: string) => n.toLowerCase().split(/\s/)[0];
+  const exact = every.filter((s) => s.store.toLowerCase() === asked);
+  const near = asked ? every.filter((s) => first(s.store) === first(asked)) : [];
+  const only = exact.length ? exact : near.length === 1 ? near : [];
+  const stores = only.length ? only : every;
+  if (!stores.length) return null;
+  const said = (a: Compared) => ({ posOrders: a.posOrders, appOrders: a.appOrders, posSales: money(a.posSales), appSales: money(a.appSales), difference: money(a.difference), paidByApps: money(a.paid) });
+  const channels = [...Map.groupBy(stores.flatMap((s) => s.channels), (x) => x.channel)].map(([channel, xs]) => ({ channel, orders: xs.reduce((n, x) => n + x.orders, 0), salesAfterDiscounts: money(xs.reduce((n, x) => n + x.sales, 0)) }));
+  const real = every.filter((s) => !s.sample).map((s) => s.store);
+  const has = new Set(every.map((s) => s.store));
+  return {
+    covers: { period: p.label, dates: dayRange(p.from, p.to), pos: "Toast", stores: stores.length, storesWithoutPos: data.stores.map((s) => s.name).filter((s) => !has.has(s)) },
+    ...(stores.some((s) => s.sample) && { [SAMPLE_NOTE]: real.length ? `POS figures are sample data for every store except ${real.join(", ")}.` : "These POS figures are sample data." }),
+    ...(asked && !only.length && { storeNotFound: `No POS orders under the name “${store}”. These are every store's.` }),
+    otherPeriods: all.map((x) => x.id),
+    allStores: said(addCompared(stores.flatMap((s) => s.apps))),
+    byApp: PAYOUT_APPS.flatMap((app) => {
+      const xs = stores.flatMap((s) => s.apps.filter((a) => a.app === app));
+      return xs.length ? [{ app, ...said(addCompared(xs)) }] : [];
+    }),
+    byStore: stores
+      .map((s) => ({ s, t: addCompared(s.apps) }))
+      .sort((a, b) => a.t.difference - b.t.difference)
+      .map(({ s, t }) => ({ store: s.store, posData: s.sample ? "sample" : "real", ...said(t), differenceByApp: Object.fromEntries(s.apps.map((a) => [a.app, money(a.difference)])) })),
+    posSalesByChannel: channels,
+  };
+}
+
+/** A tool's result says under this key that some of its figures are samples; the answer then has to say so too. */
+const SAMPLE_NOTE = "sampleNote";
+export function withSampleNote(text: string, seen: unknown[]): string {
+  const note = seen.map((x) => (x && typeof x === "object" ? (x as Record<string, unknown>)[SAMPLE_NOTE] : null)).find((x) => typeof x === "string");
+  return !note || !text || /\bsample\b/i.test(text) ? text : `${text}\n\n${note}`;
+}
+
+export function payoutsSaid(data: StorePayouts, period: string) {
+  const { all, p } = periodIn(data, period);
   const lines = data.lines.filter((l) => l.date >= p.from && l.date <= p.to);
   const offers = data.offers.filter((l) => l.date >= p.from && l.date <= p.to);
   const total = addUp(lines);
@@ -101,6 +154,14 @@ const TOOLS: Tool[] = [
   },
   {
     group: "sales",
+    name: "get_pos_sales",
+    description:
+      "The stores' own POS (Toast) orders beside what the delivery apps reported for the same days: orders, sales before discounts on both sides, `difference` (POS minus app; minus means the POS shows less) and what the apps paid, in total, per app and per store (POS furthest below the app first), plus POS sales by channel (dine in, take out, online, each app). Use it for any question about the POS, in-store sales, or comparing the POS with the apps. When `sampleNote` is there, say it in the answer.",
+    parameters: { type: "object", properties: { period: { type: "string", description: "last_4_weeks (default), last_7_days, all, or a month like 2026-11." }, store: { type: "string", description: "One store's name, for that store alone. Leave out for every store." } } },
+    run: async (a) => posAnswer(String(a.period ?? ""), String(a.store ?? "")),
+  },
+  {
+    group: "sales",
     name: "get_costs",
     description: "The owner's cost settings used in the P&L: food cost and staff cost (a % of sales or a monthly amount per store).",
     parameters: { type: "object", properties: {} },
@@ -126,8 +187,8 @@ const TOOLS: Tool[] = [
 ];
 
 /** What a customer has: their own payout reports, uploaded sales and My restaurant. The rest reads the demo's data. */
-const FOR_CUSTOMERS = new Set(["get_store_payouts", "get_sales", "get_restaurant_info"]);
-const toolsHere = () => TOOLS.filter((t) => (hasDemoData() ? t.name !== "get_store_payouts" : FOR_CUSTOMERS.has(t.name)));
+const FOR_CUSTOMERS = new Set(["get_store_payouts", "get_pos_sales", "get_sales", "get_restaurant_info"]);
+const toolsHere = () => TOOLS.filter((t) => (hasDemoData() ? t.name !== "get_store_payouts" && t.name !== "get_pos_sales" : FOR_CUSTOMERS.has(t.name)));
 
 export const TOOLSETS: Record<string, { label: string; groups: Tool["group"][] }> = {
   all: { label: "All KoreFi data", groups: ["sales", "labor", "base"] },
@@ -187,7 +248,8 @@ export async function loop(o: { system: string; messages: ChatMessage[]; tools: 
     model = r.model;
     if (!r.toolCalls.length) {
       if (!r.content) throw new Error("The AI agent finished without an answer.");
-      return { text: r.content, model, tools: ran, numbers: checkNumbers(r.content, seen) };
+      const text = withSampleNote(r.content, seen);
+      return { text, model, tools: ran, numbers: checkNumbers(text, seen) };
     }
     messages.push({ role: "assistant", content: r.content || null, tool_calls: r.toolCalls, ...(r.claude && { claude: r.claude }) });
     for (const call of r.toolCalls) {
@@ -200,7 +262,8 @@ export async function loop(o: { system: string; messages: ChatMessage[]; tools: 
         if (!tool) throw new Error(`There is no tool called ${call.function.name}.`);
         const out = await tool.run(args);
         ran.push({ tool: call.function.name, args, ms: Date.now() - t0, ok: true });
-        if ("stop" in tool && tool.stop) return { text: r.content, model, tools: ran, numbers: checkNumbers(r.content, seen), stopped: { tool: tool.name, args, out } };
+        const text = withSampleNote(r.content, seen);
+        if ("stop" in tool && tool.stop) return { text, model, tools: ran, numbers: checkNumbers(text, seen), stopped: { tool: tool.name, args, out } };
         seen.push(out);
         const json = JSON.stringify(out);
         content = json.length > MAX_TOOL_CHARS ? `${json.slice(0, MAX_TOOL_CHARS)}… (cut: ${json.length.toLocaleString("en-US")} characters in all)` : json;
@@ -407,7 +470,8 @@ const CHAT_RULES = `${RULES}
 
 /** Kori for a customer: the same, without dashboards, and clear about what KoreFi doesn't have for them. */
 const CUSTOMER_RULES = `${CHAT_RULES.split("\n").filter((l) => !/dashboard/i.test(l)).join("\n")}
-- What you can look up for this restaurant: what the delivery apps paid each store (get_store_payouts), sales they've uploaded (get_sales) and My restaurant. There is no POS, chargeback list, labor or cost data yet. If a question needs those, say KoreFi doesn't have it for them yet; never estimate it.
+- What you can look up for this restaurant: what the delivery apps paid each store (get_store_payouts), each store's POS orders and how they compare with the apps (get_pos_sales), sales they've uploaded (get_sales) and My restaurant. There is no chargeback list, labor or cost data yet. If a question needs those, say KoreFi doesn't have it for them yet; never estimate it.
+- Look with get_pos_sales before saying there is no POS data. When its result says some POS figures are sample data, say which in your answer. A difference between the POS and an app is something to check, not proof the app owes money.
 - You can't build or change dashboards for them. Their payouts are on the Store payouts dashboard.
 - draft_flow: write the steps yourself. from_template doesn't work here.`;
 

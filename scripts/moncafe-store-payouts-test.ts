@@ -1,7 +1,8 @@
 // Store payouts: payout %, and DoorDash's marketing report read into offers. Made-up figures, no network.
 //   npx tsx scripts/moncafe-store-payouts-test.ts
-import { byDay, readExtras, readOfferFiles, readPayoutFiles } from "../src/lib/moncafe/server/storePayoutFiles";
-import { payoutsSaid } from "../src/lib/moncafe/server/agent";
+import { byDay, readExtras, readOfferFiles, readPayoutFiles, readPos } from "../src/lib/moncafe/server/storePayoutFiles";
+import { posAgainstApps } from "../src/lib/moncafe/storePos";
+import { payoutsSaid, posSaid, withSampleNote } from "../src/lib/moncafe/server/agent";
 import { addOffers, addUp, noSums, payoutShare, plusDays, underLimit, type Extras, type PayoutApp } from "../src/lib/moncafe/storePayouts";
 import { alertsBetween, dailyAlerts, weeklyErrors, weeklyPayouts, weeklyPromos } from "../src/lib/moncafe/storeReports";
 import { againstUsual, aroundOffer, findings, smallChecks } from "../src/lib/moncafe/storeFindings";
@@ -122,6 +123,21 @@ ok("no dashboard before a run", ownDashes([ran("payouts"), ran("promo")], true).
 ok("a run brings its own dashboard only", ownDashes([ran("payouts", "dash-stores"), ran("promo"), ran("alerts")], true).map((d) => d.id).join() === "dash-stores");
 ok("another agent can't fill it", ownDashes([ran("chargebacks", "dash-stores")], true).length === 0);
 ok("without payout reports, the uploaded sales", ownDashes([], false).map((d) => d.title).join() === "Sales");
+// The POS (Toast) beside the apps: both before discounts, no voided orders, no names, and samples always said to be samples.
+const TOAST = "Order Id,Opened,Tab Names,Dining Options,Discount Amount,Amount,Voided";
+const toast = { name: "OrderDetails.csv", text: [TOAST, "1,12/14/26 1:00 PM,Jane Roe,DoorDash - Delivery,20.00,80.00,false", "1,12/14/26 1:00 PM,Jane Roe,DoorDash - Delivery,20.00,80.00,false", "2,12/15/26 1:00 AM,Sam Poe,Dine In,1.00,30.00,false", "3,12/14/26 2:00 PM,Al Doe,Dine In,0,99.00,true"].join("\n") };
+const posDays = readPos([toast], "2026-12-01", "2026-12-31");
+ok("Toast: once per order, no voided ones, after midnight is the day before", JSON.stringify(posDays) === '[{"date":"2026-12-14","channel":"DoorDash","orders":1,"sales":8000,"discounts":2000},{"date":"2026-12-14","channel":"In store, dine in","orders":1,"sales":3000,"discounts":100}]', posDays);
+const posReports = { lines: [day("2026-12-14", "A", "DoorDash", 10000, 7000), day("2026-12-14", "B", "DoorDash", 10000, 6000)], stores: ["A", "B", "C"].map((name) => ({ name, franchise: false })), offers: [], from: "2026-12-14", to: "2026-12-14" };
+const posA = { store: "A", sample: false, days: posDays };
+const posB = { store: "B", sample: true, days: [{ date: "2026-12-14", channel: "DoorDash", orders: 1, sales: 9000, discounts: 0 }] };
+ok("POS discounts are added back before comparing", posAgainstApps(posA, posReports.lines, "2026-12-14", "2026-12-14")?.apps[0].difference === 0);
+const posKori = posSaid(posReports, [posA, posB], "all");
+ok("every store, furthest below the app first, and which are samples", posKori?.byStore.map((x) => `${x.store} ${x.posData} ${x.difference}`).join() === "B sample −$10,A real $0" && posKori.allStores.difference === "−$10" && posKori.covers.storesWithoutPos.join() === "C", posKori);
+ok("an answer from samples says so, once", /sample data for every store except A/.test(withSampleNote("B is $10 short.", [posKori])) && withSampleNote("Sample figures: $10.", [posKori]) === "Sample figures: $10.");
+ok("a real store alone needs no note", withSampleNote("A matches.", [posSaid(posReports, [posA, posB], "all", "a")]) === "A matches.");
+ok("a store by its My restaurant name, or told it isn't there", posSaid(posReports, [posA, posB], "all", "A & Main")?.byStore.length === 1 && /“Zed”/.test(posSaid(posReports, [posA, posB], "all", "Zed")?.storeNotFound ?? ""));
+ok("no POS orders, no answer", posSaid(posReports, [], "all") === null);
 
 for (const t of CUSTOMER_AGENTS) ok(`${t.name}: every step works for a customer, and nothing is sent`, t.steps.every((x, i) => piecesFor(true).some((p) => p.name === x.piece && (i ? p.actions : p.triggers).some((o) => o.name === x.op))) && !sendingSteps(fromSteps(t.steps)).length);
 ok("the demo isn't offered a customer's steps", !piecesFor(false).some((p) => p.actions.some((o) => o.name === "get_store_payouts")));

@@ -1,6 +1,6 @@
 // What a customer's payout reports show beyond each week's totals: things to ask the apps about, small charges, checks
 // that matched, sales against usual, and an offer's weeks against the weeks around it. Plain code, no AI. Cents.
-import { addOffers, addUp, dayRange, daysIn, plusDays, weeksIn, type PayoutLine, type StorePayouts } from "./storePayouts";
+import { addOffers, addUp, OFFER_KINDS, dayRange, daysIn, plusDays, weeksIn, type PayoutLine, type StorePayouts } from "./storePayouts";
 import { cheaperRate, holiday } from "./storeReports";
 
 const usd = (cents: number) => `$${Math.round(Math.abs(cents) / 100).toLocaleString("en-US")}`;
@@ -117,7 +117,7 @@ export function againstUsual(lines: PayoutLine[], from: string, to: string, firs
 
 export type Around = { store: string; before: { sales: number; paid: number }; during: { sales: number; paid: number }; after: { sales: number; paid: number } };
 /** DoorDash's buy one, get one weeks against as many weeks before and after, for each store that ran it. Holiday weeks are left out. */
-export function aroundOffer(data: StorePayouts): { dates: Record<"before" | "during" | "after", string>; stores: Around[]; rest: Around | null; skipped: boolean } | null {
+export function aroundOffer(data: StorePayouts): { dates: Record<"before" | "during" | "after", string>; span: { from: string; to: string }; stores: Around[]; rest: Around | null; skipped: boolean } | null {
   const weeks = weeksIn(data.from, data.to);
   const bogo = data.offers.filter((o) => o.kind === "bogo");
   const inWeek = (d: string, w: { from: string; to: string }) => d >= w.from && d <= w.to;
@@ -145,8 +145,76 @@ export function aroundOffer(data: StorePayouts): { dates: Record<"before" | "dur
   const span = (ws: typeof weeks) => dayRange(ws[0].from, ws.at(-1)!.to);
   return {
     dates: { before: span(sets.before), during: span(sets.during), after: span(sets.after) },
+    span: { from: sets.during[0].from, to: sets.during.at(-1)!.to },
     stores: ran.map((s) => of(s, doordash.filter((l) => l.store === s))),
     rest: rest.length ? of(`Other ${data.stores.length - ran.length} stores`, rest) : null,
     skipped: later.slice(0, later.indexOf(sets.after.at(-1)!)).some((w) => !plain(w)),
   };
 }
+
+/** Food as a % of menu price, until the owner says theirs. */
+export const FOOD_PCT = 30;
+export type PaidBack = { id: "newCustomer" | "bogo"; app: "DoorDash"; name: string; stores: string[]; ran: string; /** What it cost the owner. */ cost: number; /** What came back, after food. */ back: number; /** Measured against other weeks and stores, or worked out from new customers alone. */ measured: boolean; steps: { label: string; amount: number }[]; note: string };
+
+/**
+ * What came back for the money put into an offer, after food. Only offers whose extra orders can be told apart are here:
+ *  - DoorDash buy one, get one: the weeks it ran against the weeks before, less how the other stores moved.
+ *  - DoorDash new customer discount: only the orders from new customers count.
+ * Staff and rent aren't counted.
+ */
+export function paidBack(data: StorePayouts, foodPct = data.foodPct ?? FOOD_PCT): PaidBack[] {
+  const out: PaidBack[] = [];
+  const food = `Food, ${foodPct}% of menu price`;
+  const first = data.offers.filter((o) => o.kind === "newCustomer");
+  const t = addOffers(first);
+  if (t.orders >= 50 && t.cost > 0 && t.customers > 0) {
+    const stores = [...new Set(first.map((o) => o.store))];
+    const fee = sum(stores, (store) => {
+      const s = addUp(data.lines.filter((l) => l.app === "DoorDash" && l.store === store));
+      return s.sales > 0 ? (sum(first.filter((o) => o.store === store), (o) => o.sales) * s.commission) / s.sales : 0;
+    });
+    const again = -(t.sales + fee) * (1 - t.newCustomers / t.customers);
+    const fed = -t.sales * (t.newCustomers / t.customers) * (foodPct / 100);
+    const days = first.map((o) => o.date).sort();
+    out.push({
+      id: "newCustomer", app: "DoorDash", name: "New customer discount", stores, ran: dayRange(days[0], days.at(-1)!), cost: t.cost, back: t.sales + fee + again + fed, measured: false,
+      steps: [{ label: "Menu price of these orders", amount: t.sales }, { label: "DoorDash's commission", amount: fee }, { label: "Orders from repeat customers", amount: again }, { label: food, amount: fed }],
+      note: "Counts new customers only. Some may have ordered without the offer.",
+    });
+  }
+  const a = aroundOffer(data);
+  if (a?.rest && a.stores.length) {
+    const all = (when: "before" | "during", k: "paid" | "sales") => sum(a.stores, (x) => x[when][k]);
+    const extra = (k: "paid" | "sales") => (a.rest!.before[k] > 0 ? all("during", k) - (all("before", k) * a.rest!.during[k]) / a.rest!.before[k] : 0);
+    const names = a.stores.map((x) => x.store);
+    const cost = addOffers(data.offers.filter((o) => o.kind === "bogo" && names.includes(o.store) && o.date >= a.span.from && o.date <= a.span.to)).cost;
+    const [paid, fed] = [extra("paid"), (-extra("sales") * foodPct) / 100];
+    if (cost > 0) out.push({
+      id: "bogo", app: "DoorDash", name: "Buy one, get one", stores: names, ran: a.dates.during, cost, back: paid + cost + fed, measured: true,
+      steps: [{ label: "Extra paid to you", amount: paid }, { label: "Offer cost, added back", amount: cost }, { label: food, amount: fed }],
+      note: `Compared with ${a.dates.before}, and with your other stores.`,
+    });
+  }
+  return out.sort((x, y) => x.back / x.cost - y.back / y.cost);
+}
+
+export type OfferRow = { id: string; app: "DoorDash" | "Uber Eats" | "Grubhub"; name: string; orders: number | null; sales: number | null; cost: number; /** New customers, and how many customers were labelled at all. */ fresh: { n: number; of: number } | null; stores: { store: string; orders: number | null; sales: number | null; cost: number }[] };
+/** Every offer the reports tell apart, highest cost for its sales first. An app's cost no report explains is its own row, so they add up. */
+export function offerRows(data: StorePayouts, keep: (x: { date: string; store: string }) => boolean): OfferRow[] {
+  const out: OfferRow[] = [];
+  for (const [kind, ls] of Map.groupBy(data.offers.filter((o) => o.kind !== "ads" && keep(o)), (o) => o.kind)) {
+    const s = addOffers(ls);
+    const stores = [...Map.groupBy(ls, (o) => o.store)].map(([store, xs]) => ({ store, ...pick(addOffers(xs)) }));
+    out.push({ id: `dd-${kind}`, app: "DoorDash", name: OFFER_KINDS[kind], ...pick(s), fresh: s.customers > 0 && s.customers >= s.orders / 2 ? { n: s.newCustomers, of: s.customers } : null, stores });
+  }
+  const uber = (data.extras?.uberOffers ?? []).filter((x) => x.offer && keep(x));
+  if (uber.length) out.push({ id: "ue-item", app: "Uber Eats", name: "Buy one, get one", orders: sum(uber, (x) => x.orders), sales: sum(uber, (x) => x.sales), cost: sum(uber, (x) => x.cost), fresh: null, stores: [...Map.groupBy(uber, (x) => x.store)].map(([store, xs]) => ({ store, orders: sum(xs, (x) => x.orders), sales: sum(xs, (x) => x.sales), cost: sum(xs, (x) => x.cost) })) });
+  for (const app of ["DoorDash", "Uber Eats", "Grubhub"] as const) {
+    const byStore = [...Map.groupBy(data.lines.filter((l) => l.app === app && keep(l)), (l) => l.store)].map(([store, ls]) => ({ store, orders: null, sales: null, cost: -addUp(ls).promos - sum(out.filter((r) => r.app === app).flatMap((r) => r.stores.filter((x) => x.store === store)), (x) => x.cost) }));
+    const cost = sum(byStore, (x) => x.cost);
+    if (Math.abs(cost) >= 100) out.push({ id: `${app}-rest`, app, name: out.some((r) => r.app === app) ? "Other offers" : "All offers", orders: null, sales: null, cost, fresh: null, stores: byStore.filter((x) => Math.abs(x.cost) >= 50) });
+  }
+  const per = (r: OfferRow) => (r.sales ? r.cost / r.sales : -1);
+  return out.map((r) => ({ ...r, stores: r.stores.sort((a, b) => b.cost - a.cost) })).sort((a, b) => per(b) - per(a));
+}
+const pick = (s: { orders: number; sales: number; cost: number }) => ({ orders: s.orders, sales: s.sales, cost: s.cost });

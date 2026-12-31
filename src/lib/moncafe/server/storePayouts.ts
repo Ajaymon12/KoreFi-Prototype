@@ -4,6 +4,7 @@ import { db } from "./db";
 import { FileError } from "./files";
 import { currentOrg, isDemoOrg } from "./org";
 import { PAYOUTS_PIECE } from "./people";
+import { POS_ROW } from "./storePos";
 import { byDay, readChecks, readExtras, readOfferFiles, readPayoutFiles } from "./storePayoutFiles";
 import { MONEY, OFFER_SUMS, PAYOUT_APPS, type Checks, type Extras, type OfferKind, type OfferLine, type OfferSums, type PayoutApp, type PayoutLine, type PayoutStore, type StorePayouts } from "../storePayouts";
 
@@ -18,7 +19,8 @@ const STORES = "stores";
 const OFFERS = "offers";
 const EXTRAS = "extras";
 const CHECKS = "checks";
-const saved = () => db.select<Saved>("mc_connections", { piece: `eq.${PAYOUTS_PIECE}`, order: "name.asc" });
+// The stores' POS orders sit beside these, but server/storePos keeps them: new payout reports don't touch them.
+const saved = () => db.select<Saved>("mc_connections", { piece: `eq.${PAYOUTS_PIECE}`, name: `neq.${POS_ROW}`, order: "name.asc" });
 const pack = (l: PayoutLine): Packed => [l.date, l.store, l.app, l.orders, ...MONEY.map((k) => l[k])];
 const unpack = ([date, store, app, orders, ...m]: Packed): PayoutLine => ({ date, store, app, orders, ...(Object.fromEntries(MONEY.map((k, i) => [k, m[i]])) as Record<(typeof MONEY)[number], number>) });
 const packOffer = (l: OfferLine): PackedOffer => [l.date, l.store, l.kind, ...OFFER_SUMS.map((k) => l[k])];

@@ -12,7 +12,7 @@ export type PayoutSums = { orders: number } & Record<MoneyKey, number>;
 /** One day, store and app. */
 export type PayoutLine = { date: string; store: string; app: PayoutApp } & PayoutSums;
 export type PayoutStore = { name: string; /** Null: the reports don't say. */ franchise: boolean | null };
-export type StorePayouts = { lines: PayoutLine[]; stores: PayoutStore[]; /** Empty: no marketing report has been added. */ offers: OfferLine[]; /** Missing: the reports were added before KoreFi kept these. */ extras?: Extras; checks?: Checks; from: string; to: string };
+export type StorePayouts = { lines: PayoutLine[]; stores: PayoutStore[]; /** Empty: no marketing report has been added. */ offers: OfferLine[]; /** Missing: the reports were added before KoreFi kept these. */ extras?: Extras; checks?: Checks; /** Food as a % of menu price, for what an offer brought back. */ foodPct?: number; from: string; to: string };
 /** What the reports say besides each day's sums. Money in cents.
  *  `unpaid`: DoorDash orders with no payout date yet. `uberOffers`: Uber Eats orders with a buy one, get one free item
  *  (the offers Uber Eats helps pay for) and without; `cost` is the store's part with `fee`, `funded` is Uber Eats' part.
@@ -31,7 +31,7 @@ export type Extras = {
 export type Checks = {
   payouts?: { from: string; to: string; count: number; matched: number; paid: number };
   channels?: { store: string; days: { date: string; channel: string; orders: number; sales: number }[] };
-  inPos?: { store: string; orders: number; found: number };
+  inPos?: { store: string; orders: number; found: number; /** In the POS, but in no payout report. */ missing?: { date: string; app: PayoutApp; amount: number }[] };
 };
 
 /** A payout worth a closer look: less than this share of sales reached the store (an app cut over 40%). */
