@@ -201,12 +201,12 @@ export const mc = {
     return `Done. The schedule agent now runs ${when.replace(/^Every/, "every").replace(/^Daily/, "every day")} at ${at}, and sends the summary on Telegram and WhatsApp then.`;
   },
   /** The KoreFi chat agent: answers from the data tools and drafts flows (api/moncafe/chat). */
-  chat: async (text: string, history: Turn[]) => {
-    const r = await api<ChatReply>("/chat", { method: "POST", json: { text, history } });
+  chat: async (text: string, history: Turn[], model?: string) => {
+    const r = await api<ChatReply>("/chat", { method: "POST", json: { text, history, model } });
     if (r.flow) window.dispatchEvent(new Event(FLOWS_CHANGED));
     return r;
   },
-  askSchedule: (text: string, history: Turn[], view?: ScheduleFilter) => api<ScheduleAnswer>("/schedule/ask", { method: "POST", json: { text, history, view } }),
+  askSchedule: (text: string, history: Turn[], view?: ScheduleFilter, model?: string) => api<ScheduleAnswer>("/schedule/ask", { method: "POST", json: { text, history, view, model } }),
   connectGoogleSheet: (sheetUrl: string, name: string) => api<ConnectionView>("/connections", { method: "POST", json: { sheetUrl, name } }),
   setDefaultChat: (id: string, defaultChatId: string, defaultChatTitle: string) => api<ConnectionView>(`/connections/${id}`, { method: "PATCH", json: { defaultChatId, defaultChatTitle } }),
   /** Points a connected Google Sheet at another sheet; the agents reading it keep the same connection. */

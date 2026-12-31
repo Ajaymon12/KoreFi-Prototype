@@ -1,5 +1,6 @@
 import { dbConfigured, everyOrg } from "@/lib/moncafe/server/db";
 import { aiConfigured, aiModel } from "@/lib/moncafe/server/ai";
+import { chatModels } from "@/lib/moncafe/server/chatModels";
 import { engineRunning, startEngine } from "@/lib/moncafe/server/scheduler";
 import type { StatusView } from "@/lib/moncafe/pieces";
 
@@ -17,6 +18,6 @@ export async function GET() {
       dbError = e instanceof Error ? e.message : String(e);
     }
   }
-  const s: StatusView = { db: dbConfigured() && !dbError, dbError, ai: aiConfigured(), model: aiModel(), engine: engineRunning() };
+  const s: StatusView = { db: dbConfigured() && !dbError, dbError, ai: aiConfigured(), model: aiModel(), chatModels: chatModels(), engine: engineRunning() };
   return Response.json(s);
 }

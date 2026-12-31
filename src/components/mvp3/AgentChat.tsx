@@ -29,6 +29,7 @@ import { OrderAction } from "./OrderAction";
 import { OrderDraft } from "./OrderDraft";
 import { activityLog } from "@/lib/mvp3/activity";
 import { PointLayer } from "./PointLayer";
+import { ModelPicker } from "./ModelPicker";
 import { FileAskZone } from "./FileAskZone";
 import { Welcome, useOnboarding } from "./Onboarding";
 import { iconButton, pill } from "@/components/mvp3/styles";
@@ -64,6 +65,7 @@ const MAX_FIELD = 200;
 /** `intercept` sees the text first; returning true means it was handled (the onboarding chat answers its own questions). */
 export function Composer({ placeholder, onSend, intercept }: { placeholder?: string; onSend?: () => void; intercept?: (text: string) => boolean }) {
   const { send, upload, busy: mainBusy, pointed, setPointed, active } = useAgents();
+  const { account } = useAccount();
   // A composer with its own handler (the agent editor, onboarding) isn't held up by the main chat working.
   const busy = mainBusy && !intercept;
   const [text, setText] = useState("");
@@ -83,7 +85,9 @@ export function Composer({ placeholder, onSend, intercept }: { placeholder?: str
     if (!el) return;
     el.style.height = "auto";
     el.style.height = `${Math.min(el.scrollHeight, MAX_FIELD)}px`;
-    setTall(text.includes("\n") || el.scrollHeight > 40);
+    // Once stacked it stays stacked until it's emptied: the stacked field is wider, so the same text could fit one row
+    // again there and the layout would jump on every key.
+    setTall((was) => !!text && (was || text.includes("\n") || el.scrollHeight > 40));
   }, [text]);
   // Keep the caret in the field when it moves between the one-row and stacked layouts.
   useEffect(() => {
@@ -176,6 +180,8 @@ export function Composer({ placeholder, onSend, intercept }: { placeholder?: str
       <Plus className="size-4" strokeWidth={2} aria-hidden />
     </button>
   );
+  // Only Mon' Cafe's chat is answered by a real model; the other restaurants' answers are scripted.
+  const model = account.id === "moncafe" && !intercept && <ModelPicker onDone={() => ref.current?.focus()} />;
   const submit = (
     // While an agent works the button holds a thinking orb (light dots on the dark fill).
     <button
@@ -253,13 +259,17 @@ export function Composer({ placeholder, onSend, intercept }: { placeholder?: str
           {field}
           <div className="flex items-center justify-between pt-1">
             {attach}
-            {submit}
+            <div className="flex items-center gap-1">
+              {model}
+              {submit}
+            </div>
           </div>
         </>
       ) : (
         <div className="flex items-center gap-1">
           {attach}
           {field}
+          {model}
           {submit}
         </div>
       )}
