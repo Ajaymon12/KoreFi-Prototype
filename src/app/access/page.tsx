@@ -40,7 +40,7 @@ function SignIn() {
       const { team } = (await res.json().catch(() => ({}))) as { team?: boolean };
       if (team === false) startAtMonCafe();
       const next = new URLSearchParams(window.location.search).get("next");
-      window.location.assign(next && next.startsWith("/") && !next.startsWith("//") ? next : "/");
+      window.location.assign(next && next.startsWith("/") && !next.startsWith("//") && next !== "/login" ? next : "/");
       return;
     }
     setBusy(false);

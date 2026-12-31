@@ -1,8 +1,8 @@
 "use client";
 import { useCallback, useEffect, useRef, useState } from "react";
-import Link from "next/link";
 import { Check, LifeBuoy, LogOut, Monitor, Moon, Pencil, Sun } from "lucide-react";
 import { cn } from "@/lib/utils";
+import { signOut } from "@/lib/signOut";
 import { HELP_URL, user } from "@/lib/mockData";
 import { useMe } from "@/lib/moncafe/client";
 import { useDismiss } from "@/components/dashboard/useDismiss";
@@ -23,8 +23,7 @@ const item =
 // The avatar is an illustrated crew member (Avatar.tsx) that lifts slightly on hover. The menu opens on
 // a profile card in the avatar's own tint, with "Change avatar" opening a grid of the crew to pick from
 // (OKX's avatar picker), remembered per browser.
-/** `onLogOut`: ends the session itself, where the log out link isn't enough. */
-export function ProfileMenu({ onLogOut }: { onLogOut?: () => void }) {
+export function ProfileMenu() {
   const [open, setOpen] = useState(false);
   const root = useRef<HTMLDivElement>(null);
   const menu = useRef<HTMLDivElement>(null);
@@ -164,17 +163,10 @@ export function ProfileMenu({ onLogOut }: { onLogOut?: () => void }) {
           </div>
 
           <div className="border-t border-(--color-border-default) pt-1">
-            {onLogOut ? (
-              <button type="button" role="menuitem" onClick={onLogOut} className={item}>
-                <LogOut />
-                Log out
-              </button>
-            ) : (
-              <Link role="menuitem" href="/login" onClick={close} className={item}>
-                <LogOut />
-                Log out
-              </Link>
-            )}
+            <button type="button" role="menuitem" onClick={() => void signOut()} className={item}>
+              <LogOut />
+              Log out
+            </button>
           </div>
         </div>
       )}

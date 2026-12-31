@@ -5,6 +5,7 @@
 import { startTransition, useCallback, useEffect, useMemo, useOptimistic, useState } from "react";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
+import { signOut } from "@/lib/signOut";
 import { Activity, Bell, Building2, CircleUserRound, History, MessageSquareText, Plus, Sparkles, Users } from "lucide-react";
 import { Button } from "@/components/shadcn/button";
 import { Skeleton } from "@/components/shadcn/skeleton";
@@ -103,16 +104,13 @@ export function AccountSettings() {
 // ───────────────────────── You ─────────────────────────
 
 function ProfilePanel() {
-  const router = useRouter();
   const [avatar] = useAvatar(OWNER);
   const { theme, setTheme } = useTheme();
   // The shared demo's real login where there is one.
   const me = useMe();
-  const signOut = async () => {
-    // Ends the shared demo's session where there is one; /login is the way back in either way.
-    await fetch("/api/access", { method: "DELETE" }).catch(() => null);
+  const logOut = () => {
     forgetAll();
-    router.push("/login");
+    void signOut();
   };
   return (
     <>
@@ -137,7 +135,7 @@ function ProfilePanel() {
           />
         </SettingRow>
         <SettingRow label="Sign out" hint="Your agents keep running.">
-          <Button variant="secondary" size="sm" onClick={() => void signOut()}>Sign out</Button>
+          <Button variant="secondary" size="sm" onClick={logOut}>Sign out</Button>
         </SettingRow>
       </ul>
     </>

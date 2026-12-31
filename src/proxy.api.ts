@@ -15,6 +15,8 @@ export default async function proxy(req: NextRequest) {
   if (!gateEnabled()) return NextResponse.next();
   const { pathname, search } = req.nextUrl;
   if (pathname === "/access" || pathname === "/api/access") return NextResponse.next();
+  // The old mock login takes any email and opens sample data, so here it's always the real sign-in.
+  if (pathname === "/login") return NextResponse.redirect(new URL("/access", req.url));
   // Choosing a password, from a one-time link or to ask for one.
   if (pathname === "/invite" || pathname === "/api/invite" || pathname === "/forgot" || pathname === "/api/access/reset") return NextResponse.next();
   // Agents' web addresses are called by other systems (a POS, Zapier); each checks its own signed key.

@@ -5,14 +5,9 @@ import { AccountSwitcher, useAccount } from "./AccountSwitcher";
 import { KoriButton } from "./Kori";
 import { Mvp3MobileNav } from "./Mvp3Sidebar";
 
-/** The workspace's top bar. A customer has one restaurant, and logging out ends their session. */
+/** The workspace's top bar. A customer has one restaurant. */
 export function WorkspaceTop() {
-  const { account } = useAccount();
-  const signOut = async () => {
-    await fetch("/api/access", { method: "DELETE" }).catch(() => null);
-    window.location.assign("/access");
-  };
-  return <TopBar menu={<Mvp3MobileNav />} assistant={false} onLogOut={account.own ? () => void signOut() : undefined} switcher={<><KoriButton /><AccountSwitcher /></>} />;
+  return <TopBar menu={<Mvp3MobileNav />} assistant={false} switcher={<><KoriButton /><AccountSwitcher /></>} />;
 }
 
 /** The agent screens offer a customer only the steps that work for them (moncafe/place). */

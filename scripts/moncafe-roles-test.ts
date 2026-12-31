@@ -93,6 +93,9 @@ async function main() {
   // A customer has the same workspace, on their own restaurant.
   for (const p of ["/", "/home", "/agents", "/dashboards", "/pnl", "/restaurant", "/integrations", "/settings", "/welcome"]) assert.equal(await page("cust@other.test", p), "open", p);
   for (const p of ["/admin", "/mvp", "/mvp2", "/inbox"]) assert.equal(await page("cust@other.test", p), "/", p);
+  // The old mock login takes any email, so nobody reaches it here.
+  for (const w of ["cust@other.test", "boss@x.test", "nobody@x.test"]) assert.equal(await page(w, "/login"), "/access", w);
+  assert.equal(await page("cust@other.test", "/mvp/overview"), "/");
   assert.equal(await page("cust@other.test", "/overview"), "/dashboards");
   assert.equal(await page("cust@other.test", "/workflows/open?id=abc&tab=runs"), "/agent?id=flow%3Aabc&tab=runs");
   const own = async (who: string) => /kf_own=([^;]*)/.exec((await proxy(await req(who, "GET", undefined, "/home"))).headers.get("set-cookie") ?? "")?.[1] ?? "";
