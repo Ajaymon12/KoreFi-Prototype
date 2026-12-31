@@ -26,6 +26,7 @@ const TOOL_WORK: Record<string, string> = {
   get_chargebacks: "Looked up chargebacks",
   get_payout_check: "Matched last week's delivery orders with your POS",
   get_store_payouts: "Looked up what each store was paid",
+  get_pos_sales: "Compared your POS with the delivery apps",
   get_costs: "Read your cost settings",
   check_labor: "Checked labor",
   get_restaurant_info: "Read My restaurant",

@@ -6,7 +6,8 @@
 // and DoorDash's Marketing report ("promotion" and "sponsored listing") into a line per day, store and kind of offer.
 import { FileError } from "./files";
 import { parseCsv } from "./sheets";
-import { MONEY, noOffer, noSums, OFFER_SUMS, type OfferKind, type OfferLine, type PayoutApp, type PayoutLine, type PayoutSums } from "../storePayouts";
+import { DINE_IN, ONLINE, TAKE_OUT, type PosDay } from "../storePos";
+import { MONEY, noOffer, noSums, OFFER_SUMS, plusDays, type OfferKind, type OfferLine, type PayoutApp, type PayoutLine, type PayoutSums } from "../storePayouts";
 
 type Row = Record<string, string>;
 /** One row of a report, with the store named as the app names it. */
@@ -159,4 +160,44 @@ export function byDay(rows: RawLine[], nameOf: (store: string) => string): Payou
     out.set(key, l);
   }
   return [...out.values()].sort((a, b) => a.date.localeCompare(b.date) || a.store.localeCompare(b.store) || a.app.localeCompare(b.app));
+}
+
+// ───────── POS orders ─────────
+
+/** Toast's dining option → the channel, named as an owner would. */
+function channelOf(option: string) {
+  const o = option.split(" - ")[0];
+  if (["DoorDash", "Uber Eats", "Grubhub"].includes(o)) return o;
+  if (/^Dine In/.test(o)) return DINE_IN;
+  return /^Take Out/.test(o) ? TAKE_OUT : ONLINE;
+}
+
+/** One store's Toast "OrderDetails" exports, added up by day and channel. Customers' names are in there and never kept. */
+export function readPos(files: { name: string; text: string }[], from: string, to: string): PosDay[] {
+  const seen = new Set<string>();
+  const out = new Map<string, PosDay>();
+  for (const f of files) {
+    const [head, ...rows] = parseCsv(f.text.replace(/^\uFEFF/, "")).map((r) => r.map((v) => String(v ?? "").trim()));
+    if (!["Order Id", "Opened", "Dining Options", "Amount", "Discount Amount", "Voided"].every((k) => head?.includes(k))) throw new FileError(`${f.name} isn't a Toast order details export.`);
+    for (const cells of rows) {
+      if (!cells.some(Boolean)) continue;
+      const r: Row = Object.fromEntries(head.map((h, i) => [h, cells[i] ?? ""]));
+      if (seen.has(r["Order Id"])) continue;
+      seen.add(r["Order Id"]);
+      if (r["Voided"] === "true") continue;
+      const m = /^(\d+)\/(\d+)\/(\d+) (\d+):\d+ ([AP])M$/.exec(r["Opened"]);
+      if (!m) throw new FileError(`“${r["Opened"]}” isn't a time KoreFi can read.`);
+      const day = `20${m[3]}-${m[1].padStart(2, "0")}-${m[2].padStart(2, "0")}`;
+      // Stores close after midnight, so an order before 4 AM is still the day before's.
+      const date = (Number(m[4]) % 12) + (m[5] === "P" ? 12 : 0) < 4 ? plusDays(day, -1) : day;
+      if (date < from || date > to) continue;
+      const channel = channelOf(r["Dining Options"]);
+      const d = out.get(`${date}|${channel}`) ?? { date, channel, orders: 0, sales: 0, discounts: 0 };
+      d.orders += 1;
+      d.sales += c(r["Amount"]);
+      d.discounts += c(r["Discount Amount"]);
+      out.set(`${date}|${channel}`, d);
+    }
+  }
+  return [...out.values()].sort((a, b) => a.date.localeCompare(b.date) || a.channel.localeCompare(b.channel));
 }
