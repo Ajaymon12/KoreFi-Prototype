@@ -29,11 +29,11 @@ function stillOwed(data: StorePayouts) {
 }
 
 /** A store Uber Eats charges at least 2 points less on delivery orders, and what the others' higher rates cost. */
-function cheaperRate(data: StorePayouts) {
+export function cheaperRate(data: StorePayouts) {
   const all = data.extras?.uberRates ?? [];
   const kinds = [false, true].map((member) => {
     // A store's usual rate is the one most of its sales were charged. Odd one-off rates are left out.
-    const usual = [...Map.groupBy(all.filter((r) => r.member === member), (r) => r.store).values()].map((rs) => rs.reduce((a, b) => (b.base > a.base ? b : a)));
+    const usual = [...Map.groupBy(all.filter((r) => !r.pickup && r.member === member), (r) => r.store).values()].map((rs) => rs.reduce((a, b) => (b.base > a.base ? b : a)));
     const sorted = usual.map((r) => r.rate).sort((a, b) => a - b);
     return { member, usual, low: sorted[0], typical: sorted[Math.floor(sorted.length / 2)] };
   });
@@ -41,9 +41,9 @@ function cheaperRate(data: StorePayouts) {
   const at = (k: (typeof kinds)[number]) => k.usual.filter((r) => r.rate === k.low).map((r) => r.store);
   const stores = at(kinds[0]).filter((s) => at(kinds[1]).includes(s));
   if (!stores.length) return null;
-  const extra = kinds.reduce((n, k) => n + all.filter((r) => r.member === k.member && !stores.includes(r.store)).reduce((m, r) => m + (r.base * (r.rate - k.low)) / 100, 0), 0);
+  const extra = kinds.reduce((n, k) => n + all.filter((r) => !r.pickup && r.member === k.member && !stores.includes(r.store)).reduce((m, r) => m + (r.base * (r.rate - k.low)) / 100, 0), 0);
   const [plain, one] = kinds;
-  return { stores, extra, summary: `Worth asking Uber Eats about: ${list(stores)} ${stores.length === 1 ? "pays" : "pay"} ${plain.low}% commission on delivery orders (${one.low}% for Uber One members). Most other stores pay ${plain.typical}% and ${one.typical}%. That difference cost them about ${usd(extra)} from ${dayRange(data.from, data.to)}.` };
+  return { stores, extra, low: [plain.low, one.low], typical: [plain.typical, one.typical], summary: `Worth asking Uber Eats about: ${list(stores)} ${stores.length === 1 ? "pays" : "pay"} ${plain.low}% commission on delivery orders (${one.low}% for Uber One members). Most other stores pay ${plain.typical}% and ${one.typical}%. That difference cost them about ${usd(extra)} from ${dayRange(data.from, data.to)}.` };
 }
 
 /** Payout %: overall, by store and by app, and the store that fell the most since the week before. */
@@ -106,7 +106,7 @@ export function weeklyErrors(data: StorePayouts) {
 
 const perHundred = (cost: number, sales: number) => `$${((cost / sales) * 100).toFixed(2)}`;
 
-/** Offers and ads: what they cost, by store, how DoorDash's offers compare, and Uber Eats orders with an offer and without. */
+/** Offers and ads: what they cost, by store, how DoorDash's offers compare, and Uber Eats orders with a free item and without. */
 export function weeklyPromos(data: StorePayouts) {
   const { week, name, now, was } = lastWeeks(data);
   const sums = (ls: PayoutLine[]) => {
@@ -132,7 +132,7 @@ export function weeklyPromos(data: StorePayouts) {
   const uber = (offer: boolean) => recent(data.extras?.uberOffers ?? []).filter((x) => x.offer === offer).reduce((t, x) => ({ orders: t.orders + x.orders, sales: t.sales + x.sales, paid: t.paid + x.paid }), { orders: 0, sales: 0, paid: 0 });
   const [w, wo] = [uber(true), uber(false)];
   const each = (n: number, orders: number) => `$${(n / orders / 100).toFixed(2)}`;
-  const uberText = w.orders >= 20 && wo.orders >= 20 ? `Uber Eats, ${four}: an order with an offer paid you ${each(w.paid, w.orders)} on ${each(w.sales, w.orders)} of food, and one without paid ${each(wo.paid, wo.orders)} on ${each(wo.sales, wo.orders)}. This doesn't show how many orders the offers brought in.` : "";
+  const uberText = w.orders >= 20 && wo.orders >= 20 ? `Uber Eats, ${four}: an order with a buy one, get one free item paid you ${each(w.paid, w.orders)} on ${each(w.sales, w.orders)} of food, and one without paid ${each(wo.paid, wo.orders)} on ${each(wo.sales, wo.orders)}. This doesn't show how many orders the offer brought in.` : "";
   const top = stores.filter((s) => s.cost >= 50).slice(0, 3);
   return {
     week: name,
@@ -153,67 +153,88 @@ export function weeklyPromos(data: StorePayouts) {
 }
 
 /** Days that are never normal, so they're neither checked nor used to say what's usual: Thanksgiving week, Dec 24–26, New Year's Day and July 4. */
-function holiday(iso: string) {
+export function holiday(iso: string) {
   if (["12-24", "12-25", "12-26", "01-01", "07-04"].includes(iso.slice(5))) return true;
   const first = new Date(`${iso.slice(0, 4)}-11-01T00:00:00Z`).getUTCDay();
   const monday = `${iso.slice(0, 4)}-11-${String(1 + ((11 - first) % 7) + 21 - 3).padStart(2, "0")}`;
   return iso >= monday && iso <= plusDays(monday, 6);
 }
-type Alert = { date: string; store: string; kind: "Low sales" | "High ad spend" | "Low payout"; text: string };
+export type Alert = { date: string; store: string; kind: "Low sales" | "High ad spend" | "Low payout"; text: string; /** What to look at. */ check: string; now: number; usual: number };
 
-/** Store days far from that store's usual, between two dates. Usual sales: the last four of the same weekday. Usual ads and payout: the last 28 days. */
+const mean = (v: number[]) => (v.length ? v.reduce((a, b) => a + b, 0) / v.length : 0);
+
+/** Store days far from that store's usual, between two dates, newest first. Usual sales: the last four of the same weekday. Usual ads and payout: the last 28 days. */
 export function alertsBetween(data: StorePayouts, from: string, to: string): Alert[] {
   const days = Map.groupBy(data.lines, (l) => `${l.store}|${l.date}`);
   const on = (store: string, date: string, app?: string) => addUp((days.get(`${store}|${date}`) ?? []).filter((l) => !app || l.app === app));
+  // The apps' ad fees and DoorDash's fees for running offers: both go up when a campaign is set too high.
+  const fees = new Map<string, number>();
+  for (const o of data.offers) if (o.kind !== "ads") fees.set(`${o.store}|${o.date}`, (fees.get(`${o.store}|${o.date}`) ?? 0) + o.fees);
+  const adsOn = (store: string, date: string) => (fees.get(`${store}|${date}`) ?? 0) - on(store, date).ads;
   const back = (date: string, step: number, times: number) => Array.from({ length: times }, (_, i) => plusDays(date, -step * (i + 1))).filter((d) => d >= data.from && !holiday(d));
-  const mean = (v: number[]) => (v.length ? v.reduce((a, b) => a + b, 0) / v.length : 0);
   const stores = [...byStore(data.lines).keys()];
   const out: Alert[] = [];
   for (let d = to; d >= from && d >= data.from; d = plusDays(d, -1)) {
-    // Without four weeks behind it, a day has no usual to compare with.
-    if (holiday(d) || plusDays(d, -28) < data.from) continue;
+    // Without a month behind it, a day has no usual to compare with.
+    if (holiday(d) || plusDays(d, -MONTH) < data.from) continue;
     const [weekdays, month] = [back(d, 7, 10).slice(0, 4), back(d, 1, 28)];
+    // A charge outside the usual ones is one alert for all its stores, so it isn't said again as high ads or a low payout.
+    const charged = new Set<string>();
+    for (const all of Map.groupBy((data.extras?.oddFees ?? []).filter((f) => f.date === d), (f) => `${f.app}|${f.name}`).values()) {
+      const total = all.reduce((n, f) => n + f.amount, 0);
+      if (total < 4000) continue;
+      all.sort((a, b) => b.amount - a.amount).forEach((f) => charged.add(f.store));
+      out.push({ date: d, store: all.length === 1 ? all[0].store : `${all.length} stores`, kind: "High ad spend", now: total, usual: 0, text: `${all[0].app} charged a separate “${all[0].name}” of ${usd(total)}${all.length > 1 ? ` in all (${all.map((f) => `${f.store} ${usd(f.amount)}`).join(", ")})` : ""}`, check: `Ask ${all[0].app} what this fee is for` });
+    }
     for (const store of stores) {
       const found = out.length;
-      const add = (kind: Alert["kind"], text: string) => out.push({ date: d, store, kind, text });
-      const low = (app: string | undefined, share: number) => {
-        const [v, u] = [on(store, d, app).sales, mean(weekdays.map((x) => on(store, x, app).sales))];
-        if (v >= share * u || u - v < 20000) return false;
-        add("Low sales", `${app ? `${app} sales` : "sales"} were ${usd(v)}, usually about ${usd(u)}`);
-        return true;
-      };
-      if (!low(undefined, 0.5)) for (const app of PAYOUT_APPS) low(app, 0.3);
+      const add = (kind: Alert["kind"], now: number, usual: number, text: string, check: string) => out.push({ date: d, store, kind, now, usual, text, check });
+      const apps = PAYOUT_APPS.map((app) => ({ app, v: on(store, d, app).sales, u: mean(weekdays.map((x) => on(store, x, app).sales)) }));
+      const stopped = apps.filter((a) => a.v < 0.3 * a.u && a.u - a.v >= 20000);
       const today = on(store, d);
-      const [ads, usualAds] = [-today.ads, mean(month.map((x) => -on(store, x).ads))];
-      if (ads >= 1.75 * usualAds && ads - usualAds >= 4000) add("High ad spend", `ads cost ${usd(ads)}, usually about ${usd(usualAds)}`);
+      const usual = mean(weekdays.map((x) => on(store, x).sales));
+      const open = (app: string) => `Check that the store was open on ${app} all day`;
+      if (today.sales < 0.5 * usual && usual - today.sales >= 20000) {
+        const down = apps.filter((a) => a.u - a.v >= 5000).map((a) => `${a.app} ${usd(a.v)}, usually ${usd(a.u)}`);
+        add("Low sales", today.sales, usual, `sales were ${usd(today.sales)}, usually about ${usd(usual)}${down.length ? ` (${down.join("; ")})` : ""}`, stopped.length === 1 ? open(stopped[0].app) : "Check the store's hours that day");
+      } else for (const a of stopped) add("Low sales", a.v, a.u, `${a.app} sales were ${usd(a.v)}, usually about ${usd(a.u)}`, open(a.app));
+      const [ads, usualAds] = [adsOn(store, d), mean(month.map((x) => adsOn(store, x)))];
+      if (charged.has(store)) continue;
+      if (ads >= 1.75 * usualAds && ads - usualAds >= 4000) add("High ad spend", ads, usualAds, `ads and offer fees cost ${usd(ads)}, usually about ${usd(usualAds)}`, "Check the ad budget for that day");
       const [p, u] = [payoutShare(today), payoutShare(addUp(month.map((x) => on(store, x))))];
-      if (out.length === found && today.sales >= 20000 && p !== null && u !== null && u - p >= 0.12) add("Low payout", `payout was ${pct(p)}, usually about ${pct(u)}`);
+      if (out.length === found && today.sales >= 20000 && p !== null && u !== null && u - p >= 0.12) add("Low payout", p, u, `payout was ${pct(p)}, usually about ${pct(u)}`, today.sales < 0.7 * usual ? "Check why orders were low" : "Check ads and fees for that day");
     }
   }
   return out;
 }
+/** Days of reports needed before a day can be judged. */
+export const MONTH = 31;
+
+/** Ads up at three or more stores on a day read as one alert. */
+export function alertLines(alerts: Alert[]): { date: string; kind: Alert["kind"]; title: string; text: string; check: string }[] {
+  return [...Map.groupBy(alerts, (a) => a.date)].flatMap(([date, all]) => {
+    const ads = all.filter((a) => a.kind === "High ad spend" && a.usual > 0);
+    const many = ads.length >= 3;
+    const each = all.filter((a) => !many || !ads.includes(a)).map((a) => ({ date, kind: a.kind, title: a.store, text: a.text, check: a.check }));
+    if (!many) return each;
+    return [...each, { date, kind: "High ad spend" as const, title: `${ads.length} stores`, text: `ads and offer fees cost far more than usual: ${ads.map((a) => `${a.store} ${usd(a.now)}, usually ${usd(a.usual)}`).join("; ")}`, check: "Check the ad budgets for that day" }];
+  });
+}
 
 /** Alerts for the newest seven days the reports cover, newest first. Ads up at three or more stores on a day are one line. */
 export function dailyAlerts(data: StorePayouts) {
-  if (daysIn(data.from, data.to) < 35) throw new Error("Alerts need five weeks of payout reports, to know what's usual.");
+  if (daysIn(data.from, data.to) < MONTH + 7) throw new Error("Alerts need about five weeks of payout reports, to know what's usual.");
   const from = plusDays(data.to, -6);
   const alerts = alertsBetween(data, from, data.to);
   const skipped = Array.from({ length: 7 }, (_, i) => plusDays(from, i)).filter(holiday);
-  const lines: string[] = [];
-  for (const [date, all] of Map.groupBy(alerts, (a) => a.date)) {
-    const day = dayRange(date, date);
-    const ads = all.filter((a) => a.kind === "High ad spend");
-    const many = ads.length >= 3;
-    for (const a of all) if (!many || a.kind !== "High ad spend") lines.push(`${day}, ${a.store}: ${a.text}.`);
-    if (many) lines.push(`${day}: ads cost far more than usual at ${ads.length} stores: ${list(ads.map((a) => a.store))}.`);
-  }
+  const lines = alertLines(alerts).map((a) => `${dayRange(a.date, a.date)}, ${a.title}: ${a.text}.`);
   const span = dayRange(from, data.to);
   const left = skipped.length ? ` ${dayRange(skipped[0], skipped.at(-1)!)} ${skipped.length === 1 ? "is a holiday, so it wasn't" : "are holidays, so they weren't"} checked.` : "";
   return {
     from,
     to: data.to,
-    count: alerts.length,
+    count: lines.length,
     alerts,
-    summary: [`${alerts.length ? `${alerts.length} ${alerts.length === 1 ? "thing" : "things"} to look at` : "Nothing unusual"} for ${span}, the newest days in your reports.${left}`, lines.join("\n")].filter(Boolean).join("\n\n"),
+    summary: [`${lines.length ? `${lines.length} ${lines.length === 1 ? "thing" : "things"} to look at` : "Nothing unusual"} for ${span}, the newest days in your reports.${left}`, lines.join("\n")].filter(Boolean).join("\n\n"),
   };
 }

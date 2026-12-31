@@ -4,6 +4,7 @@ import { byDay, readExtras, readOfferFiles, readPayoutFiles } from "../src/lib/m
 import { payoutsSaid } from "../src/lib/moncafe/server/agent";
 import { addOffers, addUp, noSums, payoutShare, plusDays, underLimit, type Extras, type PayoutApp } from "../src/lib/moncafe/storePayouts";
 import { alertsBetween, dailyAlerts, weeklyErrors, weeklyPayouts, weeklyPromos } from "../src/lib/moncafe/storeReports";
+import { againstUsual, aroundOffer, findings, smallChecks } from "../src/lib/moncafe/storeFindings";
 import { CUSTOMER_AGENTS, piecesFor } from "../src/lib/moncafe/customer";
 import { sendingSteps } from "../src/lib/moncafe/access";
 import { fromSteps } from "../src/lib/moncafe/pieces";
@@ -68,19 +69,19 @@ ok("no full week yet", /full week/.test(throws(() => weeklyPayouts({ ...reports,
 // The payout files: a corrected DoorDash order counts once, what's unpaid, Uber Eats offers and rates.
 const DD = "Timestamp local date,Store name,Transaction type,Subtotal,Commission,Marketing fees | (including any applicable taxes),Customer discounts from marketing | (funded by you),Error charges,Adjustments,Net total,Payout date";
 const dd = file("dd.csv", DD, "2026-12-01,Shop A,Order,20.00,-3.00,0,0,0,0,17.00,2026-12-03", "2026-12-01,Shop A,Order,-20.00,3.00,0,0,0,0,-17.00,2026-12-03", "2026-12-01,Shop A,Order,22.00,-3.00,0,0,0,0,19.00,2026-12-03", "2026-12-02,Shop A,Order,10.00,-1.50,0,0,0,0,8.50,NULL");
-const UE = "Shop name,Dining mode,Customer Uber Membership Status,Order date,Sales (excl. tax),Offers on items (incl. tax),Tax on offers on items,Marketplace Fee,Marketplace fee %,Total payout";
-const ue = file("ue.csv", UE, "Shop A,Delivery – partner using Uber app,Non-member,01/12/2026,100.00,-20.00,0,-21.00,21,59.00", "Shop A,Pickup,Non-member,01/12/2026,10.00,0,0,-0.70,7,9.30");
+const UE = "Shop name,Dining mode,Customer Uber Membership Status,Order date,Sales (excl. tax),Marketing adjustment,Offers on items (incl. tax),Tax on offers on items,Marketplace Fee,Marketplace fee %,Total payout";
+const ue = file("ue.csv", UE, "Shop A,Delivery – partner using Uber app,Non-member,01/12/2026,100.00,5.00,-25.00,0,-21.00,21,59.00", "Shop A,Pickup,Non-member,01/12/2026,10.00,0,0,0,-0.70,7,9.30");
 const read = byDay(readPayoutFiles([dd, ue]), nameOf);
 const extras = readExtras([dd, ue], nameOf, "2026-12-01", "2026-12-31");
 ok("an order DoorDash took back and listed again counts once", addUp(read.filter((l) => l.app === "DoorDash")).orders === 2 && addUp(read.filter((l) => l.app === "DoorDash")).sales === 3200, read);
 ok("only what has no payout date is unpaid", JSON.stringify(extras.unpaid) === '[{"store":"A","date":"2026-12-02","amount":850}]', extras.unpaid);
 ok("Uber Eats orders with an offer and without", extras.uberOffers.length === 2 && extras.uberOffers.find((x) => x.offer)?.paid === 5900, extras.uberOffers);
-ok("the commission rate is from delivery orders only", JSON.stringify(extras.uberRates) === '[{"store":"A","member":false,"rate":21,"base":10000}]', extras.uberRates);
+ok("delivery and pick-up commission are kept apart", JSON.stringify(extras.uberRates) === '[{"store":"A","pickup":false,"member":false,"rate":21,"base":10000},{"store":"A","pickup":true,"member":false,"rate":7,"base":1000}]', extras.uberRates);
 ok("days outside the reports' range are left out", !readExtras([dd, ue], nameOf, "2026-12-03", "2026-12-31").uberOffers.length);
 
 // What the Payout agent adds: money owed, late or not, and a cheaper Uber Eats rate.
-const rates = (low: number): Extras["uberRates"] => ["A", "B", "C"].flatMap((store) => [false, true].map((member) => ({ store, member, rate: (store === "A" ? low : 21) + (member ? 3 : 0), base: 100000 })));
-const more = (unpaid: Extras["unpaid"], low = 18) => weeklyPayouts({ ...reports, extras: { unpaid, uberOffers: [], uberRates: rates(low) } }).summary;
+const rates = (low: number): Extras["uberRates"] => ["A", "B", "C"].flatMap((store) => [false, true].map((member) => ({ store, pickup: false, member, rate: (store === "A" ? low : 21) + (member ? 3 : 0), base: 100000 })));
+const more = (unpaid: Extras["unpaid"], low = 18) => weeklyPayouts({ ...reports, extras: { unpaid, uberOffers: [], uberRates: rates(low), mix: [], oddFees: [] } }).summary;
 ok("money owed for the newest days is said to be on its way", /still owed you \$85 for Dec 20 when.*likely in the next payout/.test(more([{ store: "A", date: "2026-12-20", amount: 8500 }])));
 ok("money owed for over two weeks looks late", /\$85 of it is more than two weeks old/.test(more([{ store: "A", date: "2026-12-07", amount: 8500 }])));
 ok("a store on a lower rate, and what the others paid over it", /A pays 18% commission on delivery orders \(21% for Uber One members\)\. Most other stores pay 21% and 24%\. That difference cost them about \$120/.test(more([])), more([]));
@@ -88,11 +89,11 @@ ok("rates within 2 points aren't worth a mention", !/Worth asking/.test(more([],
 
 // The Promo agent.
 const o = (kind: "item" | "smart", sales: number, cost: number, newCustomers: number) => ({ date: "2026-12-15", store: "A", kind, orders: 25, sales, cost, newCustomers, customers: 20, fees: 0 });
-const promoData = { ...reports, lines: reports.lines.map((l) => ({ ...l, promos: -1000, ads: -500 })), offers: [o("item", 10000, 900, 2), o("smart", 10000, 2500, 9)], extras: { unpaid: [], uberRates: [], uberOffers: [{ date: "2026-12-15", store: "A", offer: true, orders: 20, sales: 80000, paid: 44000 }, { date: "2026-12-15", store: "A", offer: false, orders: 20, sales: 50000, paid: 40000 }] } };
+const promoData = { ...reports, lines: reports.lines.map((l) => ({ ...l, promos: -1000, ads: -500 })), offers: [o("item", 10000, 900, 2), o("smart", 10000, 2500, 9)], extras: { unpaid: [], uberRates: [], mix: [], oddFees: [], uberOffers: [{ date: "2026-12-15", store: "A", offer: true, orders: 20, sales: 80000, paid: 44000, cost: 20000, funded: 0, fee: 0 }, { date: "2026-12-15", store: "A", offer: false, orders: 20, sales: 50000, paid: 40000, cost: 0, funded: 0, fee: 0 }] } };
 const promos = weeklyPromos(promoData).summary;
 ok("what offers and ads cost", promos.startsWith("Dec 14–20: offers and ads cost you $30 ($15.00 of every $100 in sales), the same as the week before. Offers were $20 and ads $10."), promos);
 ok("the cheapest and dearest DoorDash offers", /Free or discounted item cost the least \(\$9\.00 per \$100 of sales\) and Smart campaign the most \(\$25\.00\)\. Most new customers: Smart campaign \(9\)/.test(promos), promos);
-ok("Uber Eats with an offer and without", /with an offer paid you \$22\.00 on \$40\.00 of food, and one without paid \$20\.00 on \$25\.00/.test(promos), promos);
+ok("Uber Eats with an offer and without", /with a buy one, get one free item paid you \$22\.00 on \$40\.00 of food, and one without paid \$20\.00 on \$25\.00/.test(promos), promos);
 
 // The Alerts agent: a steady store, then one odd day of each kind.
 const steady = (change: Record<string, Partial<ReturnType<typeof day>>>, from = "2026-09-01", n = 42) => ({ lines: Array.from({ length: n }, (_, i) => { const d = plusDays(from, i); return { ...day(d, "A", "DoorDash", 60000, 39000), ads: -2000, ...change[d] }; }), stores: [], offers: [], from, to: plusDays(from, n - 1) });
@@ -102,6 +103,17 @@ ok("low sales, high ads and a low payout", kindsOf(steady({ "2026-10-08": { sale
 ok("days without four weeks behind them aren't judged", kindsOf(steady({ "2026-09-10": { sales: 0, paid: 0 } })) === "");
 ok("Thanksgiving week and Christmas aren't judged; the Monday after is", kindsOf(steady({ "2026-11-23": { sales: 0 }, "2026-11-26": { sales: 0 }, "2026-11-29": { sales: 0 }, "2026-11-30": { sales: 0, paid: 0 } }, "2026-10-20")) === "2026-11-30 Low sales");
 ok("too little history says so", /five weeks/.test(throws(() => dailyAlerts(steady({}, "2026-09-01", 20)))));
+// The dashboard's other tabs.
+const flat = steady({});
+ok("sales against the same weekdays before", Math.round((againstUsual(steady({ "2026-10-12": { sales: 30000 } }).lines, "2026-10-12", "2026-10-12", "2026-09-01") ?? 9) * 100) === -50 && againstUsual(flat.lines, "2026-10-12", "2026-10-12", "2026-09-01") === 0);
+ok("too few weeks to compare gives nothing", againstUsual(flat.lines, "2026-09-08", "2026-09-08", "2026-09-01") === null);
+const odd = { ...flat, extras: { unpaid: [], uberOffers: [], uberRates: rates(18), mix: [], oddFees: [{ app: "DoorDash" as const, store: "A", date: "2026-10-09", name: "Extra fee", amount: 6000 }] }, checks: { payouts: { from: "2026-09-01", to: "2026-09-08", count: 2, matched: 1, paid: 5000 }, inPos: { store: "A", orders: 100, found: 90 } } };
+ok("a separate fee is one alert and one question", alertsBetween(odd, odd.from, odd.to).map((a) => a.text).join() === "DoorDash charged a separate “Extra fee” of $60" && /Oct 9 at A/.test(smallChecks(odd)[0].text), alertsBetween(odd, odd.from, odd.to));
+ok("payouts and orders that don't all match are to ask, not matched", smallChecks(odd).slice(-2).every((c) => !c.ok) && /90 of 100 orders were found, 10 were not/.test(smallChecks(odd).at(-1)!.text), smallChecks(odd));
+ok("the cheaper rate is something to ask about", findings(odd)[0]?.title === "A pays a lower commission than your other stores", findings(odd));
+const ranOffer = { ...flat, stores: [{ name: "A", franchise: false }], offers: Array.from({ length: 7 }, (_, i) => ({ ...o("item", 10000, 900, 2), kind: "bogo" as const, date: plusDays("2026-09-20", i) })) };
+ok("an offer's week against the ones around it", aroundOffer(ranOffer)?.stores[0].before.sales === 420000 && aroundOffer(ranOffer)?.rest === null && aroundOffer(flat) === null, aroundOffer(ranOffer));
+
 for (const t of CUSTOMER_AGENTS) ok(`${t.name}: every step works for a customer, and nothing is sent`, t.steps.every((x, i) => piecesFor(true).some((p) => p.name === x.piece && (i ? p.actions : p.triggers).some((o) => o.name === x.op))) && !sendingSteps(fromSteps(t.steps)).length);
 ok("the demo isn't offered a customer's steps", !piecesFor(false).some((p) => p.actions.some((o) => o.name === "get_store_payouts")));
 

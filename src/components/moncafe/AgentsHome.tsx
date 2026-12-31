@@ -28,7 +28,7 @@ const DEPARTMENTS = [
 ] as const;
 
 /** A customer's agents read only their delivery reports. */
-const OWN_NOTES = { operations: "Order errors and unusual days at your stores.", finance: "What the delivery apps paid you.", growth: "What offers and ads cost you." };
+const OWN_NOTES = { operations: "Unusual days at your stores.", finance: "What the delivery apps paid you.", growth: "What offers and ads cost you." };
 
 const SKILLS = new Map(FOLDERS.flatMap((f) => f.skills.map((s) => [s.id, s] as const)));
 

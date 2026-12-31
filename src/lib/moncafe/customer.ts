@@ -43,7 +43,7 @@ function reworded(p: Piece, o: Op): Op {
 const OWN_STEPS: Op[] = [
   { name: "get_store_payouts", title: "Get Store Payouts", blurb: "The last full week in your delivery payout reports: the share of sales each store was paid, the stores under 60% and the biggest drop.", props: [] },
   { name: "get_store_errors", title: "Get Error Charges", blurb: "The last full week's error charges and refunds in your delivery payout reports, less anything won back, by store and app.", props: [] },
-  { name: "get_store_promos", title: "Get Offers and Ads", blurb: "What offers and ads cost in the last full week of your delivery reports, by store, how DoorDash's offers compare, and Uber Eats orders with an offer and without.", props: [] },
+  { name: "get_store_promos", title: "Get Offers and Ads", blurb: "What offers and ads cost in the last full week of your delivery reports, by store, how DoorDash's offers compare, and Uber Eats orders with a free item and without.", props: [] },
   { name: "get_store_alerts", title: "Find Unusual Days", blurb: "Checks the newest seven days in your delivery payout reports for stores with far lower sales, far higher ad spend or a far lower payout than usual.", props: [] },
   {
     name: "update_dashboard",
@@ -152,10 +152,10 @@ const ownAgent = (skillId: string, name: string, blurb: string, step: string, op
 /**
  * KoreFi's agents for a customer. Each restaurant has only the ones KoreFi switched on for it (server/agents switchOn),
  * so its Agents page never lists one it doesn't need. They send nothing: the result is on the agent and the dashboard.
+ * There's no Chargeback agent yet: KoreFi's team sends that report, and the reasons and items need its source files.
  */
 export const CUSTOMER_AGENTS = [
   ownAgent("payouts", "Payout agent", "Every week, shows how much of your delivery sales each store was paid, which are under 60%, where it dropped and what you're still owed.", "Read what the apps paid each store", "get_store_payouts"),
-  ownAgent("chargebacks", "Chargeback agent", "Every week, adds up what the delivery apps charged you for order errors, and shows which stores and apps cost the most.", "Read the apps' error charges", "get_store_errors"),
   ownAgent("promo", "Promo agent", "Every week, shows what offers and ads cost each store, and which offers cost the least for the sales they came with.", "Read what offers and ads cost", "get_store_promos"),
   ownAgent("alerts", "Alerts agent", "Every day, checks each store for low sales, high ad spend or a low payout compared with what's usual there.", "Look for unusual days", "get_store_alerts", daily),
 ];

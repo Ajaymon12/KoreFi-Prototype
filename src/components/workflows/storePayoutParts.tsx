@@ -1,15 +1,24 @@
 "use client";
-// Shared by the two tables of the store payouts dashboard (StorePayoutsDashboard, DoorDashOffers). They're drawn like
+// Shared by the tables of the store payouts dashboard (StorePayoutsDashboard and the Store… files beside it). They're drawn like
 // Payout check's (moncafe/board/blocks): the Master table, whose names stay put while the figures scroll sideways.
 import { useState } from "react";
 import { ChevronRight } from "lucide-react";
-import { dataTable, grid, headRowOf, nameCellOf } from "@/components/finance/reportParts";
+import { dataTable, grid, headRowOf, nameCellOf, rowCls, strongRow } from "@/components/finance/reportParts";
 import { inset } from "@/components/mvp3/pageParts";
+import type { PayoutApp } from "@/lib/moncafe/storePayouts";
 import { cn } from "@/lib/utils";
 
 /** "$1,234", with a real minus sign. */
 export const usd = (cents: number) => `${Math.round(cents / 100) < 0 ? "−" : ""}$${Math.abs(Math.round(cents / 100)).toLocaleString("en-US")}`;
 export const pct = (n: number | null) => (n === null ? "–" : `${Math.abs(n * 100) < 0.05 ? "" : n < 0 ? "−" : ""}${Math.abs(n * 100).toFixed(1)}%`);
+
+/** "$22.18" */
+export const usd2 = (cents: number) => `${Math.round(cents) < 0 ? "−" : ""}$${(Math.abs(cents) / 100).toFixed(2)}`;
+/** "+12%", for a change. */
+export const upDown = (n: number | null) => (n === null ? "–" : Math.round(n * 100) === 0 ? "0%" : `${n > 0 ? "+" : "−"}${Math.abs(Math.round(n * 100))}%`);
+export const count = (n: number) => Math.round(n).toLocaleString("en-US");
+/** Our names for the apps → their logos'. */
+export const SOURCE: Record<PayoutApp, string> = { DoorDash: "doordash", "Uber Eats": "ubereats", Grubhub: "grubhub" };
 
 /** A figure's cell. */
 export const num = cn(grid, "px-3 text-right align-middle whitespace-nowrap tabular-nums");
@@ -29,6 +38,39 @@ export function FigureTable({ label, head, children }: { label: string; head: (n
         </table>
       </div>
     </div>
+  );
+}
+
+/** A table whose rows don't open: a name, then its figures. `strong`: the total. `sub`: a quiet second line under a figure. */
+export type PlainRow = { name: React.ReactNode; key: string; strong?: boolean; cells: (React.ReactNode | { v: React.ReactNode; sub?: React.ReactNode; bad?: boolean })[] };
+export function PlainTable({ label, first, cols, rows }: { label: string; first: string; cols: string[]; rows: PlainRow[] }) {
+  return (
+    <FigureTable
+      label={label}
+      head={(name) => (
+        <>
+          <th scope="col" className={cn(name, "text-(--color-text-secondary)")}>{first}</th>
+          {cols.map((c) => <th scope="col" key={c} className={cn(num, "font-normal")}>{c}</th>)}
+        </>
+      )}
+    >
+      {(name) =>
+        rows.map((r) => (
+          <tr key={r.key} className={cn(rowCls, r.strong && strongRow)}>
+            <th scope="row" className={cn(name, r.strong && "font-medium")}>{r.name}</th>
+            {r.cells.map((c, i) => {
+              const x = c !== null && typeof c === "object" && "v" in c ? c : { v: c };
+              return (
+                <td key={cols[i]} className={cn(num, r.strong && "font-medium", "bad" in x && x.bad && "text-(--color-text-danger)")}>
+                  {x.v}
+                  {"sub" in x && x.sub && <span className={cn(quiet, "ml-2 font-normal")}>{x.sub}</span>}
+                </td>
+              );
+            })}
+          </tr>
+        ))
+      }
+    </FigureTable>
   );
 }
 

@@ -12,14 +12,26 @@ export type PayoutSums = { orders: number } & Record<MoneyKey, number>;
 /** One day, store and app. */
 export type PayoutLine = { date: string; store: string; app: PayoutApp } & PayoutSums;
 export type PayoutStore = { name: string; /** Null: the reports don't say. */ franchise: boolean | null };
-export type StorePayouts = { lines: PayoutLine[]; stores: PayoutStore[]; /** Empty: no marketing report has been added. */ offers: OfferLine[]; /** Missing: the reports were added before KoreFi kept these. */ extras?: Extras; from: string; to: string };
+export type StorePayouts = { lines: PayoutLine[]; stores: PayoutStore[]; /** Empty: no marketing report has been added. */ offers: OfferLine[]; /** Missing: the reports were added before KoreFi kept these. */ extras?: Extras; checks?: Checks; from: string; to: string };
 /** What the reports say besides each day's sums. Money in cents.
- *  `unpaid`: DoorDash orders with no payout date yet. `uberOffers`: Uber Eats orders with an offer the store funded, and without.
- *  `uberRates`: the commission % on Uber Eats delivery orders, with the sales it was charged on. */
+ *  `unpaid`: DoorDash orders with no payout date yet. `uberOffers`: Uber Eats orders with a buy one, get one free item
+ *  (the offers Uber Eats helps pay for) and without; `cost` is the store's part with `fee`, `funded` is Uber Eats' part.
+ *  `uberRates`: the commission % on Uber Eats orders, with the sales it was charged on.
+ *  `mix`: DoorDash orders that came with an ad fee, an offer, both or neither. `oddFees`: charges outside the usual ones. */
 export type Extras = {
   unpaid: { store: string; date: string; amount: number }[];
-  uberOffers: { date: string; store: string; offer: boolean; orders: number; sales: number; paid: number }[];
-  uberRates: { store: string; member: boolean; rate: number; base: number }[];
+  uberOffers: { date: string; store: string; offer: boolean; orders: number; sales: number; paid: number; cost: number; funded: number; fee: number }[];
+  uberRates: { store: string; pickup: boolean; member: boolean; rate: number; base: number }[];
+  mix: { date: string; store: string; ad: number; offer: number; both: number; none: number }[];
+  oddFees: { app: PayoutApp; store: string; date: string; name: string; amount: number }[];
+};
+/** From the files that come beside the payout reports. Each part is there only when its file is.
+ *  `payouts`: DoorDash's payouts added up again from its orders.
+ *  `channels`: one store's POS orders, by day. `inPos`: that store's delivery orders found in the POS. */
+export type Checks = {
+  payouts?: { from: string; to: string; count: number; matched: number; paid: number };
+  channels?: { store: string; days: { date: string; channel: string; orders: number; sales: number }[] };
+  inPos?: { store: string; orders: number; found: number };
 };
 
 /** A payout worth a closer look: less than this share of sales reached the store (an app cut over 40%). */

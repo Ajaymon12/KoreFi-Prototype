@@ -6,7 +6,7 @@
 // and DoorDash's Marketing report ("promotion" and "sponsored listing") into a line per day, store and kind of offer.
 import { FileError } from "./files";
 import { parseCsv } from "./sheets";
-import { MONEY, noOffer, noSums, OFFER_SUMS, type Extras, type OfferKind, type OfferLine, type PayoutApp, type PayoutLine, type PayoutSums } from "../storePayouts";
+import { MONEY, noOffer, noSums, OFFER_SUMS, plusDays, type Checks, type Extras, type OfferKind, type OfferLine, type PayoutApp, type PayoutLine, type PayoutSums } from "../storePayouts";
 
 type Row = Record<string, string>;
 /** One row of a report, with the store named as the app names it. */
@@ -101,26 +101,121 @@ const checked = <L extends { date: string; store: string }>(l: L, file: string):
 
 export const readPayoutFiles = (files: { name: string; text: string }[]): RawLine[] => rowsOf(files, READERS, "payout report").map(({ file, reader, row }) => checked(reader.read(row), file));
 
-/** What the payout reports say besides each day's sums: money still owed, orders with an offer, and commission rates. */
+/** What the payout reports say besides each day's sums (Extras). */
 export function readExtras(files: { name: string; text: string }[], nameOf: (store: string) => string, from: string, to: string): Extras {
   const unpaid = new Map<string, Extras["unpaid"][number]>();
   const offers = new Map<string, Extras["uberOffers"][number]>();
   const rates = new Map<string, Extras["uberRates"][number]>();
+  const mix = new Map<string, Extras["mix"][number]>();
+  const oddFees: Extras["oddFees"] = [];
   const into = <T extends object>(m: Map<string, T>, key: string, start: T, add: (x: T) => void) => add(m.get(key) ?? (m.set(key, start), start));
   for (const { file, reader, row } of rowsOf(files, READERS, "payout report")) {
     const l = checked(reader.read(row), file);
     if (l.date < from || l.date > to) continue;
     const store = nameOf(l.store);
     if (l.app === "DoorDash" && ["", "NULL"].includes(row["Payout date"] ?? "") && "Payout date" in row) into(unpaid, `${l.date}|${store}`, { store, date: l.date, amount: 0 }, (x) => (x.amount += l.paid));
+    if (l.app === "DoorDash" && row["Transaction type"] === "Fee" && row["Description"] !== "Tablet fee") oddFees.push({ app: l.app, store, date: l.date, name: row["Description"], amount: -l.paid });
+    if (l.app === "DoorDash" && row["Transaction type"] === "Order" && l.sales) {
+      // An offer has a fee of its own, up to $1. A bigger one, or any without an offer, is for an ad.
+      const off = l.promos !== 0;
+      const ad = Math.abs(l.ads) > (off ? 100 : 0);
+      into(mix, `${l.date}|${store}`, { date: l.date, store, ad: 0, offer: 0, both: 0, none: 0 }, (x) => (x[ad ? (off ? "both" : "ad") : off ? "offer" : "none"] += Math.sign(l.sales)));
+    }
+    const other = row["Other payments description"];
+    if (l.app === "Uber Eats" && other && !["Ad spend", "Restaurant refunds"].includes(other)) oddFees.push({ app: l.app, store, date: l.date, name: other, amount: -c(row["Other payments"]) });
     if (l.app !== "Uber Eats" || l.sales <= 0) continue;
-    const offer = l.promos < 0;
-    into(offers, `${l.date}|${store}|${offer}`, { date: l.date, store, offer, orders: 0, sales: 0, paid: 0 }, (x) => ((x.orders += 1), (x.sales += l.sales), (x.paid += l.paid)));
+    // Uber Eats pays part of its buy one, get one offers, and of no other kind.
+    const funded = c(row["Marketing adjustment"]);
+    const offer = funded > 0;
+    into(offers, `${l.date}|${store}|${offer}`, { date: l.date, store, offer, orders: 0, sales: 0, paid: 0, cost: 0, funded: 0, fee: 0 }, (x) => {
+      x.orders += 1;
+      x.sales += l.sales;
+      x.paid += l.paid;
+      x.cost -= l.promos;
+      x.funded += funded;
+      x.fee -= c(row["Offer Redemption Fee"]);
+    });
     const rate = Number(row["Marketplace fee %"]);
-    if (!rate || !row["Dining mode"]?.startsWith("Delivery")) continue;
+    if (!rate) continue;
+    const pickup = !row["Dining mode"]?.startsWith("Delivery");
     const member = row["Customer Uber Membership Status"] === "Uber One member";
-    into(rates, `${store}|${member}|${rate}`, { store, member, rate, base: 0 }, (x) => (x.base += Math.round((-l.commission * 100) / rate)));
+    into(rates, `${store}|${pickup}|${member}|${rate}`, { store, pickup, member, rate, base: 0 }, (x) => (x.base += Math.round((-l.commission * 100) / rate)));
   }
-  return { unpaid: [...unpaid.values()].filter((x) => x.amount), uberOffers: [...offers.values()], uberRates: [...rates.values()] };
+  return { unpaid: [...unpaid.values()].filter((x) => x.amount), uberOffers: [...offers.values()], uberRates: [...rates.values()], mix: [...mix.values()], oddFees };
+}
+
+// ───────── Checks ─────────
+
+const table = (text: string): Row[] => {
+  const [head, ...rows] = parseCsv(text.replace(/^\uFEFF/, "")).map((r) => r.map((v) => String(v ?? "").trim()));
+  return rows.filter((r) => r.some(Boolean)).map((r) => Object.fromEntries(head.map((h, i) => [h, r[i] ?? ""])));
+};
+/** Toast's dining option → the channel, named as an owner would. */
+function channelOf(option: string) {
+  const o = option.split(" - ")[0];
+  if (["DoorDash", "Uber Eats", "Grubhub"].includes(o)) return o;
+  if (/^Dine In/.test(o)) return "In store, dine in";
+  return /^Take Out/.test(o) ? "In store, take out" : "Own online orders";
+}
+
+/**
+ * DoorDash's payout summary and one store's Toast orders ("OrderDetails"). `payouts`: the
+ * payout reports, to check them against. Order numbers are only used to match, and names are never read into the result.
+ */
+export function readChecks(files: { name: string; text: string }[], payouts: { name: string; text: string }[], posStore: string, nameOf: (store: string) => string, from: string, to: string): Checks {
+  const out: Checks = {};
+  const seen = new Set<string>();
+  const pos: Row[] = [];
+  const reports = rowsOf(payouts, READERS, "payout report");
+  for (const f of files) {
+    const rows = table(f.text);
+    const has = (...k: string[]) => k.every((x) => x in (rows[0] ?? {}));
+    if (has("Payout ID", "Payout status", "Net total")) {
+      const orders = new Map<string, number>();
+      for (const { row } of reports) if (row["Payout ID"]) orders.set(row["Payout ID"], (orders.get(row["Payout ID"]) ?? 0) + c(row["Net total"]));
+      // A payout made in the first two weeks can hold orders from before the report starts.
+      const paid = new Map<string, number>();
+      const days: string[] = [];
+      for (const r of rows) {
+        if (r["Payout date"] < plusDays(from, 14) || r["Payout date"] === "NULL") continue;
+        paid.set(r["Payout ID"], (paid.get(r["Payout ID"]) ?? 0) + c(r["Net total"]));
+        days.push(r["Payout date"]);
+      }
+      days.sort();
+      if (days.length) out.payouts = { from: days[0], to: days.at(-1)!, count: paid.size, matched: [...paid].filter(([id, n]) => orders.get(id) === n).length, paid: [...paid.values()].reduce((a, b) => a + b, 0) };
+    } else if (has("Dining Options", "Opened", "Tab Names")) {
+      for (const r of rows) if (!seen.has(r["Order Id"])) seen.add(r["Order Id"]), pos.push(r);
+    } else throw new FileError(`${f.name} isn't a file KoreFi can check against.`);
+  }
+  if (!pos.length) return out;
+  const days = new Map<string, NonNullable<Checks["channels"]>["days"][number]>();
+  const tabs = new Set<string>();
+  for (const r of pos) {
+    const channel = channelOf(r["Dining Options"]);
+    for (const w of r["Tab Names"].toUpperCase().split(/[\s#]+/)) if (w) tabs.add(w);
+    // A voided order did reach the POS, but it's no sale.
+    if (r["Voided"] === "true") continue;
+    const m = /^(\d+)\/(\d+)\/(\d+) (\d+):\d+ ([AP])M$/.exec(r["Opened"]);
+    if (!m) throw new FileError(`“${r["Opened"]}” isn't a time KoreFi can read.`);
+    const day = `20${m[3]}-${m[1].padStart(2, "0")}-${m[2].padStart(2, "0")}`;
+    // The store closes after midnight, so an order before 4 AM is still the day before's.
+    const date = (Number(m[4]) % 12) + (m[5] === "P" ? 12 : 0) < 4 ? plusDays(day, -1) : day;
+    if (date < from || date > to) continue;
+    const x = days.get(`${date}|${channel}`) ?? { date, channel, orders: 0, sales: 0 };
+    x.orders += 1;
+    x.sales += c(r["Amount"]);
+    days.set(`${date}|${channel}`, x);
+  }
+  out.channels = { store: posStore, days: [...days.values()] };
+  const ids = new Set<string>();
+  for (const { reader, row } of reports) {
+    const l = reader.read(row);
+    if (l.sales <= 0 || l.date < from || l.date > to || nameOf(l.store) !== posStore) continue;
+    const id = row["DoorDash order ID"] ?? row["Order ID"] ?? row["order_number"];
+    if (id) ids.add(id.replace(/^#/, "").toUpperCase());
+  }
+  if (ids.size) out.inPos = { store: posStore, orders: ids.size, found: [...ids].filter((id) => tabs.has(id) || tabs.has(`UBER${id}`)).length };
+  return out;
 }
 
 // ───────── DoorDash's marketing report ─────────
