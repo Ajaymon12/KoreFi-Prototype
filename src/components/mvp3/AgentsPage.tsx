@@ -17,13 +17,14 @@ import { focusRing, iconButton } from "@/components/mvp3/styles";
 import { Button } from "@/components/ui/Button";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/shadcn/dropdown-menu";
 import { MONCAFE_SKILL_FLOWS } from "@/components/moncafe/AgentFlow";
+import { customerAgent } from "@/lib/moncafe/customer";
 import { MonCafeAgents } from "@/components/moncafe/AgentsHome";
 import { mc, useMc, useMe } from "@/lib/moncafe/client";
 import { allows } from "@/lib/moncafe/people";
 import { TEMPLATES, fromSteps, toSteps, triggerLabel, type FlowView } from "@/lib/moncafe/pieces";
 
 /** Mon' Cafe's agents are real flows (components/moncafe): its cards follow the flows in Supabase. */
-const isFlowCard = (accountId: string, id: string) => accountId === "moncafe" && (MONCAFE_SKILL_FLOWS.has(id) || id.startsWith("flow:"));
+const isFlowCard = (accountId: string, id: string) => (accountId === "moncafe" && MONCAFE_SKILL_FLOWS.has(id)) || id.startsWith("flow:");
 const flowKind = (f: FlowView): Kind => (f.state?.published ? (f.enabled ? "live" : "idle") : "draft");
 const flowMeta = (f: FlowView) => `Telegram · ${triggerLabel(f.state?.published ?? f.definition)}`;
 /** Before the agent's flow exists: its template's schedule. */
@@ -248,6 +249,12 @@ export function useAgentCards(): Card[] {
         return { id: s.id, title: w?.title ?? s.name, blurb: w?.overview ?? s.blurb, kind, agent: f.agent, team: f.label, hue: f.hue, meta };
       }),
     );
+    // A customer: KoreFi's agents, the ones switched on for them.
+    if (account.own)
+      for (const x of flows ?? []) {
+        const [t, f] = [customerAgent(x.state?.skillId), FOLDERS.find((g) => g.skills.some((k) => k.id === x.state?.skillId))];
+        if (t) skills.push({ id: t.skillId, title: x.name, blurb: t.blurb, kind: flowKind(x), agent: f?.agent, team: f?.label, hue: f?.hue, meta: flowMeta(x) });
+      }
     // Mon' Cafe: the flows it made from templates are agents too.
     const own: Card[] = (flows ?? []).filter((x) => !x.state?.skillId).map((x) => ({ id: `flow:${x.id}`, title: x.name, blurb: `${toSteps(x.definition).length - 1} steps · ${toSteps(x.definition).slice(1).map((st) => st.displayName).join(" → ")}`, kind: flowKind(x) === "live" ? "live" : "draft", from: x.state?.copyOf?.skillId, agent: FOLDERS.find((f) => f.skills.some((s) => s.id === x.state?.copyOf?.skillId))?.agent, meta: flowMeta(x) }));
     skills.push(...own);

@@ -17,6 +17,7 @@ import { bodyRow, cellPad, headRow } from "@/components/mvp3/tableParts";
 import { inset } from "@/components/mvp3/pageParts";
 import { mc, stillGoing, useMc, useTimezone } from "@/lib/moncafe/client";
 import { nextDue, tzName, tzOr } from "@/lib/moncafe/time";
+import { customerAgent } from "@/lib/moncafe/customer";
 import { TEMPLATES, toSteps, type FlowView, type RunView, type Step, type StepRun } from "@/lib/moncafe/pieces";
 import { SetupNotice, ago } from "./parts";
 import { AgentHeader } from "./AgentHeader";
@@ -74,9 +75,10 @@ function Overview({ flow, setFlow, agentId, w, tab }: { flow: FlowView; setFlow:
   const steps = useMemo(() => toSteps(flow.state?.published ?? flow.definition), [flow]);
   const [allSteps, setAllSteps] = useState(false);
   const template = TEMPLATES.find((t) => t.skillId === (flow.state?.skillId ?? flow.state?.copyOf?.skillId)) ?? TEMPLATES.find((t) => t.name === flow.name);
-  // A customer's workflow is theirs to change, so a ready-made one's description would soon be wrong.
-  const intro = place.customer ? undefined : INTRO[template?.skillId ?? ""];
-  const about = place.customer ? "" : (intro?.line ?? w?.overview ?? (template ? plainBlurb(template.blurb) : "A Mon' Cafe agent."));
+  // KoreFi's agents say what they do. A customer's own workflow is theirs to change, so a ready-made description would soon be wrong.
+  const theirs = place.customer ? customerAgent(flow.state?.skillId) : undefined;
+  const intro = place.customer ? theirs && { art: theirs.skillId, line: theirs.blurb } : INTRO[template?.skillId ?? ""];
+  const about = place.customer ? (intro?.line ?? "") : (intro?.line ?? w?.overview ?? (template ? plainBlurb(template.blurb) : "A Mon' Cafe agent."));
   const list = runs.data ?? [];
   // A run waiting on people: refresh every few seconds so it moves on as they answer.
   const going = runs.data;
@@ -132,7 +134,7 @@ function Overview({ flow, setFlow, agentId, w, tab }: { flow: FlowView; setFlow:
       ) : (
       <div className="mx-auto flex w-full max-w-[1160px] flex-col gap-6 px-4 py-6 sm:px-8 lg:pt-[52px]">
         <header className="flex items-center gap-6 pb-3">
-          {place.customer ? (
+          {place.customer && !intro ? (
             <PieceLogo piece={steps[1]?.piece ?? "korefi"} size={44} />
           ) : (
             // eslint-disable-next-line @next/next/no-img-element

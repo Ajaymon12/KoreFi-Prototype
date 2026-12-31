@@ -91,8 +91,8 @@ async function main() {
   assert.equal(await page("boss@x.test", "/admin"), "open");
   assert.equal(await page("cust@other.test", "/mobile"), "/");
   // A customer has the same workspace, on their own restaurant.
-  for (const p of ["/", "/home", "/agents", "/dashboards", "/pnl", "/restaurant", "/integrations", "/settings", "/welcome"]) assert.equal(await page("cust@other.test", p), "open", p);
-  for (const p of ["/admin", "/mvp", "/mvp2", "/inbox"]) assert.equal(await page("cust@other.test", p), "/", p);
+  for (const p of ["/", "/home", "/agents", "/dashboards", "/restaurant", "/integrations", "/settings", "/welcome"]) assert.equal(await page("cust@other.test", p), "open", p);
+  for (const p of ["/admin", "/pnl", "/mvp", "/mvp2", "/inbox"]) assert.equal(await page("cust@other.test", p), "/", p);
   // The old mock login takes any email, so nobody reaches it here.
   for (const w of ["cust@other.test", "boss@x.test", "nobody@x.test"]) assert.equal(await page(w, "/login"), "/access", w);
   assert.equal(await page("cust@other.test", "/mvp/overview"), "/");

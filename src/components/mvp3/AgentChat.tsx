@@ -23,6 +23,7 @@ import { ReportView } from "./reportViews";
 import { ActivityLog } from "./ActivityLog";
 import { PinnedSummary } from "./PinnedSummary";
 import { OutletCard, OutletPanel, SheetCard } from "./OutletDive";
+import { isReal } from "@/lib/mvp3/accounts";
 import { BoardCard } from "@/components/moncafe/board/BoardCards";
 import { BoardDashboard } from "@/components/moncafe/board/BoardDashboard";
 import { TEMPLATES } from "@/lib/moncafe/boards";
@@ -186,8 +187,8 @@ export function Composer({ placeholder, onSend, intercept }: { placeholder?: str
     );
   }
   const addFile = () => fileRef.current?.click();
-  // Only Mon' Cafe's chat is answered by a real model, so only its box has one to choose; the others' answers are scripted.
-  const model = account.id === "moncafe" && !intercept && <ModelPicker onDone={() => ref.current?.focus()} />;
+  // Mon' Cafe's and customers' chats are answered by a real model, so their box has one to choose; the others' answers are scripted.
+  const model = isReal(account) && !intercept && <ModelPicker onDone={() => ref.current?.focus()} />;
   const attach = <PlusButton onFile={addFile} />;
   const submit = (
     // While an agent works the button holds a thinking orb (light dots on the dark fill).
@@ -973,7 +974,6 @@ function ThreadView() {
           <span className={cn(split && "lg:hidden")}>{back}</span>
           <KoriMark size={24} />
           <h1 className="min-w-0 truncate text-body-md font-medium text-(--color-text-primary)">{active.title}</h1>
-          <span className={cn("hidden shrink-0 text-body-sm text-(--color-text-secondary)", !split && "sm:inline")}>· Kori, AI assistant</span>
           {!split && <div className="ml-auto flex shrink-0 items-center gap-0.5">{chatTools}</div>}
         </div>
       </header>

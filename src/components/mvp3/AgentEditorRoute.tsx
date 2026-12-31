@@ -2,6 +2,7 @@
 import { useSearchParams } from "next/navigation";
 import { hasRuns } from "@/lib/mvp3/runs";
 import { MONCAFE_SKILL_FLOWS, MonCafeAgent } from "@/components/moncafe/AgentFlow";
+import { customerAgent } from "@/lib/moncafe/customer";
 import { SetupNotice } from "@/components/moncafe/parts";
 import { useAgents } from "./AgentsProvider";
 import { useAccount } from "./AccountSwitcher";
@@ -20,10 +21,10 @@ export function AgentEditorRoute() {
   const { getWorkflow } = useAgents();
   const { account } = useAccount();
   const w = getWorkflow(id);
-  if (isReal(account) && ((!account.own && MONCAFE_SKILL_FLOWS.has(id)) || id.startsWith("flow:") || id === "new-flow")) {
+  if (isReal(account) && ((account.own ? !!customerAgent(id) : MONCAFE_SKILL_FLOWS.has(id)) || id.startsWith("flow:") || id === "new-flow")) {
     const t = params.get("tab");
     const tab = t === "workflow" || t === "runs" ? t : params.get("edit") ? "workflow" : "overview";
-    return <MonCafeAgent key={id} id={id} tab={tab} runId={params.get("run")} w={w} />;
+    return <MonCafeAgent key={id} id={id} tab={tab} runId={params.get("run")} w={account.own ? null : w} />;
   }
   // The rest are the samples' agents.
   if (account.own) return <SetupNotice className="m-6" error="That agent isn't here. Pick one under Agents." />;

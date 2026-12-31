@@ -16,7 +16,7 @@ export function PlusButton({ onFile }: { onFile: () => void }) {
   );
 }
 
-/** Which AI model answers (Mon' Cafe), in the message box beside Send. Nothing shows where there's no choice. */
+/** Which AI model answers (Mon' Cafe and customers), in the message box beside Send. Nothing shows where there's no choice. */
 export function ModelPicker({ onDone }: { onDone: () => void }) {
   const { models, current, pick } = useChatModel();
   if (models.length < 2 || !current) return null;

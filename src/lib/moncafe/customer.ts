@@ -24,7 +24,7 @@ const WORKS = new Set([
 /** Settings that only mean something to the demo, or to whoever runs the server. */
 const HIDDEN_PROPS = new Set(["model", "invite_week", "tools"]);
 const PIECE_WORDS: Record<string, Partial<Piece>> = {
-  korefi: { blurb: "The sales you've uploaded." },
+  korefi: { blurb: "Your payout reports and the sales you've uploaded." },
   whatsapp: { title: "Text message", blurb: "Texts people from your Sendblue number." },
   approval: { title: "Ask first", blurb: "Asks you a question on Telegram, with buttons, and pauses the run until you answer." },
 };
@@ -39,9 +39,23 @@ function reworded(p: Piece, o: Op): Op {
   const w = OP_WORDS[`${p.name}/${o.name}`];
   return { ...o, ...(w?.blurb && { blurb: w.blurb }), props: o.props.filter((x) => !HIDDEN_PROPS.has(x.key)).map((x) => (w?.hints?.[x.key] ? { ...x, hint: w.hints[x.key] } : x)) };
 }
+/** KoreFi steps that read what only a customer has: their stores' payout reports. */
+const OWN_STEPS: Op[] = [
+  { name: "get_store_payouts", title: "Get Store Payouts", blurb: "The last full week in your delivery payout reports: the share of sales each store was paid, the stores under 60% and the biggest drop.", props: [] },
+  { name: "get_store_errors", title: "Get Error Charges", blurb: "The last full week's error charges and refunds in your delivery payout reports, less anything won back, by store and app.", props: [] },
+  {
+    name: "update_dashboard",
+    title: "Update Dashboard",
+    blurb: "Keeps this run's summary with your dashboard.",
+    props: [
+      { key: "dashboard", label: "Dashboard", type: "select", required: true, default: "stores", options: [{ value: "stores", label: "Store payouts" }] },
+      { key: "note", label: "Summary", type: "long_text", hint: "Usually an earlier step's summary, e.g. {{step_1['summary']}}." },
+    ],
+  },
+];
 const CUSTOMER_PIECES: Piece[] = PIECES.map((p) => {
   const keep = (l: Op[]) => l.filter((o) => WORKS.has(`${p.name}/${o.name}`)).map((o) => reworded(p, o));
-  return { ...p, ...PIECE_WORDS[p.name], triggers: keep(p.triggers), actions: keep(p.actions) };
+  return { ...p, ...PIECE_WORDS[p.name], triggers: keep(p.triggers), actions: [...keep(p.actions), ...(p.name === "korefi" ? OWN_STEPS : [])] };
 }).filter((p) => p.triggers.length || p.actions.length);
 
 /** The steps on offer. `customer`: any restaurant but the demo. */
@@ -118,6 +132,27 @@ const CUSTOMER_TEMPLATES: Template[] = [
   },
   { ...TEMPLATES.find((t) => t.id === "blank")!, blurb: "An empty workflow. Add steps yourself, or tell Kori what you want in “Change with Kori”." },
 ];
+const thursday: Step = { name: "trigger", displayName: "Every Thursday at 8 AM", piece: "schedule", op: "every_week", input: { day_of_the_week: "4", hour: 8, minute: 0 } };
+const ownAgent = (skillId: string, name: string, blurb: string, step: string, op: string): Template & { skillId: string } => ({
+  id: skillId,
+  skillId,
+  name,
+  blurb,
+  steps: [
+    thursday,
+    { name: "step_1", displayName: step, piece: "korefi", op, input: {} },
+    { name: "step_2", displayName: "Update the Store payouts dashboard", piece: "korefi", op: "update_dashboard", input: { dashboard: "stores", pin: "no", note: "{{step_1['summary']}}" } },
+  ],
+});
+/**
+ * KoreFi's agents for a customer. Each restaurant has only the ones KoreFi switched on for it (server/agents switchOn),
+ * so its Agents page never lists one it doesn't need. They send nothing: the result is on the agent and the dashboard.
+ */
+export const CUSTOMER_AGENTS = [
+  ownAgent("payouts", "Payout agent", "Every week, shows how much of your delivery sales each store was paid, which are under 60% and where it dropped.", "Read what the apps paid each store", "get_store_payouts"),
+  ownAgent("chargebacks", "Chargeback agent", "Every week, adds up what the delivery apps charged you for order errors, and shows which stores and apps cost the most.", "Read the apps' error charges", "get_store_errors"),
+];
+export const customerAgent = (skillId: string | undefined) => CUSTOMER_AGENTS.find((t) => t.skillId === skillId);
 /** Ready-made workflows for a restaurant other than the demo: ones that work with what setup asks for. */
 export const customerTemplates = () => CUSTOMER_TEMPLATES;
 

@@ -151,6 +151,7 @@ function TopLinks({ path, onFollow }: { path: string; onFollow?: () => void }) {
   const go = useGo();
   const hasHome = useHasHome();
   const limited = useLimited();
+  const { own } = useAccount().account;
   const home = useHomeNav(path);
   return (
     <ul data-tour="workspace" className="flex flex-col gap-1">
@@ -212,12 +213,15 @@ function TopLinks({ path, onFollow }: { path: string; onFollow?: () => void }) {
           Dashboards
         </Link>
       </li>
-      <li>
-        <Link href={PNL_HREF} onClick={onFollow} aria-current={path === PNL_HREF ? "page" : undefined} className={navItemClass(path === PNL_HREF)}>
-          <ChartColumn aria-hidden />
-          P&amp;L
-        </Link>
-      </li>
+      {/* A customer has no P&L: KoreFi doesn't have their in-store sales or costs. */}
+      {!own && (
+        <li>
+          <Link href={PNL_HREF} onClick={onFollow} aria-current={path === PNL_HREF ? "page" : undefined} className={navItemClass(path === PNL_HREF)}>
+            <ChartColumn aria-hidden />
+            P&amp;L
+          </Link>
+        </li>
+      )}
     </ul>
   );
 }

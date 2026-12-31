@@ -6,7 +6,7 @@ import { currentOrg, DEMO_ORG, isDemoOrg, restaurantName } from "./org";
 import { fillSheetConnections, type FlowRow } from "./engine";
 import { approvalsFor, fingerprint, sendingSteps } from "../access";
 import { PAYOUT_DASHBOARD_STEP, TEMPLATES, fromSteps, toSteps, type FlowDefinition, type Step, type Template } from "../pieces";
-import { byText, customerTemplates } from "../customer";
+import { byText, customerAgent, customerTemplates } from "../customer";
 import { sendblueNumber } from "./sendblue";
 
 /**
@@ -145,13 +145,23 @@ export function skillFlow(skill: string): Promise<FlowRow | null> {
 
 async function findOrCreate(skill: string): Promise<FlowRow | null> {
   const existing = (await db.select<FlowRow>("mc_flows", { order: "created_at.asc" })).find((f) => f.state?.skillId === skill);
-  if (existing) return withSheets(existing);
-  const t = TEMPLATES.find((x) => x.skillId === skill);
+  if (existing) return isDemoOrg() ? withSheets(existing) : existing;
+  // A customer has the agents KoreFi switched on for them (switchOn). Opening another's address doesn't add it.
+  const t = isDemoOrg() ? TEMPLATES.find((x) => x.skillId === skill) : undefined;
   if (!t) return null;
   const definition = fromSteps(await fillSheetConnections(templateSteps(t.steps)));
   const now = new Date().toISOString();
-  // A draft agent (one needing data KoreFi doesn't have yet) starts off, for the owner to look over and publish. So
-  // does every agent outside the demo: opening its page mustn't start messages to a restaurant's staff or suppliers.
-  if (t.draft || !isDemoOrg()) return db.insert<FlowRow>("mc_flows", { name: t.name, enabled: false, definition, state: { skillId: skill } });
+  // A draft agent (one needing data KoreFi doesn't have yet) starts off, for the owner to look over and publish.
+  if (t.draft) return db.insert<FlowRow>("mc_flows", { name: t.name, enabled: false, definition, state: { skillId: skill } });
   return db.insert<FlowRow>("mc_flows", { name: t.name, enabled: true, definition, state: { skillId: skill, published: definition, publishedAt: now, lastScheduledAt: Date.now(), approved: approvalsFor(definition) } });
+}
+
+/** Switches one of KoreFi's agents on for the current customer (lib/moncafe/customer CUSTOMER_AGENTS). Already there: left as it is. */
+export async function switchOn(skill: string): Promise<FlowRow> {
+  const t = isDemoOrg() ? undefined : customerAgent(skill);
+  if (!t) throw new Error(`There's no “${skill}” agent for ${restaurantName()}.`);
+  const has = (await db.select<FlowRow>("mc_flows", { order: "created_at.asc" })).find((f) => f.state?.skillId === skill);
+  if (has) return has;
+  const definition = fromSteps(structuredClone(t.steps));
+  return db.insert<FlowRow>("mc_flows", { name: t.name, enabled: true, definition, state: { skillId: skill, published: definition, publishedAt: new Date().toISOString(), lastScheduledAt: Date.now(), approved: approvalsFor(definition) } });
 }

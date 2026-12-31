@@ -1,12 +1,11 @@
 "use client";
 // The workspace pages whose sample version is drawn from demo reports, for a customer's own restaurant (Account.own):
-// Home, P&L and Integrations show what KoreFi really has for them, or say what's missing.
+// Home and Integrations show what KoreFi really has for them, or say what's missing.
 import { useEffect } from "react";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { ArrowUpRight, ChevronRight, LayoutGrid } from "lucide-react";
 import { PageHeader } from "@/components/shell/PageHeader";
-import { Button } from "@/components/shadcn/button";
 import { Skeleton } from "@/components/shadcn/skeleton";
 import { GoogleSheetsDetail } from "@/components/moncafe/GoogleSheetsDetail";
 import { GoogleSheetsMark, SendblueMark, SetupNotice, TelegramMark } from "@/components/moncafe/parts";
@@ -99,21 +98,6 @@ export function OwnHome() {
         </Section>
       </div>
     </div>
-  );
-}
-
-export function OwnPnl() {
-  return (
-    <>
-      <PageHeader title="P&L" />
-      <div className="min-h-0 flex-1 overflow-y-auto">
-        <div className="mx-auto flex w-full max-w-[460px] flex-col items-center px-6 py-20 text-center">
-          <h2 className="text-subtitle-lg font-medium text-(--color-text-primary)">Your P&amp;L isn’t ready yet</h2>
-          <p className="mt-2 text-balance text-body-md text-(--color-text-secondary)">It needs your in-store sales and your food, staff and rent costs, and KoreFi doesn’t have those yet. What the delivery apps paid each store is in your dashboards.</p>
-          <Button asChild variant="outline" className="mt-6"><Link href="/dashboards">Open dashboards</Link></Button>
-        </div>
-      </div>
-    </>
   );
 }
 

@@ -2,7 +2,11 @@
 //   npx tsx scripts/moncafe-store-payouts-test.ts
 import { readOfferFiles } from "../src/lib/moncafe/server/storePayoutFiles";
 import { payoutsSaid } from "../src/lib/moncafe/server/agent";
-import { addOffers, noSums, payoutShare, underLimit } from "../src/lib/moncafe/storePayouts";
+import { addOffers, noSums, payoutShare, underLimit, type PayoutApp } from "../src/lib/moncafe/storePayouts";
+import { weeklyErrors, weeklyPayouts } from "../src/lib/moncafe/storeReports";
+import { CUSTOMER_AGENTS, piecesFor } from "../src/lib/moncafe/customer";
+import { sendingSteps } from "../src/lib/moncafe/access";
+import { fromSteps } from "../src/lib/moncafe/pieces";
 
 let failed = 0;
 const ok = (name: string, pass: boolean, got?: unknown) => {
@@ -48,6 +52,19 @@ const line = (store: string, sales: number, paid: number) => ({ ...s(sales, paid
 const said = payoutsSaid({ lines: [line("A", 200000, 140000), line("B", 100000, 50000)], stores: [], offers: [], from: "2026-11-01", to: "2026-11-30" }, "all");
 ok("Kori is given dollars", said.total.sales === "$3,000" && said.total.paid === "$1,900" && said.total.payout === "63.3%", said.total);
 ok("lowest store first, and how many are under 60%", said.byStore[0].store === "B" && said.storesUnder60 === 1, said.byStore);
+
+// The Payout and Chargeback agents' week: Mon Dec 14 to Sun Dec 20, against the week before. Dec 21 starts a part week, left out.
+const day = (date: string, store: string, app: PayoutApp, sales: number, paid: number, refunds = 0) => ({ date, store, app, ...noSums(), orders: 1, sales, paid, refunds });
+const reports = { lines: [day("2026-12-07", "A", "DoorDash", 10000, 7000, -100), day("2026-12-13", "B", "Uber Eats", 10000, 6000), day("2026-12-14", "A", "DoorDash", 10000, 6500, -200), day("2026-12-20", "B", "Uber Eats", 10000, 5000, -300), day("2026-12-21", "A", "DoorDash", 99900, 100, -9900)], stores: [], offers: [], from: "2026-12-07", to: "2026-12-21" };
+const pay = weeklyPayouts(reports);
+ok("the week, its payout %, the low store and the biggest drop", pay.summary === "Dec 14–20: your stores were paid 57.5% of delivery sales ($115 of $200), down 7.5 points from the week before. 1 of 2 stores was under 60%: B (50.0%). Biggest drop: B, down 10.0 points to 50.0%.", pay.summary);
+const err = weeklyErrors(reports);
+ok("error charges, the change, the stores and the app", err.summary === "Dec 14–20: error charges and refunds cost you $5 ($2.50 of every $100 in sales), $4 more than the week before. Highest: B ($3), A ($2). Most came from Uber Eats ($3).", err.summary);
+const back = weeklyErrors({ ...reports, lines: [day("2026-12-14", "A", "DoorDash", 10000, 6500, 700)] });
+ok("a week where more came back than was charged", back.summary === "Dec 14–20: the apps gave back $7 more than they charged for errors.", back.summary);
+ok("no full week yet", /full week/.test(throws(() => weeklyPayouts({ ...reports, from: "2026-12-15", to: "2026-12-20" }))));
+for (const t of CUSTOMER_AGENTS) ok(`${t.name}: every step works for a customer, and nothing is sent`, t.steps.every((x, i) => piecesFor(true).some((p) => p.name === x.piece && (i ? p.actions : p.triggers).some((o) => o.name === x.op))) && !sendingSteps(fromSteps(t.steps)).length);
+ok("the demo isn't offered a customer's steps", !piecesFor(false).some((p) => p.actions.some((o) => o.name === "get_store_payouts")));
 
 console.log(failed ? `${failed} failed` : "All passed");
 process.exit(failed ? 1 : 0);

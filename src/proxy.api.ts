@@ -9,7 +9,7 @@ import { personOf } from "@/lib/moncafe/server/people";
 // Named .api.ts so it only exists in the normal build; the static GitHub Pages export never sees it.
 
 const MOVED: Record<string, string> = { "/workflows": "/agents", "/workflows/open": "/agent", "/overview": "/dashboards", "/my-restaurant": "/restaurant" };
-const CUSTOMER_PAGES = new Set(["/", "/home", "/agents", "/agent", "/automations", "/drafts", "/dashboards", "/dashboard", "/pnl", "/restaurant", "/integrations", "/settings", "/welcome", "/connect"]);
+const CUSTOMER_PAGES = new Set(["/", "/home", "/agents", "/agent", "/automations", "/drafts", "/dashboards", "/dashboard", "/restaurant", "/integrations", "/settings", "/welcome", "/connect"]);
 
 export default async function proxy(req: NextRequest) {
   if (!gateEnabled()) return NextResponse.next();
