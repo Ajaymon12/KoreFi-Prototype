@@ -1,6 +1,6 @@
 "use client";
 import { usePath } from "@/lib/mvp3/usePath";
-import { Suspense, useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
+import { Suspense, useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { Blocks, Bot, ChartColumn, CalendarClock, FileText, House, LayoutDashboard, MessagesSquare, PanelLeftClose, PanelLeftOpen, Search, Settings, SquarePen, Store } from "lucide-react";
@@ -13,8 +13,9 @@ import { AgentAvatar } from "./AgentAvatar";
 import { ChatSearch, openChatSearch } from "./ChatSearch";
 import { useOnboarding } from "./Onboarding";
 import { useAccount } from "./AccountSwitcher";
-import { hasHome as accountHasHome } from "@/lib/mvp3/accounts";
+import { hasHome as accountHasHome, isReal } from "@/lib/mvp3/accounts";
 import { iconButton } from "@/components/mvp3/styles";
+import { readNarrow, setNarrow, useNarrow } from "@/components/shell/narrow";
 
 // MVP 3's sidebar, built like MVP 2's (components/shell/Mvp2Sidebar.tsx) with MVP 3's pages:
 //  - "Workspace": Home (Taco Pros only), New chat, Search chats (ChatGPT-style dialog, also ⌘K) and Agents (presets, drafts, New agent).
@@ -107,32 +108,9 @@ const BOTTOM = [
   { href: "/integrations", label: "Integrations", Icon: Blocks },
   { href: "/settings", label: "Settings", Icon: Settings },
 ];
-/** Mon' Cafe's agents are real, so what they work from has its own page. */
+/** Where the agents are real (Mon' Cafe, and every customer), what they work from has its own page. */
 const WITH_RESTAURANT = [{ href: "/restaurant", label: "My restaurant", Icon: Store }, ...BOTTOM];
-const useBottom = () => (useAccount().account.id === "moncafe" ? WITH_RESTAURANT : BOTTOM);
-
-// ---- Narrow mode, remembered per browser ----
-
-const KEY = "kf-mvp3-sidebar";
-const listeners = new Set<() => void>();
-const readNarrow = () => {
-  try {
-    return localStorage.getItem(KEY) === "narrow";
-  } catch {
-    return false;
-  }
-};
-const setNarrow = (v: boolean) => {
-  try {
-    localStorage.setItem(KEY, v ? "narrow" : "wide");
-  } catch {}
-  listeners.forEach((l) => l());
-};
-const subscribe = (l: () => void) => {
-  listeners.add(l);
-  return () => listeners.delete(l);
-};
-const useNarrow = () => useSyncExternalStore(subscribe, readNarrow, () => false);
+const useBottom = () => (isReal(useAccount().account) ? WITH_RESTAURANT : BOTTOM);
 
 export function StatusDot({ status }: { status: "watching" | "learning" }) {
   return (

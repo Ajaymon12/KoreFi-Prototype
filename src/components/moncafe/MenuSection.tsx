@@ -78,7 +78,7 @@ export function useMenuSection(say: (toast: string) => void): { action: React.Re
   };
 }
 
-function Ask({ title, text, keep, act, onClose, onAct }: { title: string; text: string; keep: string; act: string; onClose: () => void; onAct: () => Promise<void> }) {
+export function Ask({ title, text, keep, act, onClose, onAct }: { title: string; text: string; keep: string; act: string; onClose: () => void; onAct: () => Promise<void> }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   return (

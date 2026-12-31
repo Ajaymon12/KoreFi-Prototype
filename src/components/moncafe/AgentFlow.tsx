@@ -16,6 +16,8 @@ import { AgentLoading, AgentTabs } from "./AgentPanel";
 import { FlowOverview } from "./FlowOverview";
 import { PieceLogo } from "./builder/ui";
 import { SetupNotice } from "./parts";
+import { usePlace } from "./place";
+import { customerTemplates } from "@/lib/moncafe/customer";
 
 export const MONCAFE_SKILL_FLOWS = new Set(TEMPLATES.flatMap((t) => (t.skillId ? [t.skillId] : [])));
 
@@ -42,6 +44,21 @@ function SkillFlow({ skill, tab, runId, w }: { skill: string; tab: AgentScreenTa
 }
 
 function NewFlow() {
+  return (
+    <>
+      <PageHeader title="New agent" />
+      <div className="min-h-0 flex-1 overflow-y-auto">
+        <div className="mx-auto w-full max-w-[880px] px-4 py-6 sm:px-6">
+          <StartFromTemplate />
+        </div>
+      </div>
+    </>
+  );
+}
+
+/** The ready-made agents to start from: a customer's are the ones that work with their data (lib/moncafe/customer). */
+export function StartFromTemplate() {
+  const { customer } = usePlace();
   const router = useRouter();
   const [busy, setBusy] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -56,15 +73,12 @@ function NewFlow() {
     }
   };
   return (
-    <>
-      <PageHeader title="New agent" />
-      <div className="min-h-0 flex-1 overflow-y-auto">
-        <div className="mx-auto w-full max-w-[880px] px-4 py-6 sm:px-6">
+        <div>
           <h2 className="text-subtitle-md font-medium text-(--color-text-primary)">Start from a template</h2>
-          <p className="mt-1 text-body-md text-(--color-text-secondary)">Each agent is a flow: a trigger, then steps that read Mon&apos; Cafe&apos;s reports, ask AI and message you on Telegram.</p>
+          <p className="mt-1 text-body-md text-(--color-text-secondary)">{customer ? "Change anything you like. Nothing runs on its own until you publish it." : "Each agent is a flow: a trigger, then steps that read Mon' Cafe's reports, ask AI and message you on Telegram."}</p>
           {error && <SetupNotice className="mt-4" error={error} />}
           <ul className="mt-4 grid gap-3 sm:grid-cols-2">
-            {TEMPLATES.filter((t) => !t.skillId).map((t) => (
+            {(customer ? customerTemplates() : TEMPLATES.filter((t) => !t.skillId)).map((t) => (
               <li key={t.id}>
                 <button type="button" disabled={!!busy} onClick={() => create(t.id)} className="flex h-full w-full flex-col gap-3 rounded-large border border-(--color-border-default) p-4 text-left outline-none hover:border-(--color-primary) hover:bg-(--color-brand-lightest) focus-visible:outline-2 disabled:opacity-60">
                   <span className="flex gap-1.5">
@@ -79,7 +93,5 @@ function NewFlow() {
             ))}
           </ul>
         </div>
-      </div>
-    </>
   );
 }

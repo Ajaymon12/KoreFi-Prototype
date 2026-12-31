@@ -12,10 +12,36 @@ export type PayoutSums = { orders: number } & Record<MoneyKey, number>;
 /** One day, store and app. */
 export type PayoutLine = { date: string; store: string; app: PayoutApp } & PayoutSums;
 export type PayoutStore = { name: string; /** Null: the reports don't say. */ franchise: boolean | null };
-export type StorePayouts = { lines: PayoutLine[]; stores: PayoutStore[]; from: string; to: string };
+export type StorePayouts = { lines: PayoutLine[]; stores: PayoutStore[]; /** Empty: no marketing report has been added. */ offers: OfferLine[]; from: string; to: string };
 
-/** The app cut worth a closer look, as a share of sales. */
-export const CUT_LIMIT = 0.4;
+/** A payout worth a closer look: less than this share of sales reached the store (an app cut over 40%). */
+export const PAYOUT_LIMIT = 0.6;
+
+// ───────── DoorDash offers ─────────
+
+/** What DoorDash calls each kind of offer → what KoreFi calls it. Sponsored listings are paid placement, not an offer. */
+export const OFFER_KINDS = {
+  loyalty: "Loyalty rewards",
+  smart: "Smart campaign",
+  spend: "Spend X, get Y off",
+  newCustomer: "New customer discount",
+  bogo: "Buy one, get one",
+  item: "Free or discounted item",
+  ads: "Sponsored listings",
+} as const;
+export type OfferKind = keyof typeof OFFER_KINDS;
+/** Money in cents. `cost`: what the store paid, discounts and marketing fees together (positive). `customers`: the new
+ *  and returning ones. DoorDash leaves some without either label, and those aren't counted. */
+export type OfferSums = { orders: number; sales: number; cost: number; newCustomers: number; customers: number };
+export const OFFER_SUMS = ["orders", "sales", "cost", "newCustomers", "customers"] as const;
+/** One day, store and kind of offer. */
+export type OfferLine = { date: string; store: string; kind: OfferKind } & OfferSums;
+export const noOffer = (): OfferSums => ({ orders: 0, sales: 0, cost: 0, newCustomers: 0, customers: 0 });
+export function addOffers(lines: OfferSums[]): OfferSums {
+  const t = noOffer();
+  for (const l of lines) for (const k of OFFER_SUMS) t[k] += l[k];
+  return t;
+}
 
 export const noSums = (): PayoutSums => ({ orders: 0, sales: 0, commission: 0, promos: 0, ads: 0, refunds: 0, other: 0, paid: 0 });
 export function addUp(lines: PayoutSums[]): PayoutSums {
@@ -28,10 +54,10 @@ export function addUp(lines: PayoutSums[]): PayoutSums {
 }
 /** A share of sales; null when there were none. */
 export const share = (part: number, s: PayoutSums) => (s.sales > 0 ? part / s.sales : null);
-/** Everything that didn't reach the store: commission, promos, ads, refunds and other fees. */
-export const appCut = (s: PayoutSums) => share(s.sales - s.paid, s);
-/** Above the limit as shown, so 40.0% is never marked. */
-export const overLimit = (cut: number | null) => cut !== null && Math.round(cut * 1000) > CUT_LIMIT * 1000;
+/** The share of sales that reached the store, after commission, promos, ads, refunds and other fees. */
+export const payoutShare = (s: PayoutSums) => share(s.paid, s);
+/** Below the limit as shown, so 60.0% is never marked. */
+export const underLimit = (p: number | null) => p !== null && Math.round(p * 1000) < PAYOUT_LIMIT * 1000;
 
 // ───────── Periods ─────────
 

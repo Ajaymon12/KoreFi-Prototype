@@ -1,6 +1,6 @@
 "use client";
-// Where the agent screens are being shown: Mon' Cafe's workspace (/agent, the default), or a customer's own workflows
-// (/workflows). The screens are the same; their links, and the steps on offer, aren't.
+// Whose agent screens these are: Mon' Cafe's (the default) or a customer's. The screens and pages are the same; the steps
+// on offer, and where messages are set up, aren't.
 import { createContext, useContext } from "react";
 
 export type Place = {
@@ -16,7 +16,7 @@ export type Place = {
 };
 
 const WORKSPACE: Place = { customer: false, home: "/agents", homeLabel: "Agents", agent: (id, more = "") => `/agent?id=${id}${more}`, timezone: "/settings?section=general", telegram: "/integrations?app=telegram" };
-export const CUSTOMER: Place = { customer: true, home: "/workflows", homeLabel: "Workflows", agent: (id, more = "") => `/workflows/open?id=${id.replace(/^flow:/, "")}${more}`, timezone: "/welcome", telegram: "/welcome" };
+export const CUSTOMER: Place = { ...WORKSPACE, customer: true, telegram: "/welcome" };
 
 const Context = createContext<Place>(WORKSPACE);
 export const PlaceProvider = Context.Provider;

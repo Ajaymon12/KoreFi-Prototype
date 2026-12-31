@@ -6,6 +6,7 @@ import { useRouter, useSearchParams } from "next/navigation";
 import { ArrowLeft, ArrowUp, Bike, Circle, CircleCheck, Upload, Users, Bot, History, MoreHorizontal, Pencil, RotateCcw, Check, ChevronDown, Copy, FileText, Landmark, Maximize2, Minimize2, Pin, ShieldCheck, Sparkles, TrendingUp, X, LayoutDashboard } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { user } from "@/lib/mockData";
+import { useMe } from "@/lib/moncafe/client";
 import { FOLDERS, REPORTS, SUGGESTIONS, agentOf, seedThreads, type AgentId, type AgentReply, type Message, type ReportId, type Thread } from "@/lib/mvp3/agents";
 import { useAgents, type CanvasId } from "./AgentsProvider";
 import type { Store } from "@/lib/finance/outlets";
@@ -47,6 +48,11 @@ const iconBtn = cn(iconButton, "size-8 [&_svg]:size-4");
 const suggestion = cn(pill, "inline-flex items-center gap-2 px-3.5 py-2 text-body-md");
 const SUGGESTION_ICONS = [ShieldCheck, TrendingUp, Landmark, Bike, Users];
 /** A restaurant whose dashboards KoreFi pinned (Masa Kitchen): asks about those dashboards. */
+const OWN_SUGGESTIONS = [
+  { text: "Which stores were paid the least last month?", Icon: Landmark },
+  { text: "Which delivery app pays me more?", Icon: Bike },
+  { text: "How much did promos and ads cost me?", Icon: TrendingUp },
+];
 const PINNED_SUGGESTIONS = [
   { text: "What changed on chargebacks this week?", Icon: ShieldCheck },
   { text: "Which outlets get the most chargebacks?", Icon: Bike },
@@ -756,14 +762,16 @@ function Home() {
   const fresh = account.stage === "new";
   // Masa Kitchen: KoreFi pinned its dashboards, so the empty chat opens on their summary.
   const pinnedHome = !!account.teamPinned && !fresh;
-  const suggestions = [...(account.id === "moncafe" ? [{ text: TEMPLATES["by-store"].ask as string, Icon: LayoutDashboard }] : []), ...(pinnedHome ? PINNED_SUGGESTIONS : SUGGESTIONS.map((text, i) => ({ text, Icon: SUGGESTION_ICONS[i] ?? Sparkles })))];
+  const me = useMe();
+  const first = account.own ? (me?.name.split(" ")[0] ?? "") : user.firstName;
+  const suggestions = account.own ? OWN_SUGGESTIONS : [...(account.id === "moncafe" ? [{ text: TEMPLATES["by-store"].ask as string, Icon: LayoutDashboard }] : []), ...(pinnedHome ? PINNED_SUGGESTIONS : SUGGESTIONS.map((text, i) => ({ text, Icon: SUGGESTION_ICONS[i] ?? Sparkles })))];
   return (
     <div className="min-h-0 flex-1 overflow-y-auto">
       <div className="mx-auto flex min-h-full w-full max-w-[760px] flex-col gap-10 px-4 pb-10 sm:px-6 md:max-lg:gap-[100px]">
         {/* The hero sits in the optical centre of the first screen, like ChatGPT's empty chat. */}
         <div className="flex min-h-[62vh] flex-col justify-end gap-7 pb-2 md:max-lg:min-h-[51.5vh]">
           <h1 className="text-center text-page-title font-normal text-(--color-text-primary) sm:text-[28px]">
-            {fresh ? `Welcome, ${user.firstName}. Your agents are getting to know ${account.name}.` : pinnedHome ? `${greeting()}, ${user.firstName}. Here’s where ${account.name} stands.` : `${greeting()}, ${user.firstName}. What should we look into?`}
+            {fresh ? `Welcome, ${user.firstName}. Your agents are getting to know ${account.name}.` : pinnedHome ? `${greeting()}, ${user.firstName}. Here’s where ${account.name} stands.` : `${greeting()}${first && `, ${first}`}. What should we look into?`}
           </h1>
           {pinnedHome && <PinnedSummary />}
           {fresh && <p className="-mt-4 text-center text-body-lg text-(--color-text-secondary)">Your first reports usually arrive 2 to 3 days after your apps are connected. Your agents will post here when they do.</p>}

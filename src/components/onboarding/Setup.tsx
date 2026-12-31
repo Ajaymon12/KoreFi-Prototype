@@ -44,8 +44,8 @@ export function Setup() {
     <PlainFrame
       right={
         <>
-          {me && <Link href="/overview" className={cn(glassLink, "hidden shrink-0 sm:flex")}>Dashboard</Link>}
-          {me && <Link href="/workflows" className={cn(glassLink, "shrink-0")}>Workflows</Link>}
+          {me && <Link href="/dashboards" className={cn(glassLink, "hidden shrink-0 sm:flex")}>Dashboards</Link>}
+          {me && <Link href="/agents" className={cn(glassLink, "shrink-0")}>Agents</Link>}
           <button type="button" onClick={() => void signOut()} className={cn(glassLink, "shrink-0")}>Sign out</button>
           {me && (
             <span className="order-first hidden h-8.5 min-w-0 items-center rounded-circle border border-(--color-border-default) bg-(--color-background-secondary) px-3.5 text-body-sm text-(--color-text-secondary) sm:flex">
@@ -265,10 +265,10 @@ function Finished({ view, onEdit }: { view: SetupView; onEdit?: (s: Editable) =>
         </div>
       )}
       {left.length > 0 && <p><span className="font-medium">Still to add:</span> {left.join(", ")}</p>}
-      <p>You can make workflows now: KoreFi does a job on a schedule or when you message it, using what you&apos;ve told me here.</p>
+      <p>You can make agents now: each one does a job on a schedule or when you message it, using what you&apos;ve told me here.</p>
       <div className="flex flex-wrap gap-3">
-        <Link href="/workflows" className={cn(plainPrimary, plainInline)}>{onEdit ? "Create a workflow" : "See the workflows"}</Link>
-        <Link href="/overview" className={cn(plainSecondary, plainInline)}>Go to dashboard</Link>
+        <Link href="/agents" className={cn(plainPrimary, plainInline)}>{onEdit ? "Create an agent" : "See your agents"}</Link>
+        <Link href="/dashboards" className={cn(plainSecondary, plainInline)}>Go to dashboards</Link>
       </div>
       {onEdit && (
         <div className="flex flex-wrap gap-3">

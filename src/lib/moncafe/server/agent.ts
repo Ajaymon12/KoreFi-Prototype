@@ -9,6 +9,9 @@ import { withPicked, type PaidModel } from "./chatModels";
 import { claudeWithTools } from "./claude";
 import { chatWithTools, type ChatMessage, type ToolSpec } from "./ai";
 import { chargebackReport, PERIOD_LABEL, type Period } from "./data";
+import { hasDemoData, NoDataError } from "./org";
+import { storePayouts } from "./storePayouts";
+import { addOffers, addUp, dayRange, OFFER_KINDS, PAYOUT_APPS, payoutShare, periodsFor, underLimit, type OfferKind, type PayoutSums, type StorePayouts } from "../storePayouts";
 import { salesFor } from "./uploadedSales";
 import { getCosts } from "./costs";
 import type { BoardSpec } from "../boards";
@@ -25,6 +28,45 @@ type Tool = ToolSpec & { group: "sales" | "labor" | "base"; run: (args: Record<s
 
 const PERIODS = Object.keys(PERIOD_LABEL) as Period[];
 const periodArg = (a: Record<string, unknown>, fallback: Period): Period => (PERIODS.includes(a.period as Period) ? (a.period as Period) : fallback);
+
+/** Payout amounts are kept in cents. */
+const money = (n: number) => `${n < 0 ? "−" : ""}$${Math.abs(Math.round(n / 100)).toLocaleString("en-US")}`;
+const pctOf = (n: number | null) => (n === null ? "no sales" : `${(n * 100).toFixed(1)}%`);
+const sums = (s: PayoutSums) => ({ payout: pctOf(payoutShare(s)), sales: money(s.sales), paid: money(s.paid), commission: money(s.commission), promos: money(s.promos), ads: money(s.ads), refunds: money(s.refunds) });
+
+/** The restaurant's own payout reports, added up as the Store payouts dashboard does. */
+async function payoutsAnswer(period: string) {
+  const data = await storePayouts();
+  if (!data) throw new NoDataError("KoreFi doesn't have this restaurant's delivery payout reports yet.");
+  return payoutsSaid(data, period);
+}
+export function payoutsSaid(data: StorePayouts, period: string) {
+  const all = periodsFor(data.from, data.to);
+  const p = all.find((x) => x.id === ({ last_4_weeks: "4w", last_7_days: "1w" }[period] ?? period)) ?? all[0];
+  const lines = data.lines.filter((l) => l.date >= p.from && l.date <= p.to);
+  const offers = data.offers.filter((l) => l.date >= p.from && l.date <= p.to);
+  const total = addUp(lines);
+  const stores = [...new Set(lines.map((l) => l.store))]
+    .map((store) => {
+      const mine = lines.filter((l) => l.store === store);
+      return { store, share: payoutShare(addUp(mine)), ...sums(addUp(mine)), byApp: Object.fromEntries(PAYOUT_APPS.flatMap((app) => (mine.some((l) => l.app === app) ? [[app, pctOf(payoutShare(addUp(mine.filter((l) => l.app === app))))]] : []))) };
+    })
+    .sort((a, b) => (a.share ?? 2) - (b.share ?? 2));
+  return {
+    covers: { period: p.label, dates: dayRange(p.from, p.to), stores: stores.length, reportsEnd: data.to },
+    otherPeriods: all.map((x) => x.id),
+    total: sums(total),
+    storesUnder60: stores.filter((s) => underLimit(s.share)).length,
+    byApp: PAYOUT_APPS.map((app) => ({ app, ...sums(addUp(lines.filter((l) => l.app === app))) })),
+    byStore: stores.map((s) => ({ store: s.store, payout: s.payout, sales: s.sales, paid: s.paid, commission: s.commission, promos: s.promos, ads: s.ads, refunds: s.refunds, byApp: s.byApp })),
+    ...(offers.length && {
+      doorDashOffers: [...new Set(offers.map((o) => o.kind))].map((kind: OfferKind) => {
+        const s = addOffers(offers.filter((o) => o.kind === kind));
+        return { offer: OFFER_KINDS[kind], cost: money(s.cost), sales: money(s.sales), costPer100OfSales: s.sales > 0 ? `$${((s.cost / s.sales) * 100).toFixed(2)}` : null, orders: s.orders };
+      }),
+    }),
+  };
+}
 
 const TOOLS: Tool[] = [
   {
@@ -51,6 +93,14 @@ const TOOLS: Tool[] = [
   },
   {
     group: "sales",
+    name: "get_store_payouts",
+    description:
+      "What the delivery apps (DoorDash, Uber Eats, Grubhub) paid each store: payout % (paid ÷ sales; under 60% is low), sales, paid, and what went to commission, promos, ads and refunds, in total, per app and per store (lowest payout % first). Also what each DoorDash offer cost. Covers only the stores and days in `covers`.",
+    parameters: { type: "object", properties: { period: { type: "string", description: "last_4_weeks (default), last_7_days, all, or a month like 2026-11." } } },
+    run: async (a) => payoutsAnswer(String(a.period ?? "")),
+  },
+  {
+    group: "sales",
     name: "get_costs",
     description: "The owner's cost settings used in the P&L: food cost and staff cost (a % of sales or a monthly amount per store).",
     parameters: { type: "object", properties: {} },
@@ -74,6 +124,10 @@ const TOOLS: Tool[] = [
     run: () => getKnowledge(),
   },
 ];
+
+/** What a customer has: their own payout reports, uploaded sales and My restaurant. The rest reads the demo's data. */
+const FOR_CUSTOMERS = new Set(["get_store_payouts", "get_sales", "get_restaurant_info"]);
+const toolsHere = () => TOOLS.filter((t) => (hasDemoData() ? t.name !== "get_store_payouts" : FOR_CUSTOMERS.has(t.name)));
 
 export const TOOLSETS: Record<string, { label: string; groups: Tool["group"][] }> = {
   all: { label: "All KoreFi data", groups: ["sales", "labor", "base"] },
@@ -107,7 +161,7 @@ export async function runAgent(opts: { instructions: string; data?: string; tool
   const r = await loop({
     system: await withKnowledge(RULES, { owner: true }),
     messages: [{ role: "user", content: opts.data?.trim() ? `${opts.instructions}\n\nData from earlier steps:\n${opts.data}` : opts.instructions }],
-    tools: TOOLS.filter((t) => groups.includes(t.group)),
+    tools: toolsHere().filter((t) => groups.includes(t.group)),
     seen: opts.data ? [opts.data] : [],
     model: opts.model,
   });
@@ -306,6 +360,7 @@ const CHAT_TOOLS: ChatTool[] = [
     run: async (a) => {
       const schedule = (a.schedule ?? {}) as Record<string, unknown>;
       let steps: Step[];
+      if (a.from_template && !hasDemoData()) throw new Error("Write the steps yourself: the ready-made agents aren't for this restaurant.");
       if (a.from_template) {
         const t = COPYABLE.find((x) => x.id === a.from_template);
         if (!t) throw new Error("There's no ready-made agent with that id.");
@@ -350,6 +405,12 @@ const CHAT_RULES = `${RULES}
 - When you list several things, first answer in one sentence (for orders to check: how many, and where to start). Then put each on its own line starting with "- ", as "- Name: reason", at most 3.
 - Reply in 1–4 short sentences.`;
 
+/** Kori for a customer: the same, without dashboards, and clear about what KoreFi doesn't have for them. */
+const CUSTOMER_RULES = `${CHAT_RULES.split("\n").filter((l) => !/dashboard/i.test(l)).join("\n")}
+- What you can look up for this restaurant: what the delivery apps paid each store (get_store_payouts), sales they've uploaded (get_sales) and My restaurant. There is no POS, chargeback list, labor or cost data yet. If a question needs those, say KoreFi doesn't have it for them yet; never estimate it.
+- You can't build or change dashboards for them. Their payouts are on the Store payouts dashboard.
+- draft_flow: write the steps yourself. from_template doesn't work here.`;
+
 export type ChatTurn = { role: "user" | "assistant"; text: string };
 export type ChatReply = AgentResult & { choices?: string[]; flow?: { id: string; name: string; on: boolean; runs: string; link: string }; remembered?: Preference[]; /** A dashboard it built, or the open one with the change asked for. Nothing is saved here. */ board?: { kind: "built" | "change"; spec: BoardSpec } };
 
@@ -372,15 +433,16 @@ export async function chatAgent(text: string, history: ChatTurn[] = [], now = ne
       };
     return t;
   });
-  if (canChange) {
+  // Dashboards are built from the demo's payout figures, so a customer can't have one made yet.
+  if (canChange && hasDemoData()) {
     tools.push(buildTool((spec) => (board = { kind: "built", spec })));
     if (open) tools.push(changeTool(open, text, (spec) => (board = { kind: "change", spec })));
   }
-  const system = `${await withKnowledge(CHAT_RULES, { owner: true })}${canChange ? "" : "\n- This person can look but not change anything, whatever the rules above say: don't offer to build or change flows, or to remember preferences. If they ask, say an admin can give them Editor access in Settings."}\nToday is ${now.toLocaleDateString("en-US", { timeZone: tzOr((await getKnowledge().catch(() => null))?.timezone), weekday: "long", year: "numeric", month: "long", day: "numeric" })}.`;
+  const system = `${await withKnowledge(hasDemoData() ? CHAT_RULES : CUSTOMER_RULES, { owner: true })}${canChange ? "" : "\n- This person can look but not change anything, whatever the rules above say: don't offer to build or change flows, or to remember preferences. If they ask, say an admin can give them Editor access in Settings."}\nToday is ${now.toLocaleDateString("en-US", { timeZone: tzOr((await getKnowledge().catch(() => null))?.timezone), weekday: "long", year: "numeric", month: "long", day: "numeric" })}.`;
   const r = await withPicked(claude, () => loop({
     system,
     messages: [...history.slice(-8).map((t): ChatMessage => ({ role: t.role, content: t.text })), { role: "user", content: text }],
-    tools: [...TOOLS, ...tools],
+    tools: [...toolsHere(), ...tools],
     claude,
   }));
   if (r.stopped?.tool === "ask_owner") {

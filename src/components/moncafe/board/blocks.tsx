@@ -66,14 +66,14 @@ export function noticeOf(r: PayoutWeeks): { title: string; text: string } | null
 
 // ───────── Figures ─────────
 
-/** Paid, week by week. The last point is the newest week. */
-function Trend({ points }: { points: PayoutWeeks["trend"] }) {
+/** A figure week by week. The last point is the newest week. */
+export function Trend({ points, label, title }: { points: number[]; label: string; title: string }) {
   if (points.length < 2) return null;
-  const [lo, hi] = [Math.min(...points.map((p) => p.paid)), Math.max(...points.map((p) => p.paid))];
-  const at = points.map((p, i) => [(i / (points.length - 1)) * 100, 90 - ((p.paid - lo) / (hi - lo || 1)) * 80] as const);
+  const [lo, hi] = [Math.min(...points), Math.max(...points)];
+  const at = points.map((p, i) => [(i / (points.length - 1)) * 100, 90 - ((p - lo) / (hi - lo || 1)) * 80] as const);
   const end = at[at.length - 1];
   return (
-    <div role="img" aria-label={`Paid each week, from ${usd(points[0].paid)} (${points[0].week}) to ${usd(points.at(-1)!.paid)} (${points.at(-1)!.week})`} title={`${points.length} weeks: ${usd(lo)} to ${usd(hi)}`} className="relative h-14 w-[218px] max-w-full">
+    <div role="img" aria-label={label} title={title} className="relative h-14 w-[218px] max-w-full">
       <svg viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden className="size-full overflow-visible">
         <polyline points={at.map((p) => p.join(",")).join(" ")} fill="none" stroke="var(--gray-1000)" strokeWidth="1.25" vectorEffect="non-scaling-stroke" strokeLinejoin="round" />
       </svg>
@@ -102,7 +102,11 @@ export function Paid({ r }: { r: PayoutWeeks }) {
       </div>
       {r.trend.length > 1 && (
         <div className="space-y-1.5 pr-1.5">
-          <Trend points={r.trend} />
+          <Trend
+            points={r.trend.map((p) => p.paid)}
+            label={`Paid each week, from ${usd(r.trend[0].paid)} (${r.trend[0].week}) to ${usd(r.trend.at(-1)!.paid)} (${r.trend.at(-1)!.week})`}
+            title={`${r.trend.length} weeks: ${usd(Math.min(...r.trend.map((p) => p.paid)))} to ${usd(Math.max(...r.trend.map((p) => p.paid)))}`}
+          />
           <p className={cn("text-body-sm", quiet)}>{r.trend.length === 12 ? "Last 12 weeks" : `${r.trend.length} of the last 12 weeks`}</p>
         </div>
       )}
@@ -173,7 +177,7 @@ export function Figures({ r, template }: { r: PayoutWeeks; template: TemplateId 
 
 // ───────── Tables ─────────
 
-function Section({ title, action, children }: { title: string; action?: React.ReactNode; children: React.ReactNode }) {
+export function Section({ title, action, children }: { title: string; action?: React.ReactNode; children: React.ReactNode }) {
   return (
     <section aria-label={title} className="space-y-2.5">
       <div className="flex items-center justify-between gap-3">

@@ -240,7 +240,7 @@ function GeneralPanel({ data, save }: { data: Knowledge; save: (p: Partial<Knowl
     <ul className={rows}>
       <SettingRow label="Restaurant">
         {/* eslint-disable-next-line @next/next/no-img-element -- a small local logo */}
-        <img src={account.logo} alt="" className="size-8 rounded-medium" />
+        {account.logo && <img src={account.logo} alt="" className="size-8 rounded-medium" />}
         {account.name}
       </SettingRow>
       <SettingRow label="Time zone" hint="“8 AM” on an agent's schedule is 8 AM here.">

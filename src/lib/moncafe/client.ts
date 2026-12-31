@@ -4,6 +4,7 @@ import type { MenuBook, MenuChange } from "./menuBook";
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
 import type { PhoneView } from "@/lib/moncafe/server/phoneView";
 import type { Knowledge, PreferenceChange } from "./knowledge";
+import type { RestaurantChange } from "./restaurantChange";
 import type { Turn } from "./server/assistant";
 import type { CoverOption, ShiftRef } from "./server/cover";
 import type { ChatReply } from "./server/agent";
@@ -252,6 +253,7 @@ export const mc = {
   knowledge: () => api<Knowledge>("/knowledge"),
   menu: () => api<MenuBook>("/menu"),
   changeMenu: (c: MenuChange) => api<MenuBook>("/menu", { method: "PUT", json: c }),
+  changeRestaurant: (c: RestaurantChange) => api<Knowledge>("/restaurant", { method: "PUT", json: c }),
   changePreference: (c: PreferenceChange) => api<Knowledge>("/knowledge", { method: "PUT", json: c }),
   saveKnowledge: (k: Partial<Knowledge>) => ((tzCache = null), api<Knowledge>("/knowledge", { method: "PUT", json: k })),
   /** The flow behind a KoreFi agent (created, published and on, the first time). */

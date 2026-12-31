@@ -25,7 +25,23 @@ export const PRIVATE_NOTES: NoteKey[] = ["team"];
 export type NoteKey = keyof typeof NOTES;
 
 /** `name` is the outlet's name in the sales reports, so it isn't editable. Hours read like "6:30 AM–7 PM". */
-export type OutletInfo = { name: string; weekdays: string; weekends: string; managerId: string };
+export type OutletInfo = {
+  name: string;
+  weekdays: string;
+  weekends: string;
+  managerId: string;
+  /** Monday to Sunday, when they differ or close after midnight (lib/moncafe/storeHours). */
+  days?: string[];
+  street?: string;
+  city?: string;
+  state?: string;
+  zip?: string;
+  phone?: string;
+  /** Only when it isn't the restaurant's own. */
+  timezone?: string;
+  /** What the delivery apps' payout reports are shown under. */
+  reportName?: string;
+};
 export type Manager = { id: string; name: string; works: string };
 
 export const ROLES = { lead: "Shift lead", barista: "Barista", kitchen: "Kitchen" } as const;

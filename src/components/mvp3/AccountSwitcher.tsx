@@ -6,6 +6,7 @@ import { useDismiss } from "@/components/dashboard/useDismiss";
 import { BrandMark } from "@/components/onboarding/marks";
 import type { Brand } from "@/lib/org/types";
 import { ACCOUNTS, DEFAULT_ACCOUNT, type Account } from "@/lib/mvp3/accounts";
+import { readOwn } from "@/lib/mvp3/ownAccount";
 import { ACCOUNT_KEY } from "@/lib/mvp3/startAccount";
 import { useDemoLock } from "@/lib/moncafe/demoLock";
 
@@ -44,7 +45,9 @@ export function AccountProvider({ children }: { children: React.ReactNode }) {
   const restored = useMemo(() => (hydrated ? (read() ?? (/^\/home\/?$/.test(window.location.pathname) ? HOME_ID : null)) : null), [hydrated]);
   // On the customer demo's site a new tab starts at Mon' Cafe. Any account can still be picked.
   const locked = useDemoLock();
-  const account = ACCOUNTS.find((a) => a.id === (picked ?? restored ?? (locked ? "moncafe" : null))) ?? DEFAULT_ACCOUNT;
+  // A customer has one restaurant: theirs.
+  const own = useMemo(() => (hydrated ? readOwn() : null), [hydrated]);
+  const account = own ?? ACCOUNTS.find((a) => a.id === (picked ?? restored ?? (locked ? "moncafe" : null))) ?? DEFAULT_ACCOUNT;
   const setAccount = useCallback((id: string) => {
     const next = ACCOUNTS.find((a) => a.id === id) ?? DEFAULT_ACCOUNT;
     setPicked(next.id);
@@ -66,6 +69,13 @@ export function AccountSwitcher() {
   const ref = useRef<HTMLDivElement>(null);
   const close = useCallback(() => setOpen(false), []);
   useDismiss(ref, open, close);
+  if (account.own)
+    return (
+      <span className="flex h-7 max-w-[48vw] min-w-0 items-center gap-1.5 px-1 text-body-md text-(--color-text-primary) sm:max-w-[280px]">
+        <BrandMark brand={asBrand(account)} brands={[asBrand(account)]} size="sm" />
+        <span className="min-w-0 truncate">{account.name}</span>
+      </span>
+    );
 
   return (
     <div ref={ref} className="relative">

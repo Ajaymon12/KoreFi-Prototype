@@ -6,8 +6,10 @@ import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import { Pencil, Trash2, type LucideIcon } from "lucide-react";
 import { Button } from "@/components/shadcn/button";
+import { TextArea } from "@/components/mvp3/controls";
 import { card } from "@/components/mvp3/pageParts";
 import { PageHeader } from "@/components/shell/PageHeader";
+import { noteMax, NOTES, type Knowledge, type NoteKey } from "@/lib/moncafe/knowledge";
 import { cn } from "@/lib/utils";
 
 export type PageSection = { id: string; label: string; about: string; Icon: LucideIcon; content: React.ReactNode; /** The section's main button, beside its title. */ action?: React.ReactNode; /** A table needs more room than rows do. */ wide?: boolean };
@@ -189,5 +191,29 @@ export function NewRow({ label, field, save, onClose }: { label: string; field: 
         </div>
       </form>
     </li>
+  );
+}
+
+/** Parts of the knowledge base kept as text, a row each. */
+export function Notes({ keys, data, save, readOnly }: { keys: NoteKey[]; data: Knowledge; save: (patch: Partial<Knowledge>) => Promise<void>; readOnly?: boolean }) {
+  return (
+    <ul className={rows}>
+      {keys.map((k) => {
+        const saved = <Detail label={NOTES[k]}>{data[k].trim() || "Not added yet"}</Detail>;
+        return readOnly ? (
+          <li key={k} className="px-4 py-3.5">{saved}</li>
+        ) : (
+          <EditRow<string>
+            key={k}
+            name={NOTES[k]}
+            value={data[k]}
+            save={(next) => save({ [k]: next })}
+            fields={(d, set) => <TextArea label={NOTES[k]} rows={5} autoFocus maxLength={noteMax(k)} value={d} onChange={set} />}
+          >
+            {saved}
+          </EditRow>
+        );
+      })}
+    </ul>
   );
 }

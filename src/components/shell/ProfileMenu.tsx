@@ -23,7 +23,8 @@ const item =
 // The avatar is an illustrated crew member (Avatar.tsx) that lifts slightly on hover. The menu opens on
 // a profile card in the avatar's own tint, with "Change avatar" opening a grid of the crew to pick from
 // (OKX's avatar picker), remembered per browser.
-export function ProfileMenu() {
+/** `onLogOut`: ends the session itself, where the log out link isn't enough. */
+export function ProfileMenu({ onLogOut }: { onLogOut?: () => void }) {
   const [open, setOpen] = useState(false);
   const root = useRef<HTMLDivElement>(null);
   const menu = useRef<HTMLDivElement>(null);
@@ -163,10 +164,17 @@ export function ProfileMenu() {
           </div>
 
           <div className="border-t border-(--color-border-default) pt-1">
-            <Link role="menuitem" href="/login" onClick={close} className={item}>
-              <LogOut />
-              Log out
-            </Link>
+            {onLogOut ? (
+              <button type="button" role="menuitem" onClick={onLogOut} className={item}>
+                <LogOut />
+                Log out
+              </button>
+            ) : (
+              <Link role="menuitem" href="/login" onClick={close} className={item}>
+                <LogOut />
+                Log out
+              </Link>
+            )}
           </div>
         </div>
       )}

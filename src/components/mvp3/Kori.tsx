@@ -10,6 +10,7 @@ import { mc } from "@/lib/moncafe/client";
 import { useDock } from "@/components/ui/Dock";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/shadcn/dropdown-menu";
 import { useAccount } from "./AccountSwitcher";
+import { isReal } from "@/lib/mvp3/accounts";
 import { useAgents, type CanvasId, type KoriPage } from "./AgentsProvider";
 import { ChatMessages, Composer, ComposerNote } from "./AgentChat";
 import { KoriMark } from "./KoriMark";
@@ -40,7 +41,7 @@ function useKoriPage(): (KoriPage & { canvas?: CanvasId }) | null {
     return { key: `dashboard:${id}`, label: d?.title ?? "This dashboard", canvas: d?.report ?? `dash:${id}` };
   }
   if (path === "/agent") {
-    if (account.id !== "moncafe" && params.get("edit")) return null;
+    if (!isReal(account) && params.get("edit")) return null;
     return { key: `agent:${id}`, label: getWorkflow(id)?.title ?? "This agent" };
   }
   return { key: path, label: PAGES[path] ?? "This page" };
@@ -104,7 +105,7 @@ function Panel() {
   const [names, setNames] = useState<Record<string, string>>({});
   const agentId = page?.key.startsWith("agent:") ? page.key.slice(6) : null;
   useEffect(() => {
-    if (!on || !agentId || account.id !== "moncafe") return;
+    if (!on || !agentId || !isReal(account)) return;
     let alive = true;
     mc.flows()
       .then((fs) => {
@@ -115,7 +116,7 @@ function Panel() {
     return () => {
       alive = false;
     };
-  }, [on, agentId, account.id]);
+  }, [on, agentId, account]);
 
   // The tag follows the page; the owner can take it off for this page.
   const key = page?.key;

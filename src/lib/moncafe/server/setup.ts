@@ -11,6 +11,7 @@ import { SENDBLUE_PIECE } from "./sendblue";
 import { SetupError } from "./setupError";
 import { sharedBotOn } from "./sharedBot";
 import { FIELD_MAX, noteMax, NOTES, parseHours, type OutletInfo } from "../knowledge";
+import { withHours } from "../storeHours";
 import { canMessage, DELIVERY_APP_IDS, DELIVERY_APPS, OUTLETS_MAX, SETUP_NOTES, SETUP_STEPS, type DeliveryAppId, type Messaging, type SetupAnswer, type SetupNote, type SetupOutlet, type SetupStep, type SetupView } from "../setup";
 import { validTz } from "../time";
 
@@ -73,7 +74,7 @@ export function withOutlets(had: OutletInfo[], found: SetupOutlet[]): OutletInfo
   const started = had.length === 1 && same(had[0].name, currentOrg().name) && !had[0].weekdays && !had[0].weekends && found.length > 0;
   const outlets = (started ? [] : had).map((o) => {
     const f = found.find((x) => same(x.name, o.name));
-    return f && !o.weekdays && !o.weekends ? { ...o, weekdays: f.weekdays, weekends: f.weekends } : o;
+    return f && !o.weekdays && !o.weekends && !o.days?.some(Boolean) ? withHours(o, f) : o;
   });
   for (const f of found) if (!outlets.some((o) => same(o.name, f.name))) outlets.push({ ...f, managerId: "" });
   // One outlet to start from when none was found. Most have just the one.
@@ -105,7 +106,9 @@ async function saveDetails(a: Extract<SetupAnswer, { step: "review" }>, before: 
       if (!o.name) throw new SetupError("Give each outlet a name.");
       if ([o.name, o.weekdays, o.weekends].some((v) => v.length > FIELD_MAX)) throw new SetupError(`Keep “${o.name.slice(0, 30)}” and its hours under ${FIELD_MAX} characters each.`);
       if ([o.weekdays, o.weekends].some((v) => v && !parseHours(v))) throw new SetupError(`Write ${o.name}'s hours like “6:30 AM–7 PM”.`);
-      return { ...o, managerId: old.find((x) => same(x.name, was || o.name))?.managerId ?? "" };
+      // Its address, manager and separate hours per day aren't shown here, so they stay.
+      const had = old.find((x) => same(x.name, was || o.name));
+      return had ? { ...withHours(had, o), name: o.name } : { ...o, managerId: "" };
     });
   const shown = (Array.isArray(a.shown) ? a.shown : []).map(field);
   if (Array.isArray(a.shown)) outlets.push(...old.filter((x) => !shown.some((n) => same(n, x.name)) && !outlets.some((o) => same(o.name, x.name))));

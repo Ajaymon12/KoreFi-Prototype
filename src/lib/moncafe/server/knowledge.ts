@@ -3,12 +3,13 @@
 // API leaves that row out.
 
 import { STOCK_NOTE } from "../stockList";
+import { hoursText } from "../storeHours";
 import { db, dbConfigured } from "./db";
 import { DEFAULT_TZ, tzName, tzOr } from "../time";
 import { MONCAFE_OUTLETS } from "./data";
 import { hasDemoData, isDemoOrg } from "./org";
 import type { ConnectionRow } from "./engine";
-import { NOTES, PRIVATE_NOTES, ROLE_IDS, ROLES, SHIFT_KEYS, SHIFTS, PREFERENCES_MAX, type Knowledge, type NoteKey, type Preference, type PreferenceChange } from "../knowledge";
+import { NOTES, PRIVATE_NOTES, ROLE_IDS, ROLES, SHIFT_KEYS, SHIFTS, PREFERENCES_MAX, type Knowledge, type NoteKey, type OutletInfo, type Preference, type PreferenceChange } from "../knowledge";
 
 export const KNOWLEDGE_PIECE = "knowledge-base";
 
@@ -151,13 +152,19 @@ const preferenceText = ({ preferences }: Knowledge) =>
     ? `How the owner wants to be answered. Apply each one to every answer it concerns, even when the question doesn't mention it. They come before the style and length above; they never change a figure:\n${preferences.map((p) => `- ${p.text} [${p.id}]`).join("\n")}`
     : "";
 
+/** An outlet with its own hours per day also says where it is; the others read as they always have. */
+const outletText = (o: OutletInfo) =>
+  o.days
+    ? [`${o.name}: open ${hoursText(o.days) || "hours not set"}`, [o.street, o.city, [o.state, o.zip].filter(Boolean).join(" ")].filter(Boolean).join(", "), o.phone, o.timezone && `on ${tzName(o.timezone)} time`].filter(Boolean).join("; ")
+    : `${o.name}: weekdays ${o.weekdays || "not set"}, weekends ${o.weekends || "not set"}`;
+
 function asText(k: Knowledge) {
   const manager = new Map(k.managers.map((m) => [m.id, m.name]));
   return [
     `Time zone: ${k.timezone} (${tzName(k.timezone)}). Times and schedules are in this time zone.`,
     ...(Object.keys(NOTES) as NoteKey[]).filter((n) => k[n].trim() && !PRIVATE_NOTES.includes(n)).map((n) => `${NOTES[n]}:\n${k[n].trim()}`),
     `Managers:\n${k.managers.map((m) => `${m.name}${m.works ? `, works ${m.works}` : ""}`).join("\n")}`,
-    `Outlets:\n${k.outlets.map((o) => `${o.name}: weekdays ${o.weekdays || "not set"}, weekends ${o.weekends || "not set"}, manager ${manager.get(o.managerId) ?? "not set"}`).join("\n")}`,
+    `Outlets:\n${k.outlets.map((o) => `${outletText(o)}, manager ${manager.get(o.managerId) ?? "not set"}`).join("\n")}`,
     `Staff needed per shift (the changeover is at ${k.shifts.changeover}):\n${SHIFT_KEYS.map((s) => `${SHIFTS[s]}: ${ROLE_IDS.filter((r) => k.shifts.needs[s][r]).map((r) => `${k.shifts.needs[s][r]} ${ROLES[r].toLowerCase()}`).join(", ")}`).join("\n")}`,
     `Schedule rules: at most ${k.limits.maxHours} hours and ${k.limits.maxDays} days a week each, at least ${k.limits.minRest} hours off between shifts, a ${k.limits.breakMinutes}-minute meal break on shifts of ${k.limits.breakAfter} hours or longer.${k.limits.remindBefore ? ` Staff are reminded ${k.limits.remindBefore} hours before a shift (the evening before for early ones).` : ""}`,
   ].join("\n\n");

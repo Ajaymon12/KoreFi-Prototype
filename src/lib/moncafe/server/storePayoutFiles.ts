@@ -3,9 +3,10 @@
 //   DoorDash: Financial report, "detailed transactions"
 //   Uber Eats: Payments report, "order details" (a line of explanations sits above the column names)
 //   Grubhub: Transactions export
+// and DoorDash's Marketing report ("promotion" and "sponsored listing") into a line per day, store and kind of offer.
 import { FileError } from "./files";
 import { parseCsv } from "./sheets";
-import { MONEY, noSums, type PayoutApp, type PayoutLine, type PayoutSums } from "../storePayouts";
+import { MONEY, noOffer, noSums, OFFER_SUMS, type OfferKind, type OfferLine, type PayoutApp, type PayoutLine, type PayoutSums } from "../storePayouts";
 
 type Row = Record<string, string>;
 /** One row of a report, with the store named as the app names it. */
@@ -69,31 +70,81 @@ const READERS: { has: string[]; read: (r: Row) => RawLine }[] = [
 ];
 
 /**
- * Every row of these files. Monthly exports overlap by a day, so a row that is exactly the same in two files counts once;
- * the same row twice within one file is two rows.
+ * Every row of these files, each named by its report's columns. Monthly exports overlap by a day, so a row that is
+ * exactly the same in two files counts once; the same row twice within one file is two rows.
  */
-export function readPayoutFiles(files: { name: string; text: string }[]): RawLine[] {
-  const out: RawLine[] = [];
+function rowsOf<T extends { has: string[] }>(files: { name: string; text: string }[], readers: T[], what: string): { file: string; reader: T; row: Row }[] {
+  const out: { file: string; reader: T; row: Row }[] = [];
   const seen = new Set<string>();
   for (const f of files) {
     const cells = parseCsv(f.text.replace(/^\uFEFF/, "")).map((r) => r.map((v) => String(v ?? "").trim()));
-    const at = cells.slice(0, 3).findIndex((h) => READERS.some((x) => x.has.every((k) => h.includes(k))));
-    if (at < 0) throw new FileError(`${f.name} isn't a payout report KoreFi can read.`);
+    const at = cells.slice(0, 3).findIndex((h) => readers.some((x) => x.has.every((k) => h.includes(k))));
+    if (at < 0) throw new FileError(`${f.name} isn't a ${what} KoreFi can read.`);
     const head = cells[at];
-    const { read } = READERS.find((x) => x.has.every((k) => head.includes(k)))!;
+    const reader = readers.find((x) => x.has.every((k) => head.includes(k)))!;
     const mine: string[] = [];
     for (const r of cells.slice(at + 1)) {
       if (!r.some(Boolean)) continue;
       const key = r.join("\u0001");
       mine.push(key);
-      if (seen.has(key)) continue;
-      const l = read(Object.fromEntries(head.map((h, i) => [h, r[i] ?? ""])));
-      if (!/^\d{4}-\d\d-\d\d$/.test(l.date) || !l.store) throw new FileError(`${f.name} has a row with no date or store.`);
-      out.push(l);
+      if (!seen.has(key)) out.push({ file: f.name, reader, row: Object.fromEntries(head.map((h, i) => [h, r[i] ?? ""])) });
     }
     for (const k of mine) seen.add(k);
   }
   return out;
+}
+const checked = <L extends { date: string; store: string }>(l: L, file: string): L => {
+  if (!/^\d{4}-\d\d-\d\d$/.test(l.date) || !l.store) throw new FileError(`${file} has a row with no date or store.`);
+  return l;
+};
+
+export const readPayoutFiles = (files: { name: string; text: string }[]): RawLine[] => rowsOf(files, READERS, "payout report").map(({ file, reader, row }) => checked(reader.read(row), file));
+
+// ───────── DoorDash's marketing report ─────────
+
+const KIND: Record<string, OfferKind> = {
+  "Smart campaign": "smart",
+  "Order discount": "spend",
+  "Discount for new customers": "newCustomer",
+  "Buy N, get one": "bogo",
+  "Offer free or discounted items": "item",
+};
+/** The loyalty program has no type of its own in the report, only its name. */
+function offerKind(r: Row): OfferKind {
+  const type = r["Type of promotion"];
+  const kind = KIND[type] ?? (/^loyalty/i.test(r["Campaign name"]) ? "loyalty" : undefined);
+  if (!kind) throw new FileError(`DoorDash's “${type === "NULL" ? r["Campaign name"] : type}” is a kind of offer KoreFi doesn't know yet.`);
+  return kind;
+}
+const count = (v: string) => c(v) / 100;
+const offer = (r: Row, kind: OfferKind): OfferLine => ({
+  date: r["Date"],
+  store: r["Store name"],
+  kind,
+  orders: count(r["Orders"]),
+  sales: c(r["Sales"]),
+  // Both are written as positive amounts here, unlike the financial report.
+  cost: c(starts(r, "Customer discounts from marketing | (Funded by you")) + c(starts(r, "Marketing fees")),
+  newCustomers: count(r["New customers acquired"]),
+  customers: count(r["New customers acquired"]) + count(r["Existing customers acquired"]),
+});
+const OFFER_READERS: { has: string[]; read: (r: Row) => OfferLine }[] = [
+  { has: ["Type of promotion", "Campaign name", "New customers acquired", "Existing customers acquired"], read: (r) => offer(r, offerKind(r)) },
+  { has: ["Impressions", "Clicks", "Average CPA", "New customers acquired", "Existing customers acquired"], read: (r) => offer(r, "ads") },
+];
+
+/** DoorDash's marketing files, added up by day, store and kind of offer, with each store under the name KoreFi shows. */
+export function readOfferFiles(files: { name: string; text: string }[], nameOf: (store: string) => string): OfferLine[] {
+  const out = new Map<string, OfferLine>();
+  for (const { file, reader, row } of rowsOf(files, OFFER_READERS, "DoorDash marketing report")) {
+    const r = checked(reader.read(row), file);
+    const store = nameOf(r.store);
+    const key = `${r.date}|${store}|${r.kind}`;
+    const l = out.get(key) ?? { date: r.date, store, kind: r.kind, ...noOffer() };
+    for (const k of OFFER_SUMS) l[k] += r[k];
+    out.set(key, l);
+  }
+  return [...out.values()].sort((a, b) => a.date.localeCompare(b.date) || a.store.localeCompare(b.store) || a.kind.localeCompare(b.kind));
 }
 
 /** Adds rows up by day, store and app, with each store under the name KoreFi shows. */

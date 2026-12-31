@@ -12,6 +12,8 @@ import { LaborForecastDashboard, LaborLeakageDashboard, PayrollCheckDashboard } 
 import { InventoryDashboard } from "@/components/moncafe/InventoryDashboard";
 import { BoardDashboard } from "@/components/moncafe/board/BoardDashboard";
 import { Skeleton } from "@/components/shadcn/skeleton";
+import { STORES_DASH } from "@/lib/mvp3/accounts";
+import { CustomerDashboard } from "@/components/workflows/CustomerDashboard";
 import { isBuiltBoard } from "@/lib/moncafe/boards";
 
 // A pinned dashboard, full page. Kori opens beside it, on the chat it was built in or last talked about in.
@@ -32,6 +34,7 @@ export function DashboardPage() {
         </p>
       </div>
     );
+  if (d.id === STORES_DASH) return <CustomerDashboard />;
   // Mon' Cafe's Daily P&L flow: the latest run's own figures.
   if (d.id === "dash-pnl") return <DailyPnlDashboard d={d} />;
   if (d.id === "dash-leakage") return <LaborLeakageDashboard d={d} />;

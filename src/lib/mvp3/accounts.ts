@@ -28,6 +28,8 @@ export type Account = {
   agentsOff?: boolean;
   /** Gets the Home page (live agent summary, components/mvp3/AgentHome). Taco Pros only for now. */
   home?: boolean;
+  /** A customer's own restaurant, from their login (lib/mvp3/ownAccount): real data only, no samples. */
+  own?: boolean;
   /** Locked-down workspace: no New chat, no new or duplicated agents, Settings shows email only. */
   limited?: boolean;
   /** KoreFi pinned its dashboards: labelled so, each dashboard's chat opens on a summary with suggestions,
@@ -57,4 +59,8 @@ export const DATA_ACCOUNT = ACCOUNTS[0];
 
 /** Gets the Home page: the accounts with `home`, plus one with every agent off, which opens on its first-run state
  *  (Figma "Home · scenarios" › H7). Only `home` accounts land on it. */
+/** A customer's dashboard. */
+export const STORES_DASH = "dash-stores";
+/** Its agents, settings and connections are real (the engine in lib/moncafe), not part of the sample accounts. */
+export const isReal = (a: Account) => a.id === "moncafe" || !!a.own;
 export const hasHome = (a: Account) => !!(a.home || a.agentsOff);

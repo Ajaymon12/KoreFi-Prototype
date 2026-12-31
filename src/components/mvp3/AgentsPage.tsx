@@ -11,6 +11,7 @@ import { isSchedule } from "@/lib/mvp3/workflows";
 import { runHistory } from "@/lib/mvp3/runs";
 import { useAgents } from "./AgentsProvider";
 import { useAccount } from "./AccountSwitcher";
+import { isReal } from "@/lib/mvp3/accounts";
 import { AgentAvatar } from "./AgentAvatar";
 import { focusRing, iconButton } from "@/components/mvp3/styles";
 import { Button } from "@/components/ui/Button";
@@ -226,9 +227,10 @@ export function useAgentCards(): Card[] {
   const { account } = useAccount();
   const { getWorkflow, created } = useAgents();
   const isNew = account.stage === "new";
-  const flows = useMc(() => (account.id === "moncafe" ? mc.flows() : Promise.resolve([] as FlowView[])), account.id, account.id === "moncafe" ? "flows" : undefined).data;
+  const flows = useMc(() => (isReal(account) ? mc.flows() : Promise.resolve([] as FlowView[])), account.id, isReal(account) ? "flows" : undefined).data;
   return useMemo<Card[]>(() => {
-    const skills = FOLDERS.flatMap((f) =>
+    // A customer has the agents they've made, and none of the sample ones.
+    const skills = (account.own ? [] : FOLDERS).flatMap((f) =>
       f.skills.map((s): Card => {
         const w = getWorkflow(s.id);
         // A restaurant that just joined has no reports, so its live agents are still learning.
@@ -253,13 +255,13 @@ export function useAgentCards(): Card[] {
       ...created.map((w): Card => ({ id: w.id, title: w.title, blurb: w.overview, kind: "draft", agent: w.agent, hue: w.hue, meta: "Edited just now" })),
       // Masa Kitchen (the leadership demo account) has no sample drafts; agents the owner writes still show.
       // Mon' Cafe's agents are all real flows (one builder), so the mock sample drafts aren't shown there.
-      ...(account.id === "masa" || account.id === "moncafe" ? [] : DRAFTS).map((d): Card => {
+      ...(account.id === "masa" || isReal(account) ? [] : DRAFTS).map((d): Card => {
         const w = getWorkflow(d.id);
         return { id: d.id, title: w?.title ?? d.title, blurb: w?.overview ?? d.blurb, kind: "draft", meta: `${d.updated ? d.updated.replace(/^Last updated /, "Edited ") : "Not started"}` };
       }),
     ];
     return [...skills.sort((a, b) => Number(b.kind === "live") - Number(a.kind === "live")), ...drafts];
-  }, [getWorkflow, created, isNew, account.agentsOff, account.id, flows]);
+  }, [getWorkflow, created, isNew, account, flows]);
 }
 
 // ───────── Page ─────────
@@ -267,7 +269,7 @@ export function useAgentCards(): Card[] {
 /** Mon' Cafe has its own list (components/moncafe/AgentsHome). */
 export function AgentsPage() {
   const { account } = useAccount();
-  return account.id === "moncafe" ? <MonCafeAgents /> : <SampleAgents />;
+  return isReal(account) ? <MonCafeAgents /> : <SampleAgents />;
 }
 
 function SampleAgents() {

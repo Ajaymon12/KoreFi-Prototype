@@ -89,7 +89,15 @@ async function main() {
   assert.equal(await page("staff@x.test", "/mobile"), "open");
   assert.equal(await page("mgr@x.test", "/"), "open");
   assert.equal(await page("boss@x.test", "/admin"), "open");
-  assert.equal(await page("cust@other.test", "/mobile"), "/welcome");
+  assert.equal(await page("cust@other.test", "/mobile"), "/");
+  // A customer has the same workspace, on their own restaurant.
+  for (const p of ["/", "/home", "/agents", "/dashboards", "/pnl", "/restaurant", "/integrations", "/settings", "/welcome"]) assert.equal(await page("cust@other.test", p), "open", p);
+  for (const p of ["/admin", "/mvp", "/mvp2", "/inbox"]) assert.equal(await page("cust@other.test", p), "/", p);
+  assert.equal(await page("cust@other.test", "/overview"), "/dashboards");
+  assert.equal(await page("cust@other.test", "/workflows/open?id=abc&tab=runs"), "/agent?id=flow%3Aabc&tab=runs");
+  const own = async (who: string) => /kf_own=([^;]*)/.exec((await proxy(await req(who, "GET", undefined, "/home"))).headers.get("set-cookie") ?? "")?.[1] ?? "";
+  assert.match(decodeURIComponent(await own("cust@other.test")), /"id"/);
+  assert.equal(await own("mgr@x.test"), "");
 
   // Reading and changing.
   assert.equal((await flows.GET(await req("oldviewer@x.test"))).status, 200);

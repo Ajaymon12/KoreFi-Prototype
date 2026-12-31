@@ -16,6 +16,7 @@ import { useAccount } from "@/components/mvp3/AccountSwitcher";
 import { CardMenu, useAgentCards, type Card } from "@/components/mvp3/AgentsPage";
 import { focusRing } from "@/components/mvp3/styles";
 import { Tabs, TabsList, TabsTrigger } from "@/components/shadcn/tabs";
+import { StartFromTemplate } from "./AgentFlow";
 import { tabLook } from "./AgentHeader";
 
 const isDraft = (c: Card) => c.kind === "draft";
@@ -194,6 +195,8 @@ export function MonCafeAgents() {
       ? drafts.length === 1
         ? "1 draft is waiting to be published. Publish it to start it."
         : `${drafts.length} drafts are waiting to be published. Publish one to start it.`
+      : account.own && !cards.length
+        ? "You don’t have any agents yet."
       : running === 1
         ? "1 agent is running for you."
         : `${running} agents are running for you.`;
@@ -242,7 +245,8 @@ export function MonCafeAgents() {
             </label>
           </div>
 
-          {empty && <p className="py-10 text-center text-body-md text-(--color-text-secondary)">{needle ? `No ${tab === "drafts" ? "drafts" : "agents"} match “${q.trim()}”` : "Nothing here yet."}</p>}
+          {account.own && canEdit && !cards.length && <StartFromTemplate />}
+          {empty && !(account.own && canEdit && !cards.length) && <p className="py-10 text-center text-body-md text-(--color-text-secondary)">{needle ? `No ${tab === "drafts" ? "drafts" : "agents"} match “${q.trim()}”` : "Nothing here yet."}</p>}
 
           {tab === "all" ? (
             <>

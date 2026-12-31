@@ -1,11 +1,15 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { GATE_COOKIE, gateEnabled } from "@/lib/gate";
+import { OWN_COOKIE } from "@/lib/mvp3/ownAccount";
 import { DEMO_ORG } from "@/lib/moncafe/server/org";
 import { FULL_COOKIE } from "@/lib/moncafe/people";
 import { personOf } from "@/lib/moncafe/server/people";
 
 // Site gate: with DEMO_USERS set (Vercel), every page and API route needs the kf_gate session cookie from /access.
 // Named .api.ts so it only exists in the normal build; the static GitHub Pages export never sees it.
+
+const MOVED: Record<string, string> = { "/workflows": "/agents", "/workflows/open": "/agent", "/overview": "/dashboards", "/my-restaurant": "/restaurant" };
+const CUSTOMER_PAGES = new Set(["/", "/home", "/agents", "/agent", "/automations", "/drafts", "/dashboards", "/dashboard", "/pnl", "/restaurant", "/integrations", "/settings", "/welcome", "/connect"]);
 
 export default async function proxy(req: NextRequest) {
   if (!gateEnabled()) return NextResponse.next();
@@ -26,16 +30,25 @@ export default async function proxy(req: NextRequest) {
     if (me.role === "staff" && pathname !== "/mobile" && !pathname.startsWith("/api/")) return NextResponse.redirect(new URL("/mobile", req.url));
     // A manager on a phone starts in the phone app too, from an invite, signing in or a bookmark. It links to the full workspace.
     if (me.role === "manager" && me.org.id === DEMO_ORG.id && pathname === "/" && /iPhone|Android.+Mobile/.test(req.headers.get("user-agent") ?? "") && !req.cookies.has(FULL_COOKIE)) return NextResponse.redirect(new URL("/mobile", req.url));
-    // The demo's own are under Agents.
-    if (me.org.id === DEMO_ORG.id && pathname.startsWith("/workflows")) return NextResponse.redirect(new URL("/agents", req.url));
-    if (me.org.id === DEMO_ORG.id && pathname === "/overview") return NextResponse.redirect(new URL("/dashboards", req.url));
-    if (me.team || pathname.startsWith("/api/")) return NextResponse.next();
+    if (pathname.startsWith("/api/")) return NextResponse.next();
+    const demo = me.org.id === DEMO_ORG.id;
+    // Links from when customers had pages of their own.
+    const moved = MOVED[pathname];
+    if (moved) {
+      const to = new URL(moved, req.url);
+      const flow = pathname === "/workflows/open" && req.nextUrl.searchParams.get("id");
+      if (flow) for (const [k, v] of [...req.nextUrl.searchParams]) to.searchParams.set(k, k === "id" ? `flow:${v}` : v);
+      return NextResponse.redirect(to);
+    }
     // KoreFi's own pages. The routes behind them check it too.
-    if (pathname === "/admin" || pathname.startsWith("/admin/")) return NextResponse.redirect(new URL("/", req.url));
-    // The workspace shows the demo's restaurants, so a customer has pages of their own: setup, a dashboard and their workflows.
-    const own = pathname === "/welcome" || pathname === "/connect" || pathname === "/overview" || pathname === "/workflows" || pathname.startsWith("/workflows/");
-    if (me.org.id !== DEMO_ORG.id && !own) return NextResponse.redirect(new URL("/welcome", req.url));
-    return NextResponse.next();
+    if (!me.team && (pathname === "/admin" || pathname.startsWith("/admin/"))) return NextResponse.redirect(new URL("/", req.url));
+    // Customers use the same workspace, plus setup. The rest of the site is the demo's and older versions, on sample data.
+    if (!demo && !CUSTOMER_PAGES.has(pathname)) return NextResponse.redirect(new URL("/", req.url));
+    const res = NextResponse.next();
+    // Which restaurant the workspace opens on (lib/mvp3/ownAccount).
+    if (demo) res.cookies.delete(OWN_COOKIE);
+    else res.cookies.set(OWN_COOKIE, JSON.stringify({ id: me.org.id, name: me.org.name }), { path: "/", sameSite: "lax" });
+    return res;
   }
   if (pathname.startsWith("/api/")) return Response.json({ error: "Sign in required." }, { status: 401 });
   const url = new URL("/access", req.url);

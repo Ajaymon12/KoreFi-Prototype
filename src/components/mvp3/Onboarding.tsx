@@ -17,7 +17,7 @@ import { TextField } from "@/components/ui/TextField";
 import { AgentAvatar } from "./AgentAvatar";
 import { Composer, ComposerNote } from "./AgentChat";
 import { useAccount } from "./AccountSwitcher";
-import { DATA_ACCOUNT } from "@/lib/mvp3/accounts";
+import { DATA_ACCOUNT, isReal } from "@/lib/mvp3/accounts";
 import { dialogSurface, pill, scrim } from "@/components/mvp3/styles";
 
 // MVP 3's first visit, from sign-up. KoreFi knows nothing about the restaurant yet, and no delivery app is connected:
@@ -137,7 +137,7 @@ export function OnboardingProvider({ children }: { children: React.ReactNode }) 
     // opening one of Taco Pros' chats.
     // ?dash= (the demo inbox's email button) opens a pinned dashboard instead.
     // Mon' Cafe keeps its place on Automations, Integrations, My restaurant and Settings, so a refresh mid-setup (Telegram) stays put.
-    else if (account.home && path !== "/home" && path !== "/pnl" && !(account.id === "moncafe" && /^\/(agents?|integrations|automations|dashboard|restaurant|settings)/.test(path)) && !/[?&](chat|dash)=/.test(window.location.search)) router.push("/home");
+    else if (account.home && path !== "/home" && path !== "/pnl" && !(isReal(account) && /^\/(agents?|integrations|automations|dashboard|restaurant|settings)/.test(path)) && !/[?&](chat|dash)=/.test(window.location.search)) router.push("/home");
     // Only when the account changes, not on every navigation.
   }, [account.id]); // eslint-disable-line react-hooks/exhaustive-deps
 

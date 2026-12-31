@@ -7,6 +7,7 @@ import { addedByClaude, withOutlets } from "../setup";
 import { parseFound } from "../setupRead";
 import { addedSince, foundText, mergeFound, withoutConflicts } from "../../found";
 import { noteMax, type Knowledge } from "../../knowledge";
+import { hoursText, withHours } from "../../storeHours";
 import type { Me } from "../../people";
 import { missingInfo, SETUP_NOTES, type SetupNote } from "../../setup";
 
@@ -39,7 +40,7 @@ export const INFO_SCHEMA = {
 export async function readRestaurant(origin: string) {
   const k = await getKnowledge();
   const notes = notesOf(k);
-  return { restaurant: currentOrg().name, timezone: k.timezone, outlets: outletsOf(k), ...Object.fromEntries(SETUP_NOTES.map((n) => [KEYS[n], notes[n]])), still_missing: missingInfo(notes, k.outlets), characters_left: Object.fromEntries(SETUP_NOTES.map((n) => [KEYS[n], noteMax(n) - notes[n].length])), see_it_in_korefi: page(origin) };
+  return { restaurant: currentOrg().name, timezone: k.timezone, outlets: k.outlets.map((o, i) => (o.days ? { name: o.name, hours: hoursText(o.days) } : outletsOf(k)[i])), ...Object.fromEntries(SETUP_NOTES.map((n) => [KEYS[n], notes[n]])), still_missing: missingInfo(notes, k.outlets), characters_left: Object.fromEntries(SETUP_NOTES.map((n) => [KEYS[n], noteMax(n) - notes[n].length])), see_it_in_korefi: page(origin) };
 }
 
 export async function addInfo(a: Record<string, unknown>, origin: string, req: Request, me: Me) {
@@ -60,7 +61,7 @@ export async function addInfo(a: Record<string, unknown>, origin: string, req: R
     // Only the hours that were sent: new weekday hours leave the weekend's alone.
     const hours = now.outlets.map((o) => {
       const f = replace && found.outlets.find((x) => x.name.toLowerCase() === o.name.toLowerCase());
-      return f ? { ...o, weekdays: f.weekdays || o.weekdays, weekends: f.weekends || o.weekends } : o;
+      return f ? withHours(o, { weekdays: f.weekdays || o.weekdays, weekends: f.weekends || o.weekends }) : o;
     });
     return { ...notes, ...(found.outlets.length && { outlets: withOutlets(hours, found.outlets) }), ...(found.timezone && { timezone: found.timezone }) };
   });

@@ -113,12 +113,12 @@ export function NumberInput({ label, hideLabel, width, className, value, onChang
 }
 
 /** Pick one from a short list. Without a width it's as wide as its value. */
-export function PickOne<T extends string>({ label, hideLabel, width, className, size, icon: Icon, value, onChange, options }: Shared & { size?: "sm" | "default"; icon?: LucideIcon; value: T | undefined; onChange: (v: T) => void; options: { value: T; label: string }[] }) {
+export function PickOne<T extends string>({ label, hideLabel, width, className, size, raised, icon: Icon, value, onChange, options }: Shared & { size?: "sm" | "default"; /** A filter over a dashboard, like the week and app chips. */ raised?: boolean; icon?: LucideIcon; value: T | undefined; onChange: (v: T) => void; options: { value: T; label: string }[] }) {
   const id = useId();
   return (
     <Field {...{ id, label, hideLabel, width, className }}>
       <Select value={value ?? ""} onValueChange={(v) => onChange(v as T)}>
-        <SelectTrigger id={id} size={size} className={cn("bg-background", (width || !hideLabel) && "w-full")}>
+        <SelectTrigger id={id} size={size} className={cn(raised ? "kf-button" : "bg-background", (width || !hideLabel) && "w-full")}>
           <span className="flex min-w-0 items-center gap-2">
             {Icon && <Icon aria-hidden />}
             <SelectValue />

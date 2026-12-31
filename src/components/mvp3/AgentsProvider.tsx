@@ -25,6 +25,7 @@ const TOOL_WORK: Record<string, string> = {
   get_sales: "Looked up sales",
   get_chargebacks: "Looked up chargebacks",
   get_payout_check: "Matched last week's delivery orders with your POS",
+  get_store_payouts: "Looked up what each store was paid",
   get_costs: "Read your cost settings",
   check_labor: "Checked labor",
   get_restaurant_info: "Read My restaurant",
@@ -35,6 +36,8 @@ const TOOL_WORK: Record<string, string> = {
   build_dashboard: "Built the dashboard from your payout reports",
   change_dashboard: "Worked out the change",
 };
+import { dayRange } from "@/lib/moncafe/storePayouts";
+import { isReal, STORES_DASH } from "@/lib/mvp3/accounts";
 import { PAYOUT_BOARD, TEMPLATES, TEMPLATE_IDS, boardChanges, fromTemplate, isBuiltBoard, sameBoard, type BoardSpec, type SavedBoard } from "@/lib/moncafe/boards";
 import { DEFAULT_CONFIG, customize, dashStores, shortStore, parseSchedule, scopeSentence, widgetTitle, type Automation, type CardRef, type Dashboard } from "@/lib/mvp3/dashboards";
 
@@ -167,7 +170,7 @@ function seedFor(account: Account) {
   setAccountStores(account.stores);
   setTimeShift(account.id === "moncafe");
   setMasaFixture(!!account.teamPinned);
-  if (account.stage === "new" || account.agentsOff) return [];
+  if (account.stage === "new" || account.agentsOff || account.own) return [];
   if (!account.home) return seedThreads();
   // Masa Kitchen: only the chats behind the dashboards KoreFi pinned, each a summary with suggestions.
   // Leadership flows (2026-11-20): Masa's two weekly agent threads are in Recent chats from the start.
@@ -202,6 +205,8 @@ function savePin(account: string, id: string, pinned: boolean) {
 /** Taco Pros (Account.home) opens with two dashboards already pinned (Daily P&L is not live, so it isn't pinned), each built in one of its seeded chats. */
 function seedDashboards(account: Account): Dashboard[] {
   if (!account.home) return [];
+  // A customer: what the delivery apps paid each store, from their own reports (components/workflows/CustomerDashboard).
+  if (account.own) return [{ id: STORES_DASH, title: "Store payouts", workflow: "payouts", agent: "finance", config: DEFAULT_CONFIG, pinned: false, updated: "" }];
   const thu = "Every Thursday, 8:00 AM";
   // Masa Kitchen's are pinned by KoreFi, and labelled so.
   const by = account.teamPinned ? { pinnedBy: "team" as const } : {};
@@ -382,7 +387,7 @@ export function AgentsProvider({ children }: { children: React.ReactNode }) {
   // Mon' Cafe: dashboards kept by its real flows (korefi → Update Dashboard) follow Supabase. Read on load and
   // whenever the tab comes back into focus, so a Thursday run shows up without a refresh.
   useEffect(() => {
-    if (account.id !== "moncafe") return;
+    if (!isReal(account)) return;
     let alive = true;
     const pull = () =>
       mc
@@ -417,6 +422,22 @@ export function AgentsProvider({ children }: { children: React.ReactNode }) {
       window.removeEventListener(FLOWS_CHANGED, pull);
     };
   }, [account.id, seededFor]);
+
+  // A customer: when their reports end, and what their dashboard shows until there are some.
+  useEffect(() => {
+    if (!account.own) return;
+    let alive = true;
+    mc.storePayouts()
+      .then((p) => {
+        if (!alive) return;
+        const pins = readPins(account.id);
+        setDashboards((ds) => ds.map((d) => (d.id !== STORES_DASH ? d : { ...d, pinned: !!pins[d.id], title: p ? "Store payouts" : "Sales", updated: p ? `Reports to ${dayRange(p.to, p.to)}` : "No reports yet" })));
+      })
+      .catch(() => {});
+    return () => {
+      alive = false;
+    };
+  }, [account, seededFor]);
 
   // Mon' Cafe: the P&L page's all-stores food and staff costs are the Daily P&L agent's (api/moncafe/costs), which
   // Telegram also sets ("food 32%"). Pulled on load and on focus; an edit on the page is pushed back.
@@ -957,6 +978,9 @@ export function AgentsProvider({ children }: { children: React.ReactNode }) {
         return;
       }
 
+      // A customer: always the real assistant, on their own data. Nothing below is theirs.
+      if (account.own) return askAgent(activeId, q);
+
       if (account.id === "moncafe" && !ref && (thread ? thread.dashboard === SCHEDULE_DASH : isScheduleAsk(q))) return askSchedule(activeId, q);
 
       // The leadership flows' scripted replies come first (lib/mvp3/flows): Masa's chargeback and payout weeks, an
@@ -1116,6 +1140,10 @@ export function AgentsProvider({ children }: { children: React.ReactNode }) {
         play(activeId, q, { agent: thread?.agent ?? "operations", title: `Got ${named}`, lines: [`I'll read it alongside your first ${account.name} reports, once they arrive.`], work: files.map((f) => `Saved ${f}`) }, undefined, undefined, files);
         return;
       }
+      if (account.own) {
+        play(activeId, q, { agent: "operations", style: "plain", title: "I can’t read files in chat yet.", lines: ["Add menus, supplier lists and sales files in Setup, and I’ll use them from then on."], work: [`Got ${named}`], link: { label: "Open Setup", href: "/welcome" } }, undefined, undefined, files);
+        return;
+      }
       if (thread && checklistIn(thread.messages)) {
         const r = docsAfterUpload(thread, files[0], account);
         if (r) return play(activeId, q, r, undefined, undefined, files);
@@ -1135,11 +1163,11 @@ export function AgentsProvider({ children }: { children: React.ReactNode }) {
     (question: string) => {
       const asked = threads.find((t) => t.messages[0]?.role === "user" && t.messages[0].text === question);
       if (asked && !TEMPLATE_IDS.some((t) => TEMPLATES[t].ask === question)) return open(asked.id); // A template builds a new dashboard each time.
-      if (account.id === "moncafe" && !sample && !isScheduleAsk(question)) return askAgent(null, question);
+      if (account.own || (account.id === "moncafe" && !sample && !isScheduleAsk(question))) return askAgent(null, question);
       const scripted = account.teamPinned ? masaReply(question, undefined) : null;
       play(null, question, scripted ?? (isLaborAsk(question) ? laborNeedsData() : answer(question)), isLaborAsk(question) ? { title: LABOR_AGENT } : undefined);
     },
-    [threads, open, play, account.teamPinned, account.id, sample, askAgent],
+    [threads, open, play, account, sample, askAgent],
   );
 
   const active = threads.find((t) => t.id === activeId) ?? null;

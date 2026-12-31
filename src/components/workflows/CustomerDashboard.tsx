@@ -9,6 +9,7 @@ import { SalesLook } from "@/components/onboarding/SalesLook";
 import { day, SalesUpload } from "@/components/onboarding/SalesUpload";
 import { mc, useMc, useMe } from "@/lib/moncafe/client";
 import { allows } from "@/lib/moncafe/people";
+import { cn } from "@/lib/utils";
 import { DashboardIllustration } from "./DashboardIllustration";
 import { StorePayoutsDashboard } from "./StorePayoutsDashboard";
 
@@ -21,7 +22,7 @@ export function CustomerDashboard() {
   const s = sales.data;
 
   return (
-    <div className="flex min-h-0 flex-1 flex-col overflow-y-auto">
+    <div className={cn("flex min-h-0 min-w-0 flex-1 flex-col", !payouts.data && "overflow-y-auto")}>
       {payouts.data ? (
         <StorePayoutsDashboard data={payouts.data} />
       ) : payouts.error ? (

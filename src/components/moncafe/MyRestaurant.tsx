@@ -10,19 +10,21 @@ import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, 
 import { Button } from "@/components/shadcn/button";
 import { Skeleton } from "@/components/shadcn/skeleton";
 import { ToggleGroup, ToggleGroupItem } from "@/components/shadcn/toggle-group";
-import { Initials, NumberInput, PickOne, TextArea, TextInput } from "@/components/mvp3/controls";
+import { Initials, NumberInput, PickOne, TextInput } from "@/components/mvp3/controls";
 import { useAccount } from "@/components/mvp3/AccountSwitcher";
 import { Toast } from "@/components/ui/Toast";
 import { saveCostSettings, settingText } from "@/lib/finance/costSettings";
 import { mc, useMc, type CostsView } from "@/lib/moncafe/client";
-import { FIELD_MAX, LIMIT_KEYS, LIMITS, noteMax, NOTES, ROLE_IDS, ROLES, SHIFT_KEYS, SHIFTS, type Knowledge, type Limits, type Manager, type NoteKey, type OutletInfo, type Pay, type ShiftNeeds } from "@/lib/moncafe/knowledge";
+import { FIELD_MAX, LIMIT_KEYS, LIMITS, ROLE_IDS, ROLES, SHIFT_KEYS, SHIFTS, type Knowledge, type Limits, type Manager, type OutletInfo, type Pay, type ShiftNeeds } from "@/lib/moncafe/knowledge";
 import { DEFAULT_DELIVERY, deliveryText, MAX_NOTICE, WEEKDAYS } from "@/lib/moncafe/delivery";
 import { money } from "@/lib/moncafe/orderMessage";
 import { allows } from "@/lib/moncafe/people";
 import type { Vendor } from "@/lib/moncafe/vendors";
 import { useMenuSection } from "./MenuSection";
 import { SetupNotice } from "./parts";
-import { Detail, EditRow, heading, rows, SectionPage } from "./SectionPage";
+import { isReal } from "@/lib/mvp3/accounts";
+import { CustomerRestaurant } from "@/components/workflows/CustomerRestaurant";
+import { Detail, EditRow, heading, Notes, rows, SectionPage } from "./SectionPage";
 
 type Save = (patch: Partial<Knowledge>) => Promise<void>;
 type PanelProps = { data: Knowledge; save: Save };
@@ -30,12 +32,12 @@ type PanelProps = { data: Knowledge; save: Save };
 export function MyRestaurant() {
   const { account } = useAccount();
   const router = useRouter();
-  const mine = account.id === "moncafe";
+  const mine = isReal(account);
   // Only Mon' Cafe runs the real agents; the demo accounts have nothing here.
   useEffect(() => {
     if (!mine) router.replace("/settings");
   }, [mine, router]);
-  return mine ? <Page /> : null;
+  return account.own ? <CustomerRestaurant /> : mine ? <Page /> : null;
 }
 
 function Page() {
@@ -455,24 +457,6 @@ function Shifts({ data, save }: PanelProps) {
           <span className="block">{limits.remindBefore ? `Shift reminder ${limits.remindBefore} hours before, or the evening before for early shifts` : "No shift reminders"}</span>
         </Detail>
       </EditRow>
-    </ul>
-  );
-}
-
-function Notes({ keys, data, save }: PanelProps & { keys: NoteKey[] }) {
-  return (
-    <ul className={rows}>
-      {keys.map((k) => (
-        <EditRow<string>
-          key={k}
-          name={NOTES[k]}
-          value={data[k]}
-          save={(next) => save({ [k]: next })}
-          fields={(d, set) => <TextArea label={NOTES[k]} rows={5} autoFocus maxLength={noteMax(k)} value={d} onChange={set} />}
-        >
-          <Detail label={NOTES[k]}>{data[k].trim() || "Not added yet"}</Detail>
-        </EditRow>
-      ))}
     </ul>
   );
 }
