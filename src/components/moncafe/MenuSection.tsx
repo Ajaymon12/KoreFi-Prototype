@@ -4,7 +4,6 @@
 import { useCallback, useState } from "react";
 import { useSearchParams } from "next/navigation";
 import { ArrowDown, ArrowUp, ChevronRight, ChevronsUpDown, Download, Pencil, Plus, Search, Trash2 } from "lucide-react";
-import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle } from "@/components/shadcn/alert-dialog";
 import { Button } from "@/components/shadcn/button";
 import { Input } from "@/components/shadcn/input";
 import { Skeleton } from "@/components/shadcn/skeleton";
@@ -15,6 +14,7 @@ import { groupsOf, ingredientCount, round, search, summary, type Dish, type Menu
 import { allows } from "@/lib/moncafe/people";
 import { saveBlob, xlsx, type Cell } from "@/lib/xlsx";
 import { cn } from "@/lib/utils";
+import { Ask } from "./Ask";
 import { DishForm, type FormState } from "./DishForm";
 import { DishView, Picture, usesTitle } from "./DishView";
 import { SetupNotice } from "./parts";
@@ -76,36 +76,6 @@ export function useMenuSection(say: (toast: string) => void): { action: React.Re
       </>
     ),
   };
-}
-
-function Ask({ title, text, keep, act, onClose, onAct }: { title: string; text: string; keep: string; act: string; onClose: () => void; onAct: () => Promise<void> }) {
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState("");
-  return (
-    <AlertDialog open onOpenChange={(v) => !v && !busy && onClose()}>
-      <AlertDialogContent>
-        <AlertDialogHeader>
-          <AlertDialogTitle>{title}</AlertDialogTitle>
-          <AlertDialogDescription>{text}</AlertDialogDescription>
-        </AlertDialogHeader>
-        {error && <p role="alert" className="text-body-md text-(--color-text-danger)">{error}</p>}
-        <AlertDialogFooter>
-          <AlertDialogCancel variant="ghost" disabled={busy}>{keep}</AlertDialogCancel>
-          <AlertDialogAction
-            variant="destructive"
-            disabled={busy}
-            onClick={(e) => {
-              e.preventDefault();
-              setBusy(true);
-              onAct().then(onClose, (err: Error) => (setError(err.message), setBusy(false)));
-            }}
-          >
-            {act}
-          </AlertDialogAction>
-        </AlertDialogFooter>
-      </AlertDialogContent>
-    </AlertDialog>
-  );
 }
 
 // ───────────────────────── The list ─────────────────────────

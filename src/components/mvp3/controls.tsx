@@ -39,7 +39,7 @@ export function Initials({ name, size }: { name: string; size?: "sm" | "default"
 
 type Shared = { label: string; hideLabel?: boolean; width?: number; className?: string };
 
-function Field({ id, label, hideLabel, width, className, children }: Shared & { id: string; children: React.ReactNode }) {
+export function Field({ id, label, hideLabel, width, className, children }: Shared & { id: string; children: React.ReactNode }) {
   return (
     <div className={cn("grid min-w-0 gap-1", className)} style={{ width }}>
       <Label htmlFor={id} className={cn("leading-5 text-muted-foreground", hideLabel && "sr-only")}>

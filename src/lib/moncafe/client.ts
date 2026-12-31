@@ -1,6 +1,7 @@
 "use client";
 // Browser side of the Mon' Cafe engine: thin fetch wrappers over app/api/moncafe. No secrets pass through here.
 import type { MenuBook, MenuChange } from "./menuBook";
+import type { StockBook, StockChange } from "./stockBook";
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
 import type { PhoneView } from "@/lib/moncafe/server/phoneView";
 import type { Knowledge, PreferenceChange } from "./knowledge";
@@ -252,6 +253,8 @@ export const mc = {
   knowledge: () => api<Knowledge>("/knowledge"),
   menu: () => api<MenuBook>("/menu"),
   changeMenu: (c: MenuChange) => api<MenuBook>("/menu", { method: "PUT", json: c }),
+  stockList: () => api<StockBook>("/stock-list"),
+  changeStock: (c: StockChange) => api<StockBook>("/stock-list", { method: "PUT", json: c }),
   changePreference: (c: PreferenceChange) => api<Knowledge>("/knowledge", { method: "PUT", json: c }),
   saveKnowledge: (k: Partial<Knowledge>) => ((tzCache = null), api<Knowledge>("/knowledge", { method: "PUT", json: k })),
   /** The flow behind a KoreFi agent (created, published and on, the first time). */

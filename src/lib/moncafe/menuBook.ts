@@ -88,7 +88,7 @@ const cleanLine = (l: Record<string, unknown>): Line | null => {
   return item && n ? { item, amount: n, unit: UNITS.includes(l.unit as Unit) ? (l.unit as Unit) : "g" } : null;
 };
 const cleanLines = (v: unknown) => list(v).slice(0, MOST_LINES).flatMap((l) => cleanLine(l) ?? []);
-const cleanPicture = (v: unknown) => (typeof v === "string" && (/^[a-z0-9-]{1,60}$/.test(v) || (v.length <= PICTURE_MAX && /^data:image\/(webp|jpeg|png);base64,[A-Za-z0-9+/=]+$/.test(v))) ? v : undefined);
+export const cleanPicture = (v: unknown) => (typeof v === "string" && (/^[a-z0-9-]{1,60}$/.test(v) || (v.length <= PICTURE_MAX && /^data:image\/(webp|jpeg|png);base64,[A-Za-z0-9+/=]+$/.test(v))) ? v : undefined);
 
 export function cleanPart(v: unknown): Part | null {
   const p = (v ?? {}) as Record<string, unknown>;

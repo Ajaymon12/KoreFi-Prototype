@@ -4,14 +4,11 @@
 import { changed, cleanBook, EMPTY_BOOK, MOST_DISHES, sameName, type MenuBook, type MenuChange } from "../menuBook";
 import { menuText, parseMenu } from "../menuText";
 import { noteMax } from "../knowledge";
-import { db } from "./db";
-import type { ConnectionRow } from "./engine";
 import { editKnowledge, getKnowledge } from "./knowledge";
+import { readRow, writeRow } from "./oneRow";
 
 export const MENU_PIECE = "menu";
 export class MenuError extends Error {}
-
-const row = async () => (await db.select<ConnectionRow>("mc_connections", { piece: `eq.${MENU_PIECE}`, order: "created_at.asc", limit: "1" }))[0] as ConnectionRow | undefined;
 
 /** Until a menu is saved, the items named in the Menu note, with nothing about what they use yet. */
 async function fromNote(): Promise<MenuBook> {
@@ -20,7 +17,7 @@ async function fromNote(): Promise<MenuBook> {
 }
 
 export async function getMenu(): Promise<MenuBook> {
-  const saved = await row();
+  const saved = await readRow(MENU_PIECE);
   return saved ? cleanBook(saved.meta) : fromNote();
 }
 
@@ -29,6 +26,11 @@ const note = (b: MenuBook) => menuText(b.sections.map((name) => ({ name, items: 
 /** Saves a whole menu over the one there is (bringing in a restaurant's own recipes). */
 export async function putMenu(book: MenuBook): Promise<MenuBook> {
   return write(() => cleanBook(book));
+}
+
+/** Runs a stock item's new name through every recipe (server/stockBook). */
+export async function mapMenu(change: (now: MenuBook) => MenuBook): Promise<MenuBook> {
+  return write((now) => cleanBook(change(now)));
 }
 
 export async function changeMenu(c: MenuChange): Promise<MenuBook> {
@@ -41,24 +43,9 @@ export async function changeMenu(c: MenuChange): Promise<MenuBook> {
   });
 }
 
-/** Counts only if nobody else saved since it was read; made again on top of theirs if they did. */
 async function write(next: (now: MenuBook) => MenuBook): Promise<MenuBook> {
-  for (let tries = 0; tries < 6; tries++) {
-    const old = await row();
-    const book = next(old ? cleanBook(old.meta) : await fromNote());
-    const meta = { ...book, v: crypto.randomUUID() };
-    if (old) {
-      const was = (old.meta as { v?: string }).v;
-      if (!(await db.updateWhere("mc_connections", { id: `eq.${old.id}`, "meta->>v": was ? `eq.${was}` : "is.null" }, { meta })).length) continue;
-    } else {
-      const made = await db.insert<ConnectionRow>("mc_connections", { piece: MENU_PIECE, name: "Menu", secret: "", meta });
-      if ((await row())?.id !== made.id) {
-        await db.remove("mc_connections", made.id);
-        continue;
-      }
-    }
-    await editKnowledge(() => ({ menu: note(book) }));
-    return book;
-  }
-  throw new MenuError("Someone else is saving the menu right now. Try again in a moment.");
+  const book = await writeRow(MENU_PIECE, "Menu", async (meta) => next(meta ? cleanBook(meta) : await fromNote()));
+  if (!book) throw new MenuError("Someone else is saving the menu right now. Try again in a moment.");
+  await editKnowledge(() => ({ menu: note(book) }));
+  return book;
 }
