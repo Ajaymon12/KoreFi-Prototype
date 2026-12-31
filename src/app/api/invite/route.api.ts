@@ -1,7 +1,9 @@
 import { makeSession } from "@/lib/gate";
 import { fail, guard } from "@/lib/moncafe/server/http";
 import { look, redeem } from "@/lib/moncafe/server/links";
-import { sessionCookie } from "@/lib/moncafe/server/session";
+import { DEMO_ORG } from "@/lib/moncafe/server/org";
+import { personOf } from "@/lib/moncafe/server/people";
+import { signedIn } from "@/lib/moncafe/server/session";
 
 export const dynamic = "force-dynamic";
 
@@ -19,7 +21,9 @@ export async function POST(req: Request) {
     }
     const email = await redeem(req, body.token, { password: body.password, name: body.name });
     if (!email) return bad();
-    return Response.json({ ok: true }, { headers: { "set-cookie": sessionCookie(await makeSession(email)) } });
+    const session = await makeSession(email);
+    const me = await personOf(session);
+    return Response.json({ ok: true }, { headers: signedIn(session, me?.org ?? DEMO_ORG) });
   } catch (e) {
     return fail(e);
   }

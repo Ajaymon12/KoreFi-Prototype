@@ -101,6 +101,12 @@ async function main() {
   const own = async (who: string) => /kf_own=([^;]*)/.exec((await proxy(await req(who, "GET", undefined, "/home"))).headers.get("set-cookie") ?? "")?.[1] ?? "";
   assert.match(decodeURIComponent(await own("cust@other.test")), /"id"/);
   assert.equal(await own("mgr@x.test"), "");
+  // Signing in and out say it too: a page the browser already has is answered "unchanged", without the proxy's cookie.
+  const { signedIn, signedOut } = await import("@/lib/moncafe/server/session");
+  const said = (h: Headers) => h.getSetCookie().map((c) => decodeURIComponent(c));
+  assert.match(said(signedIn("s", { id: "o1", name: "Taco; Pros" }))[1], /^kf_own=\{"id":"o1","name":"Taco; Pros"\}; Path=\/; SameSite=Lax; Max-Age=604800$/);
+  assert.match(said(signedIn("s", { id: "moncafe", name: "Mon' Cafe" }))[1], /^kf_own=; .*Max-Age=0$/);
+  assert.ok(said(signedOut()).every((c) => /Max-Age=0/.test(c)));
 
   // Reading and changing.
   assert.equal((await flows.GET(await req("oldviewer@x.test"))).status, 200);

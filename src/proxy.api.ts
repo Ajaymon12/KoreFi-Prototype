@@ -1,6 +1,6 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { GATE_COOKIE, gateEnabled } from "@/lib/gate";
-import { OWN_COOKIE } from "@/lib/mvp3/ownAccount";
+import { ownCookie } from "@/lib/mvp3/ownAccount";
 import { DEMO_ORG } from "@/lib/moncafe/server/org";
 import { FULL_COOKIE } from "@/lib/moncafe/people";
 import { personOf } from "@/lib/moncafe/server/people";
@@ -48,8 +48,7 @@ export default async function proxy(req: NextRequest) {
     if (!demo && !CUSTOMER_PAGES.has(pathname)) return NextResponse.redirect(new URL("/", req.url));
     const res = NextResponse.next();
     // Which restaurant the workspace opens on (lib/mvp3/ownAccount).
-    if (demo) res.cookies.delete(OWN_COOKIE);
-    else res.cookies.set(OWN_COOKIE, JSON.stringify({ id: me.org.id, name: me.org.name }), { path: "/", sameSite: "lax" });
+    res.headers.append("set-cookie", ownCookie(demo ? null : me.org));
     return res;
   }
   if (pathname.startsWith("/api/")) return Response.json({ error: "Sign in required." }, { status: 401 });

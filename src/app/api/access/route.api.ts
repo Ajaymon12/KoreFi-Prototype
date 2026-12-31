@@ -1,5 +1,5 @@
 import { gateUsers, makeSession, same } from "@/lib/gate";
-import { sessionCookie } from "@/lib/moncafe/server/session";
+import { signedIn, signedOut } from "@/lib/moncafe/server/session";
 import { checkPassword } from "@/lib/moncafe/server/passwords";
 import { withOrg } from "@/lib/moncafe/server/org";
 import { personOf, personRow, record } from "@/lib/moncafe/server/people";
@@ -26,12 +26,10 @@ export async function POST(req: Request) {
   // Right password, but their restaurant is switched off.
   if (!me) return Response.json({ error: "KoreFi is switched off for your restaurant. Contact KoreFi to turn it back on." }, { status: 403 });
   await withOrg(me.org, () => record(req, { action: "signin", text: "Signed in" }, me));
-  return new Response(JSON.stringify({ ok: true, team: me.team }), {
-    headers: { "content-type": "application/json", "set-cookie": sessionCookie(session) },
-  });
+  return Response.json({ ok: true, team: me.team }, { headers: signedIn(session, me.org) });
 }
 
 /** Sign out. */
 export async function DELETE() {
-  return new Response(JSON.stringify({ ok: true }), { headers: { "content-type": "application/json", "set-cookie": sessionCookie("") } });
+  return Response.json({ ok: true }, { headers: signedOut() });
 }

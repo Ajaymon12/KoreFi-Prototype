@@ -1,12 +1,13 @@
 "use client";
-import { createContext, useCallback, useContext, useMemo, useRef, useState, useSyncExternalStore } from "react";
+import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { Check, ChevronsUpDown } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { useDismiss } from "@/components/dashboard/useDismiss";
 import { BrandMark } from "@/components/onboarding/marks";
 import type { Brand } from "@/lib/org/types";
 import { ACCOUNTS, DEFAULT_ACCOUNT, type Account } from "@/lib/mvp3/accounts";
-import { readOwn } from "@/lib/mvp3/ownAccount";
+import { ownCookie, readOwn } from "@/lib/mvp3/ownAccount";
+import { useMe } from "@/lib/moncafe/client";
 import { ACCOUNT_KEY } from "@/lib/mvp3/startAccount";
 import { useDemoLock } from "@/lib/moncafe/demoLock";
 
@@ -48,6 +49,7 @@ export function AccountProvider({ children }: { children: React.ReactNode }) {
   // A customer has one restaurant: theirs.
   const own = useMemo(() => (hydrated ? readOwn() : null), [hydrated]);
   const account = own ?? ACCOUNTS.find((a) => a.id === (picked ?? restored ?? (locked ? "moncafe" : null))) ?? DEFAULT_ACCOUNT;
+  useRightRestaurant(hydrated, own?.id ?? null);
   const setAccount = useCallback((id: string) => {
     const next = ACCOUNTS.find((a) => a.id === id) ?? DEFAULT_ACCOUNT;
     setPicked(next.id);
@@ -58,6 +60,32 @@ export function AccountProvider({ children }: { children: React.ReactNode }) {
     }
   }, []);
   return <AccountContext.Provider value={{ account, setAccount }}>{hydrated ? children : null}</AccountContext.Provider>;
+}
+
+/** Starts the page again if it opened on a restaurant that isn't the login's: the cookie was missing or left over, or
+ *  someone has since signed in with another login in another tab. */
+function useRightRestaurant(ready: boolean, shown: string | null) {
+  const org = useMe()?.org;
+  useEffect(() => {
+    if (!ready || !org) return;
+    const theirs = org.id === "moncafe" ? null : org;
+    if ((theirs?.id ?? null) === shown) return;
+    document.cookie = ownCookie(theirs);
+    // Cookies blocked: starting again would only loop.
+    if ((readOwn()?.id ?? null) === (theirs?.id ?? null)) window.location.reload();
+  }, [ready, org, shown]);
+  useEffect(() => {
+    if (!ready) return;
+    const check = () => document.visibilityState === "visible" && (readOwn()?.id ?? null) !== shown && window.location.reload();
+    document.addEventListener("visibilitychange", check);
+    window.addEventListener("focus", check);
+    window.addEventListener("pageshow", check);
+    return () => {
+      document.removeEventListener("visibilitychange", check);
+      window.removeEventListener("focus", check);
+      window.removeEventListener("pageshow", check);
+    };
+  }, [ready, shown]);
 }
 
 const asBrand = (a: Account) => ({ id: a.id, name: a.name, logo: a.logo }) as Brand;
