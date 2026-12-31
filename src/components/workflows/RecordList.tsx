@@ -3,7 +3,7 @@
 // counts, a search across every tab, the table, and one record beside it to read or edit.
 import { useCallback, useState } from "react";
 import { ArrowDown, ArrowUp, ChevronRight, ChevronsUpDown, Download, Pencil, Plus, Search } from "lucide-react";
-import { Ask } from "@/components/moncafe/MenuSection";
+import { Ask } from "@/components/moncafe/Ask";
 import { Button } from "@/components/shadcn/button";
 import { Input } from "@/components/shadcn/input";
 import { CountTabs } from "@/components/ui/CountTabs";

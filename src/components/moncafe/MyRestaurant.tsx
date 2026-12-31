@@ -21,6 +21,7 @@ import { money } from "@/lib/moncafe/orderMessage";
 import { allows } from "@/lib/moncafe/people";
 import type { Vendor } from "@/lib/moncafe/vendors";
 import { useMenuSection } from "./MenuSection";
+import { useStockSection } from "./StockSection";
 import { SetupNotice } from "./parts";
 import { isReal } from "@/lib/mvp3/accounts";
 import { CustomerRestaurant } from "@/components/workflows/CustomerRestaurant";
@@ -45,6 +46,7 @@ function Page() {
   const [toast, setToast] = useState<string | null>(null);
   const dismiss = useCallback(() => setToast(null), []);
   const menu = useMenuSection(setToast);
+  const stock = useStockSection(setToast, data?.outlets.map((o) => o.name) ?? []);
   const save: Save = async (patch) => {
     setData(await mc.saveKnowledge(patch));
     setToast("Saved");
@@ -61,7 +63,7 @@ function Page() {
             { id: "outlets", label: "Outlets", Icon: Store, about: "What you do, and each outlet's hours and manager. Used by every agent.", content: body(OutletsPanel) },
             { id: "team", label: "Team and shifts", Icon: Users, about: "Who manages, how many people each shift needs, pay and rules. Used by the Schedule and Labor agents.", content: body(TeamPanel) },
             { id: "menu", label: "Menu", Icon: Utensils, about: "What you sell and what goes into it, so KoreFi knows how much stock each sale uses.", wide: true, ...menu },
-            { id: "stock", label: "Stock", Icon: Package, about: "What you count, what gets used and what you order. Used by the Inventory agent.", content: body(StockPanel) },
+            { id: "stock", label: "Stock", Icon: Package, about: "What you count, when it’s low and who you order it from.", wide: true, action: stock.action, content: <>{stock.content}<div className="mt-10 max-w-[704px]">{body(AgentStockNotes)}</div></> },
             { id: "vendors", label: "Suppliers", Icon: Truck, about: "Who you order from, where orders are emailed, when they deliver, and what each item costs. Managers pick from this list when they approve an order in the phone app.", content: <><VendorsPanel onSaved={() => setToast("Saved")} /><div className="mt-8">{body(SupplierNotes)}</div></> },
             { id: "guide", label: "Staff guide", Icon: ListChecks, about: "How things are done. The Schedule agent answers staff questions from it, and sends the opening checklist and upkeep reminders.", content: body(GuidePanel) },
             { id: "costs", label: "Costs", Icon: Wallet, about: "What the P&L takes off your sales. Used by the Daily P&L agent and the P&L page.", content: <CostsPanel onSaved={() => setToast("Saved")} /> },
@@ -122,11 +124,13 @@ function OutletsPanel({ data, save }: PanelProps) {
   );
 }
 
-function StockPanel({ data, save }: PanelProps) {
+/** What the Inventory agent and the phone count read today. The list above doesn't change them yet, and says so. */
+function AgentStockNotes({ data, save }: PanelProps) {
   return (
     <div className="space-y-8">
       <div>
-        <h3 className={heading}>Counting and ordering</h3>
+        <h3 className={heading}>What the Inventory agent uses today</h3>
+        <p className="-mt-1 mb-3 text-body-md text-(--color-text-secondary)">It still counts and orders from these notes. Changes to the list above don’t reach it yet.</p>
         <Notes keys={["stockItems", "usage", "orderList"]} data={data} save={save} />
       </div>
       <div>
