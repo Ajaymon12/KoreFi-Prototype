@@ -5,7 +5,7 @@
 import { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { ListChecks, Package, Plus, Store, Truck, Users, Wallet } from "lucide-react";
+import { ListChecks, Package, Plus, Store, Truck, Users, Utensils, Wallet } from "lucide-react";
 import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle } from "@/components/shadcn/alert-dialog";
 import { Button } from "@/components/shadcn/button";
 import { Skeleton } from "@/components/shadcn/skeleton";
@@ -20,6 +20,7 @@ import { DEFAULT_DELIVERY, deliveryText, MAX_NOTICE, WEEKDAYS } from "@/lib/monc
 import { money } from "@/lib/moncafe/orderMessage";
 import { allows } from "@/lib/moncafe/people";
 import type { Vendor } from "@/lib/moncafe/vendors";
+import { useMenuSection } from "./MenuSection";
 import { SetupNotice } from "./parts";
 import { Detail, EditRow, heading, rows, SectionPage } from "./SectionPage";
 
@@ -41,6 +42,7 @@ function Page() {
   const { data, error, setData } = useMc(() => mc.knowledge(), "", "knowledge");
   const [toast, setToast] = useState<string | null>(null);
   const dismiss = useCallback(() => setToast(null), []);
+  const menu = useMenuSection(setToast);
   const save: Save = async (patch) => {
     setData(await mc.saveKnowledge(patch));
     setToast("Saved");
@@ -56,8 +58,9 @@ function Page() {
           sections: [
             { id: "outlets", label: "Outlets", Icon: Store, about: "What you do, and each outlet's hours and manager. Used by every agent.", content: body(OutletsPanel) },
             { id: "team", label: "Team and shifts", Icon: Users, about: "Who manages, how many people each shift needs, pay and rules. Used by the Schedule and Labor agents.", content: body(TeamPanel) },
-            { id: "stock", label: "Menu and stock", Icon: Package, about: "What you sell, what it's made from and who supplies it. Used by the Inventory agent.", content: body(StockPanel) },
-            { id: "vendors", label: "Vendors", Icon: Truck, about: "Who you order from, where orders are emailed, when they deliver, and what each item costs. Managers pick from this list when they approve an order in the phone app.", content: <VendorsPanel onSaved={() => setToast("Saved")} /> },
+            { id: "menu", label: "Menu", Icon: Utensils, about: "What you sell and what goes into it, so KoreFi knows how much stock each sale uses.", wide: true, ...menu },
+            { id: "stock", label: "Stock", Icon: Package, about: "What you count, what gets used and what you order. Used by the Inventory agent.", content: body(StockPanel) },
+            { id: "vendors", label: "Suppliers", Icon: Truck, about: "Who you order from, where orders are emailed, when they deliver, and what each item costs. Managers pick from this list when they approve an order in the phone app.", content: <><VendorsPanel onSaved={() => setToast("Saved")} /><div className="mt-8">{body(SupplierNotes)}</div></> },
             { id: "guide", label: "Staff guide", Icon: ListChecks, about: "How things are done. The Schedule agent answers staff questions from it, and sends the opening checklist and upkeep reminders.", content: body(GuidePanel) },
             { id: "costs", label: "Costs", Icon: Wallet, about: "What the P&L takes off your sales. Used by the Daily P&L agent and the P&L page.", content: <CostsPanel onSaved={() => setToast("Saved")} /> },
           ],
@@ -121,12 +124,8 @@ function StockPanel({ data, save }: PanelProps) {
   return (
     <div className="space-y-8">
       <div>
-        <h3 className={heading}>Menu</h3>
-        <Notes keys={["menu", "usage"]} data={data} save={save} />
-      </div>
-      <div>
-        <h3 className={heading}>Stock and suppliers</h3>
-        <Notes keys={["stockItems", "suppliers", "orderList"]} data={data} save={save} />
+        <h3 className={heading}>Counting and ordering</h3>
+        <Notes keys={["stockItems", "usage", "orderList"]} data={data} save={save} />
       </div>
       <div>
         <h3 className={heading}>Coming up</h3>
@@ -135,6 +134,8 @@ function StockPanel({ data, save }: PanelProps) {
     </div>
   );
 }
+
+const SupplierNotes = ({ data, save }: PanelProps) => <Notes keys={["suppliers"]} data={data} save={save} />;
 
 function NewVendor({ onAdded, onClose }: { onAdded: () => void; onClose: () => void }) {
   const [name, setName] = useState("");
@@ -155,7 +156,7 @@ function NewVendor({ onAdded, onClose }: { onAdded: () => void; onClose: () => v
   };
   return (
     <li className="p-4">
-      <form aria-label="Add a vendor" onSubmit={add}>
+      <form aria-label="Add a supplier" onSubmit={add}>
         <div className="grid gap-4 sm:grid-cols-2">
           <TextInput label="Name" autoFocus autoComplete="off" maxLength={60} required value={name} onChange={setName} />
           <TextInput label="Email for orders" type="email" autoComplete="off" spellCheck={false} placeholder="orders@vendor.com" value={email} onChange={setEmail} />
@@ -254,7 +255,7 @@ function VendorsPanel({ onSaved }: { onSaved: () => void }) {
         {adding && <NewVendor onClose={() => setAdding(false)} onAdded={() => (setAdding(false), reload(), onSaved())} />}
       </ul>
       {problem && <p role="alert" className="mt-3 text-body-md text-(--color-text-danger)">{problem}</p>}
-      {admin && !adding && <Button variant="outline" className="mt-4" onClick={() => setAdding(true)}><Plus aria-hidden />Add a vendor</Button>}
+      {admin && !adding && <Button variant="outline" className="mt-4" onClick={() => setAdding(true)}><Plus aria-hidden />Add a supplier</Button>}
       {removing && (
         <AlertDialog open onOpenChange={(v) => !v && setRemoving(null)}>
           <AlertDialogContent>

@@ -1,4 +1,4 @@
-// Who the restaurant orders what staff count from, as My restaurant → Vendors keeps them: where orders are emailed and what things cost.
+// Who the restaurant orders what staff count from, as My restaurant → Suppliers keeps them: where orders are emailed and what things cost.
 // Shared with server/vendors.
 import type { Delivery } from "./delivery";
 

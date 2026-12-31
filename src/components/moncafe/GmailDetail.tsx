@@ -101,7 +101,7 @@ export function GmailDetail({ onBack }: { onBack: () => void }) {
       {d?.setUp && (
         <section className="mt-10 text-body-md text-(--color-text-secondary)">
           <h3 className="font-medium text-(--color-text-primary)">What gets emailed</h3>
-          <p className="mt-2">When staff share a stock count, that outlet’s managers get an email with what’s low first. When a manager approves an order, the vendor gets it at the email in <Link href="/restaurant?section=vendors" className="text-(--color-text-primary) underline underline-offset-2">My restaurant, under Vendors</Link>.</p>
+          <p className="mt-2">When staff share a stock count, that outlet’s managers get an email with what’s low first. When a manager approves an order, the vendor gets it at the email in <Link href="/restaurant?section=vendors" className="text-(--color-text-primary) underline underline-offset-2">My restaurant, under Suppliers</Link>.</p>
           {managers.length > 0 && (
             <ul className="mt-3 divide-y divide-(--color-border-default) rounded-large border border-(--color-border-default)">
               {managers.map((m) => (

@@ -10,7 +10,7 @@ import { card } from "@/components/mvp3/pageParts";
 import { PageHeader } from "@/components/shell/PageHeader";
 import { cn } from "@/lib/utils";
 
-export type PageSection = { id: string; label: string; about: string; Icon: LucideIcon; content: React.ReactNode };
+export type PageSection = { id: string; label: string; about: string; Icon: LucideIcon; content: React.ReactNode; /** The section's main button, beside its title. */ action?: React.ReactNode; /** A table needs more room than rows do. */ wide?: boolean };
 
 /** `keepMounted`: sections stay mounted, so moving between them keeps unsaved text. Otherwise only the open one loads. */
 export function SectionPage({ title, path, groups, keepMounted, children }: { title: string; path: string; groups: { label?: string; sections: PageSection[] }[]; keepMounted?: boolean; children?: React.ReactNode }) {
@@ -50,15 +50,20 @@ export function SectionPage({ title, path, groups, keepMounted, children }: { ti
           ))}
         </nav>
         <div className="min-h-0 min-w-0 flex-1 overflow-y-auto">
-          <div className="mx-auto w-full max-w-[768px] px-4 pt-6 pb-14 sm:px-8 lg:pt-10">
+          <div className={cn("mx-auto w-full px-4 pt-6 pb-14 sm:px-8 lg:pt-10", open.wide ? "max-w-[1120px]" : "max-w-[768px]")}>
             {sections
               .filter((s) => keepMounted || s.id === open.id)
               .map((s) => (
                 <section key={s.id} aria-labelledby={`section-${s.id}`} hidden={s.id !== open.id}>
-                  <h2 id={`section-${s.id}`} className="text-page-title font-medium text-(--color-text-primary)">
-                    {s.label}
-                  </h2>
-                  <p className="mt-1 mb-6 text-body-md text-(--color-text-secondary)">{s.about}</p>
+                  <div className="mb-6 flex items-start justify-between gap-4">
+                    <div className="min-w-0">
+                      <h2 id={`section-${s.id}`} className="text-page-title font-medium text-(--color-text-primary)">
+                        {s.label}
+                      </h2>
+                      <p className="mt-1 text-body-md text-(--color-text-secondary)">{s.about}</p>
+                    </div>
+                    {s.action}
+                  </div>
                   {s.content}
                 </section>
               ))}

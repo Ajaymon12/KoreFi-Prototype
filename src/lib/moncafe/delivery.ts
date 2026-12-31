@@ -1,4 +1,4 @@
-// When a supplier can bring an order (My restaurant → Vendors). Shared by the server, the phone app and the settings page.
+// When a supplier can bring an order (My restaurant → Suppliers). Shared by the server, the phone app and the settings page.
 import { DAY, isoDay, zoned } from "./time";
 
 /** `days`: the weekdays they deliver, 0 = Sunday. Empty: any day. `notice`: how many days before the delivery the order must be in. */

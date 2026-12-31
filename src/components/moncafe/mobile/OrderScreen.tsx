@@ -1,7 +1,7 @@
 "use client";
 // A manager checks the order from a count: the amounts and the total, then the message to the supplier, which they can
 // change, then approves it (Figma "3. Stock and the order", 3.3 to 3.6). It's emailed when
-// the supplier's address is saved there and Gmail is connected (Integrations → Gmail). On a demo it also shows in the supplier inbox. Prices are from My restaurant → Vendors.
+// the supplier's address is saved there and Gmail is connected (Integrations → Gmail). On a demo it also shows in the supplier inbox. Prices are from My restaurant → Suppliers.
 
 import { useEffect, useState } from "react";
 import { ChevronDown, ChevronLeft, Minus, Plus, SquarePen } from "lucide-react";

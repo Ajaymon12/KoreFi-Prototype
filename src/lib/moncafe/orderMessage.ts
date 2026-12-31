@@ -1,5 +1,5 @@
 // What an order costs and the message that goes to the supplier with it. Shared by the phone app and the server.
-// The prices are the ones in My restaurant → Vendors, or the starting ones here until somebody saves theirs.
+// The prices are the ones in My restaurant → Suppliers, or the starting ones here until somebody saves theirs.
 import type { OrderLine } from "./managerPractice";
 
 /** For one case, or one unit of what comes singly. By item name. */

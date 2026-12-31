@@ -1,4 +1,4 @@
-// The suppliers (My restaurant → Vendors): where orders are emailed and what things cost, and emailing an order a manager approved, from the
+// The suppliers (My restaurant → Suppliers): where orders are emailed and what things cost, and emailing an order a manager approved, from the
 // restaurant's connected Gmail (server/gmail). One mc_connections row a supplier (piece "vendor-email"). Server only.
 import { DEFAULT_DELIVERY, deliveryIn, MAX_NOTICE, type Delivery } from "../delivery";
 import { unitName } from "../inventory";
