@@ -33,8 +33,8 @@ export function CountTabs<K extends string>({ tabs, value, onChange, label }: { 
             aria-selected={active}
             onClick={() => onChange(t.key)}
             className={cn(
-              "-mb-px flex h-11 shrink-0 items-center gap-1.5 border-b-2 text-body-lg outline-none transition-colors focus-visible:outline-2 focus-visible:outline-(--color-focus-primary)",
-              active ? "border-(--color-primary) text-(--color-text-primary)" : "border-transparent text-(--color-text-secondary) hover:text-(--color-text-primary)",
+              "flex h-11 shrink-0 items-center gap-1.5 text-body-lg outline-none transition-colors focus-visible:outline-2 focus-visible:outline-(--color-focus-primary)",
+              active ? "text-(--color-text-primary) shadow-[inset_0_-2px_0_var(--color-primary)]" : "text-(--color-text-secondary) hover:text-(--color-text-primary)",
             )}
           >
             {t.label}

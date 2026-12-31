@@ -26,7 +26,7 @@ export function CustomerDashboard({ id }: { id: string }) {
   return (
     <div className={cn("flex min-h-0 min-w-0 flex-1 flex-col", !payouts.data && "overflow-y-auto")}>
       {payouts.data ? (
-        id === "dash-offers" ? <OffersDashboard data={payouts.data} /> : id === "dash-alerts" ? <UnusualDaysDashboard data={payouts.data} /> : <StorePayoutsDashboard data={payouts.data} />
+        id === "dash-offers" ? <OffersDashboard data={payouts.data} onChanged={payouts.reload} /> : id === "dash-alerts" ? <UnusualDaysDashboard data={payouts.data} /> : <StorePayoutsDashboard data={payouts.data} />
       ) : payouts.error ? (
         <div className="mx-auto w-full max-w-[880px] px-4 py-8 sm:px-6"><SetupNotice error={payouts.error.message} /></div>
       ) : sales.error ? (

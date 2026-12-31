@@ -10,7 +10,8 @@ import { claudeWithTools } from "./claude";
 import { chatWithTools, type ChatMessage, type ToolSpec } from "./ai";
 import { chargebackReport, PERIOD_LABEL, type Period } from "./data";
 import { hasDemoData, NoDataError } from "./org";
-import { storePayouts } from "./storePayouts";
+import { keepFoodPct, storePayouts } from "./storePayouts";
+import { FOOD_PCT, paidBack } from "../storeFindings";
 import { storePos } from "./storePos";
 import { addCompared, posAgainstApps, type Compared, type StorePos } from "../storePos";
 import { addOffers, addUp, dayRange, OFFER_KINDS, PAYOUT_APPS, payoutShare, periodsFor, underLimit, type OfferKind, type PayoutSums, type StorePayouts } from "../storePayouts";
@@ -95,6 +96,7 @@ export function withSampleNote(text: string, seen: unknown[]): string {
 }
 
 export function payoutsSaid(data: StorePayouts, period: string) {
+  const rated = paidBack(data);
   const { all, p } = periodIn(data, period);
   const lines = data.lines.filter((l) => l.date >= p.from && l.date <= p.to);
   const offers = data.offers.filter((l) => l.date >= p.from && l.date <= p.to);
@@ -117,6 +119,13 @@ export function payoutsSaid(data: StorePayouts, period: string) {
         const s = addOffers(offers.filter((o) => o.kind === kind));
         return { offer: OFFER_KINDS[kind], cost: money(s.cost), sales: money(s.sales), costPer100OfSales: s.sales > 0 ? `$${((s.cost / s.sales) * 100).toFixed(2)}` : null, orders: s.orders };
       }),
+    }),
+    ...(rated.length && {
+      offersPaidBack: {
+        note: "What came back for each $1 the owner put into an offer, after food, over all the reports. Only these offers can be rated; for any other, say it isn't rated yet.",
+        foodCostUsed: `${data.foodPct ?? FOOD_PCT}% of menu price`,
+        offers: rated.map((x) => ({ app: x.app, offer: x.name, stores: x.stores, ran: x.ran, spent: money(x.cost), cameBack: money(x.back), backPer1Dollar: `$${(x.back / x.cost).toFixed(2)}`, caution: x.note })),
+      },
     }),
   };
 }
@@ -472,7 +481,8 @@ const CHAT_RULES = `${RULES}
 const CUSTOMER_RULES = `${CHAT_RULES.split("\n").filter((l) => !/dashboard/i.test(l)).join("\n")}
 - What you can look up for this restaurant: what the delivery apps paid each store (get_store_payouts), each store's POS orders and how they compare with the apps (get_pos_sales), sales they've uploaded (get_sales) and My restaurant. There is no chargeback list, labor or cost data yet. If a question needs those, say KoreFi doesn't have it for them yet; never estimate it.
 - Look with get_pos_sales before saying there is no POS data. When its result says some POS figures are sample data, say which in your answer. A difference between the POS and an app is something to check, not proof the app owes money.
-- You can't build or change dashboards for them. Their payouts are on the Store payouts dashboard.
+- You can't build or change dashboards for them. Their payouts are on the Payout reconciliation dashboard, and their offers and ads on Promos.
+- One cost can be changed here: food as a % of menu price, which decides what an offer brought back. When the owner says what theirs is, call set_food_cost, then say the new % and what changed. Any other cost can't be changed from chat.
 - draft_flow: write the steps yourself. from_template doesn't work here.`;
 
 export type ChatTurn = { role: "user" | "assistant"; text: string };
@@ -497,6 +507,17 @@ export async function chatAgent(text: string, history: ChatTurn[] = [], now = ne
       };
     return t;
   });
+  if (canChange && !hasDemoData())
+    tools.push({
+      name: "set_food_cost",
+      description: "Saves what food costs this restaurant, as a % of menu price, and gives back what each offer brought back with it. Only when the owner says the figure themselves.",
+      parameters: { type: "object", properties: { percent: { type: "number", description: "5 to 80." } }, required: ["percent"] },
+      run: async (a) => {
+        const foodPct = await keepFoodPct(Number(a.percent));
+        const data = await storePayouts();
+        return { saved: `${foodPct}% of menu price`, offers: data ? paidBack(data).map((x) => ({ app: x.app, offer: x.name, backPer1Dollar: `$${(x.back / x.cost).toFixed(2)}` })) : [] };
+      },
+    });
   // Dashboards are built from the demo's payout figures, so a customer can't have one made yet.
   if (canChange && hasDemoData()) {
     tools.push(buildTool((spec) => (board = { kind: "built", spec })));

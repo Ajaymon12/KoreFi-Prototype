@@ -37,7 +37,7 @@ export function agentGroups(v: unknown): string[] {
   return picked.length ? picked : PRESETS.all;
 }
 const agentReads = (v: unknown) => AGENT_GROUPS.filter((g) => agentGroups(v).includes(g.id)).flatMap((g) => g.reads);
-export const DASHBOARDS: Record<string, string> = { stores: "Store payouts", chargebacks: "Chargebacks", pnl: "Daily P&L", schedule: "Staff schedule", leakage: "Labor leakage", forecast: "Labor forecast", payroll: "Payroll check", inventory: "Stock & orders", payouts: "Payout check" };
+export const DASHBOARDS: Record<string, string> = { stores: "Payout reconciliation", chargebacks: "Chargebacks", pnl: "Daily P&L", schedule: "Staff schedule", leakage: "Labor leakage", forecast: "Labor forecast", payroll: "Payroll check", inventory: "Stock & orders", payouts: "Payout check" };
 const FROM_EARLIER = "Data from earlier steps";
 
 /** The step's access. `trigger`: the first step. */

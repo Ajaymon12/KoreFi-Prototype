@@ -137,6 +137,8 @@ export const mc = {
   sales: () => api<SalesSummary | null>("/sales"),
   /** What the delivery apps paid each store, by day, or null. */
   storePayouts: () => api<StorePayouts | null>("/store-payouts"),
+  /** Food as a % of menu price, for what an offer brought back. */
+  setFoodPct: (foodPct: number) => api<{ foodPct: number }>("/store-payouts", { method: "PATCH", json: { foodPct } }),
   /** What's in a sales file; `save` keeps it. */
   sendSales: (file: File, save: boolean) => {
     const body = new FormData();

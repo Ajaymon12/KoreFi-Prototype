@@ -4,19 +4,27 @@ import { useMemo, useState } from "react";
 import { CalendarDays, Store } from "lucide-react";
 import { PickOne } from "@/components/mvp3/controls";
 import { PageHeader } from "@/components/shell/PageHeader";
-import { dayRange, periodsFor, weeksIn, type StorePayouts } from "@/lib/moncafe/storePayouts";
+import { dayRange, PAYOUT_APPS, periodsFor, weeksIn, type PayoutApp, type StorePayouts } from "@/lib/moncafe/storePayouts";
 
 type Group = "all" | "corporate" | "franchise";
 
-export function useStoreFilters(data: StorePayouts) {
-  // Any single week too, newest first, after the longer periods.
-  const periods = useMemo(() => [...periodsFor(data.from, data.to), ...weeksIn(data.from, data.to).reverse().map((w) => ({ id: w.from, label: `Week of ${dayRange(w.from, w.to)}`, ...w }))], [data]);
+/** `last`: opens on the newest whole week, as Home does, not the last 4 weeks. */
+export function useStoreFilters(data: StorePayouts, last = false) {
+  // Any single week too, newest first.
+  const periods = useMemo(() => {
+    const [longer, weeks] = [periodsFor(data.from, data.to), weeksIn(data.from, data.to).reverse().map((w) => ({ id: w.from, label: dayRange(w.from, w.to), ...w }))];
+    return last ? [...weeks.slice(0, 1), ...longer.filter((p) => p.id !== "1w" || p.from !== weeks[0]?.from), ...weeks.slice(1)] : [...longer, ...weeks];
+  }, [data, last]);
+  const [app, setApp] = useState<PayoutApp | "all">("all");
   const [id, setId] = useState(periods[0].id);
   const [group, setGroup] = useState<Group>("all");
   const kinds = data.stores.some((s) => s.franchise) && data.stores.some((s) => s.franchise === false);
   return {
     period: periods.find((p) => p.id === id) ?? periods[0],
     group,
+    app,
+    /** Add beside `filters` where one app can be shown alone. */
+    appFilter: <PickOne<PayoutApp | "all"> raised label="Delivery app" hideLabel value={app} onChange={setApp} options={[{ value: "all", label: "All apps" }, ...PAYOUT_APPS.map((a) => ({ value: a, label: a }))]} />,
     /** The names of the stores to show. */
     stores: new Set(data.stores.filter((s) => group === "all" || s.franchise === (group === "franchise")).map((s) => s.name)),
     filters: (

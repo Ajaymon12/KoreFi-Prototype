@@ -17,10 +17,22 @@ export function freeItem(data: StorePayouts, offer: boolean, keep: (x: { date: s
 /** What the free items were worth on the menu. */
 export const menuValue = (x: FreeItem) => x.cost - x.fee + x.funded;
 
-export type Finding = { /** Whose dashboard it goes on. */ about: "payouts" | "offers"; app: string; title: string; why: string; ask: string; amount: string; note: string };
+export type Finding = { /** Whose dashboard it goes on. */ about: "payouts" | "offers"; app: string; title: string; why: string; ask: string; amount: string; note: string; /** On Home: what to do in a few words, one line under it, and what the amount is. */ short: { title: string; sub: string; note: string } };
 
 export function findings(data: StorePayouts): Finding[] {
   const out: Finding[] = [];
+  const { store, missing = [] } = data.checks?.inPos ?? {};
+  for (const [app, xs] of Map.groupBy(missing, (x) => x.app))
+    out.push({
+      about: "payouts",
+      app,
+      title: `${xs.length} ${app} ${xs.length === 1 ? "order is" : "orders are"} in ${store}'s POS, but not in the payouts`,
+      why: `${xs.length === 1 ? "It was" : "They were"} rung up on ${xs.map((x) => dayRange(x.date, x.date)).join(", ")}. A cancelled order can look the same, so check before you claim.`,
+      ask: `Look ${xs.length === 1 ? "it" : "them"} up in ${app}, and ask about any that weren't cancelled`,
+      amount: usd(sum(xs, (x) => x.amount)),
+      note: "in the POS",
+      short: { title: `Ask ${app} about ${xs.length} ${xs.length === 1 ? "order" : "orders"}`, sub: `In ${store}'s POS, not in the payouts`, note: "Not in the payouts" },
+    });
   const rate = cheaperRate(data);
   if (rate)
     out.push({
@@ -31,6 +43,7 @@ export function findings(data: StorePayouts): Finding[] {
       ask: "Ask Uber Eats if the other stores can get the same rate, and what is different about this one",
       amount: usd(rate.extra),
       note: "more paid by the other stores",
+      short: { title: "Ask Uber Eats for a lower commission", sub: `${rate.stores.join(" and ")} ${rate.stores.length === 1 ? "pays" : "pay"} ${rate.low[0]}%, most stores ${rate.typical[0]}%`, note: "Paid extra" },
     });
 
   // Stores where most orders have the free item: it goes to people who'd order anyway, not only new customers.
@@ -50,6 +63,7 @@ export function findings(data: StorePayouts): Finding[] {
         ask: `Try it for new customers only at one store for 3 weeks${stores.length > 1 ? ", and compare with the other" : ""}`,
         amount: `${more > 0 ? "+" : ""}${usd2(more)}`,
         note: "for an order with the free item",
+        short: { title: "Try the free item for new customers only", sub: `At ${stores.join(" and ")}, most orders get one`, note: "Per order" },
       });
     }
   }
@@ -74,6 +88,7 @@ export function findings(data: StorePayouts): Finding[] {
       ask: `Ask for ${p(was)} again when these offers are renewed`,
       amount: usd(extra),
       note: `more cost to you in ${after.length} days`,
+      short: { title: "Ask Uber Eats to pay more of each free item", sub: `It paid ${p(was)} until ${dayRange(byDay[at - 1].date, byDay[at - 1].date)}, ${p(is)} since`, note: "Paid extra" },
     });
   }
   return out;
@@ -96,6 +111,19 @@ export function smallChecks(data: StorePayouts): Check[] {
   if (payouts) out.push({ ok: payouts.matched === payouts.count, title: "DoorDash payouts against its own orders", text: `${payouts.matched} of ${payouts.count} store payouts from ${dayRange(payouts.from, payouts.to)} match.`, amount: usd(payouts.paid) });
   if (inPos) out.push({ ok: inPos.found >= inPos.orders * 0.99, title: `${inPos.store}'s delivery orders are also in Toast`, text: `${inPos.found.toLocaleString("en-US")} of ${inPos.orders.toLocaleString("en-US")} orders were found${inPos.found < inPos.orders ? `, ${inPos.orders - inPos.found} were not` : ""}.`, amount: "" });
   return out;
+}
+
+/** Where a store gives up the most against the others: the app and cost furthest over their share of sales. */
+export function costsMost(mine: PayoutLine[], every: PayoutLine[]): { app: string; key: "commission" | "promos" | "ads" | "refunds" | "other"; label: string } | null {
+  const [s, all] = [addUp(mine), addUp(every)];
+  if (!(s.sales > 0 && all.sales > 0)) return null;
+  const labels = { commission: "commission", promos: "offers", ads: "ads", refunds: "refunds", other: "other fees" } as const;
+  const gaps = [...new Set(mine.map((l) => l.app))].flatMap((app) => {
+    const [x, y] = [addUp(mine.filter((l) => l.app === app)), addUp(every.filter((l) => l.app === app))];
+    return (Object.keys(labels) as (keyof typeof labels)[]).map((key) => ({ app, key, label: labels[key], gap: -x[key] / s.sales + y[key] / all.sales }));
+  });
+  const top = gaps.sort((a, b) => b.gap - a.gap)[0];
+  return top && top.gap >= 0.005 ? top : null;
 }
 
 /** Sales against the same weekdays in the 28 days before, as a share up or down. Holidays are left out. Null without enough days. */

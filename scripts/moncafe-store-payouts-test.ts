@@ -5,7 +5,7 @@ import { posAgainstApps } from "../src/lib/moncafe/storePos";
 import { payoutsSaid, posSaid, withSampleNote } from "../src/lib/moncafe/server/agent";
 import { addOffers, addUp, noSums, payoutShare, plusDays, underLimit, type Extras, type PayoutApp } from "../src/lib/moncafe/storePayouts";
 import { alertsBetween, dailyAlerts, weeklyErrors, weeklyPayouts, weeklyPromos } from "../src/lib/moncafe/storeReports";
-import { againstUsual, aroundOffer, findings, smallChecks } from "../src/lib/moncafe/storeFindings";
+import { costsMost, offerRows, paidBack, againstUsual, aroundOffer, findings, smallChecks } from "../src/lib/moncafe/storeFindings";
 import { OWN_DASHES, ownDashes } from "../src/lib/mvp3/accounts";
 import { CUSTOMER_AGENTS, piecesFor } from "../src/lib/moncafe/customer";
 import { sendingSteps } from "../src/lib/moncafe/access";
@@ -115,6 +115,19 @@ ok("payouts and orders that don't all match are to ask, not matched", smallCheck
 ok("the cheaper rate is something to ask about", findings(odd)[0]?.title === "A pays a lower commission than your other stores", findings(odd));
 const ranOffer = { ...flat, stores: [{ name: "A", franchise: false }], offers: Array.from({ length: 7 }, (_, i) => ({ ...o("item", 10000, 900, 2), kind: "bogo" as const, date: plusDays("2026-09-20", i) })) };
 ok("an offer's week against the ones around it", aroundOffer(ranOffer)?.stores[0].before.sales === 420000 && aroundOffer(ranOffer)?.rest === null && aroundOffer(flat) === null, aroundOffer(ranOffer));
+
+// What an offer brought back for each $1, after food.
+const nc = { ...flat, lines: [day("2026-10-01", "A", "DoorDash", 100000, 80000)].map((l) => ({ ...l, commission: -20000, paid: 80000 })), offers: [{ date: "2026-10-01", store: "A", kind: "newCustomer" as const, orders: 100, sales: 50000, cost: 10000, fees: 0, newCustomers: 80, customers: 100 }] };
+const ncBack = paidBack(nc);
+ok("new customers only, less commission and food", ncBack.length === 1 && Math.round(ncBack[0].back) === 50000 - 10000 - 8000 - 12000 && Math.round(ncBack[0].steps.reduce((n, s) => n + s.amount, 0)) === Math.round(ncBack[0].back), ncBack);
+ok("a higher food cost brings back less", Math.round(paidBack(nc, 50)[0].back) === 12000 && Math.round(paidBack({ ...nc, foodPct: 50 })[0].back) === 12000);
+ok("no other stores to compare with: buy one, get one isn't rated", paidBack(ranOffer).length === 0);
+const ncRows = offerRows({ ...nc, lines: nc.lines.map((l) => ({ ...l, promos: -15000 })) }, () => true);
+ok("every offer, and the part no report explains, add up to the app's cost", ncRows.map((r) => `${r.name} ${r.cost}`).join() === "New customer discount 10000,Other offers 5000", ncRows);
+const lost = { ...flat, checks: { inPos: { store: "A", orders: 9, found: 9, missing: [{ date: "2026-10-09", app: "Grubhub" as const, amount: 4000 }, { date: "2026-10-10", app: "Grubhub" as const, amount: 6000 }] } } };
+ok("orders in the POS but not the payouts are first to ask about", findings(lost)[0]?.short.title === "Ask Grubhub about 2 orders" && findings(lost)[0].amount === "$100" && /cancelled/.test(findings(lost)[0].why), findings(lost));
+const dear = [day("2026-10-01", "A", "DoorDash", 10000, 5000), day("2026-10-01", "B", "DoorDash", 10000, 9000)].map((l, i) => ({ ...l, commission: 0, promos: 0, ads: i ? -1000 : -5000, refunds: 0, other: 0 }));
+ok("where a store gives up the most", costsMost(dear.slice(0, 1), dear)?.label === "ads" && costsMost(dear.slice(1), dear) === null);
 
 // One agent, one dashboard: it appears once that agent has run, and another agent can't fill it.
 const ran = (skillId: string, id?: string) => ({ state: { skillId, ...(id && { dashboard: { id } }) } });

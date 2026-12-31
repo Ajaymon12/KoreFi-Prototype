@@ -13,12 +13,13 @@ type Packed = [string, string, PayoutApp, number, ...number[]];
 /** date, store, kind, then OFFER_SUMS in order. */
 type PackedOffer = [string, string, OfferKind, ...number[]];
 type StoresMeta = { stores: PayoutStore[]; /** The app's name for a store → ours. */ names: Record<string, string> };
-type Saved = { id: string; name: string; meta: { lines?: Packed[]; offers?: PackedOffer[]; extras?: Extras; checks?: Checks } & Partial<StoresMeta> };
+type Saved = { id: string; name: string; meta: { foodPct?: number; lines?: Packed[]; offers?: PackedOffer[]; extras?: Extras; checks?: Checks } & Partial<StoresMeta> };
 
 const STORES = "stores";
 const OFFERS = "offers";
 const EXTRAS = "extras";
 const CHECKS = "checks";
+const FOOD = "food";
 // The stores' POS orders sit beside these, but server/storePos keeps them: new payout reports don't touch them.
 const saved = () => db.select<Saved>("mc_connections", { piece: `eq.${PAYOUTS_PIECE}`, name: `neq.${POS_ROW}`, order: "name.asc" });
 const pack = (l: PayoutLine): Packed => [l.date, l.store, l.app, l.orders, ...MONEY.map((k) => l[k])];
@@ -44,7 +45,7 @@ export async function storePayouts(): Promise<StorePayouts | null> {
     l.ads += fee;
     l.promos -= fee;
   }
-  return { lines, stores, offers, extras: rows.find((r) => r.name === EXTRAS)?.meta.extras, checks: rows.find((r) => r.name === CHECKS)?.meta.checks, from, to };
+  return { lines, stores, offers, extras: rows.find((r) => r.name === EXTRAS)?.meta.extras, checks: rows.find((r) => r.name === CHECKS)?.meta.checks, foodPct: rows.find((r) => r.name === FOOD)?.meta.foodPct, from, to };
 }
 
 /** A report's store name → ours. One nobody has matched stops the import, so no store's money goes missing. */
@@ -73,6 +74,15 @@ export async function keepOffers(files: { name: string; text: string }[]): Promi
   return { lines: offers.length };
 }
 
+/** Keeps what food costs, as a % of menu price. The offers' "back per $1" uses it. */
+export async function keepFoodPct(value: unknown): Promise<number> {
+  const pct = Math.round(Number(value) * 10) / 10;
+  if (typeof value !== "number" || !(pct >= 5 && pct <= 80)) throw new FileError("Food cost has to be between 5% and 80% of menu price.");
+  if (isDemoOrg()) throw new FileError("Mon' Cafe's food cost is in its Costs settings.");
+  await put(await saved(), FOOD, { foodPct: pct });
+  return pct;
+}
+
 /** Replaces the checks: the files beside the payout reports, one store's POS orders among them. The payouts come first. */
 export async function keepChecks(files: { name: string; text: string }[], payouts: { name: string; text: string }[], posStore: string, from: string, to: string): Promise<Checks> {
   if (isDemoOrg()) throw new FileError("Mon' Cafe's payouts are sample data.");
@@ -96,6 +106,6 @@ export async function keepPayouts(files: { name: string; text: string }[], given
   await put(old, STORES, given);
   await put(old, EXTRAS, { extras });
   for (const [m, ls] of months) await put(old, m, { lines: ls.map(pack) });
-  for (const r of old) if (![STORES, OFFERS, EXTRAS, CHECKS].includes(r.name) && !months.has(r.name)) await db.remove("mc_connections", r.id);
+  for (const r of old) if (![STORES, OFFERS, EXTRAS, CHECKS, FOOD].includes(r.name) && !months.has(r.name)) await db.remove("mc_connections", r.id);
   return { lines: lines.length, days: new Set(lines.map((l) => l.date)).size };
 }

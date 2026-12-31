@@ -41,6 +41,8 @@ type Props = {
   actions?: React.ReactNode;
   /** Docked only: the children draw the whole card, and the footer stays in view at the bottom. `title` still names it. */
   plain?: boolean;
+  /** Docked only: no toolbar. The card has the title, its meta line and the close button on top, and scrolls under them. */
+  simple?: boolean;
   children: React.ReactNode;
 };
 
@@ -92,7 +94,7 @@ export function DetailDrawer(props: Props) {
 }
 
 /** Docked: renders into the DockArea slot beside the page. */
-function DockedPanel({ open, onClose, eyebrow, title, meta, onPrev, onNext, footer, icon: Icon, status, permalink, bar, actions, plain, children }: Props) {
+function DockedPanel({ open, onClose, eyebrow, title, meta, onPrev, onNext, footer, icon: Icon, status, permalink, bar, actions, plain, simple, children }: Props) {
   const dock = useDock()!;
   const id = useId();
   const closeBtn = useRef<HTMLButtonElement>(null);
@@ -153,6 +155,22 @@ function DockedPanel({ open, onClose, eyebrow, title, meta, onPrev, onNext, foot
         "max-lg:fixed max-lg:inset-x-2 max-lg:top-[54px] max-lg:bottom-2 max-lg:z-40 max-lg:w-auto max-lg:min-w-0 max-lg:rounded-large max-lg:border max-lg:shadow-[0_8px_32px_rgb(0_0_0/0.12)]",
       )}
     >
+      {simple ? (
+        <div className="flex min-h-0 flex-1 p-3">
+          <div className="flex min-w-0 flex-1 flex-col overflow-hidden rounded-large border border-(--color-border-default) bg-(--color-background-secondary) shadow-[0_1px_2px_rgb(0_0_0/0.04),0_4px_16px_rgb(0_0_0/0.05)]">
+            <header className="flex items-start gap-2 border-b border-(--color-border-default) py-3 pr-3 pl-4">
+              <div className="min-w-0 flex-1">
+                <h2 className="text-body-lg leading-6 text-(--color-text-primary)">{title}</h2>
+                {meta && <p className="text-body-sm text-(--color-text-secondary)">{meta}</p>}
+              </div>
+              <PrevNext onPrev={onPrev} onNext={onNext} />
+              <button ref={closeBtn} type="button" aria-label="Close details" title="Close  Esc" onClick={onClose} className={navBtn}><X className="size-4" /></button>
+            </header>
+            <div className="min-h-0 flex-1 overflow-y-auto p-5">{children}</div>
+          </div>
+        </div>
+      ) : (
+      <>
       {/* Toolbar: step through rows and copy the link on the left; open in a new tab, expand, close on the right. */}
       <div className="flex h-14 shrink-0 items-center justify-between gap-2 px-4">
         <div className="flex items-center gap-1.5">
@@ -211,6 +229,8 @@ function DockedPanel({ open, onClose, eyebrow, title, meta, onPrev, onNext, foot
           {footer && <footer className="border-t border-(--color-border-default) px-6 py-3.5">{footer}</footer>}
         </div>
       </div>
+      )}
+      </>
       )}
     </aside>,
     dock.slot,

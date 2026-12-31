@@ -40,7 +40,7 @@ function reworded(p: Piece, o: Op): Op {
   return { ...o, ...(w?.blurb && { blurb: w.blurb }), props: o.props.filter((x) => !HIDDEN_PROPS.has(x.key)).map((x) => (w?.hints?.[x.key] ? { ...x, hint: w.hints[x.key] } : x)) };
 }
 /** One for each agent: `dash-<value>` in lib/mvp3/accounts OWN_DASHES. */
-const OWN_BOARDS = [{ value: "stores", label: "Store payouts" }, { value: "offers", label: "Offers and ads" }, { value: "alerts", label: "Unusual days" }];
+const OWN_BOARDS = [{ value: "stores", label: "Payout reconciliation" }, { value: "offers", label: "Promos" }, { value: "alerts", label: "Unusual days" }];
 /** KoreFi steps that read what only a customer has: their stores' payout reports. */
 const OWN_STEPS: Op[] = [
   { name: "get_store_payouts", title: "Get Store Payouts", blurb: "The last full week in your delivery payout reports: the share of sales each store was paid, the stores under 60% and the biggest drop.", props: [] },

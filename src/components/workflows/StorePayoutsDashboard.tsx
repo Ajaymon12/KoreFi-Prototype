@@ -1,229 +1,211 @@
 "use client";
-// What the delivery apps paid each store. The answer first (PayoutSummary), then every store, lowest payout first, with what
-// was taken off it; then what to ask the apps. The rest is folded away. A store opens in the side panel (StorePanel), from its
-// row or a link (?store=). The Payout agent's dashboard.
+// Payout reconciliation, the Payout agent's dashboard: three cards (PayoutCards), then every store, lowest payout first. "Show each app"
+// puts the apps side by side. A store opens in the side panel (StorePanel), from its row or a link (?store=).
 import { useMemo, useState } from "react";
 import { useSearchParams } from "next/navigation";
-import { ArrowDown, ArrowRight, ArrowUp } from "lucide-react";
-import { rowCls, strongRow } from "@/components/finance/reportParts";
-import { Segmented } from "@/components/finance/parts";
-import { PickOne } from "@/components/mvp3/controls";
+import { ChevronRight } from "lucide-react";
+import { grid, rowCls, strongRow } from "@/components/finance/reportParts";
 import { inset } from "@/components/mvp3/pageParts";
-import { addUp, before, dayRange, PAYOUT_APPS, PAYOUT_LIMIT, payoutShare, share, underLimit, weeksIn, type MoneyKey, type PayoutApp, type PayoutLine, type PayoutSums, type StorePayouts } from "@/lib/moncafe/storePayouts";
-import { cn } from "@/lib/utils";
+import { Switch } from "@/components/shadcn/switch";
 import { againstUsual } from "@/lib/moncafe/storeFindings";
-import { Bar, LIMIT, PayoutSummary, unpaidIn } from "./PayoutSummary";
-import { SmallCharges, ToAsk } from "./StoreChecks";
+import { addUp, before, PAYOUT_APPS, payoutShare, share, underLimit, weeksIn, type PayoutApp, type PayoutLine, type PayoutSums, type StorePayouts } from "@/lib/moncafe/storePayouts";
+import { cn } from "@/lib/utils";
+import { PayoutCards } from "./PayoutCards";
 import { StorePage, useStoreFilters } from "./StorePage";
-import { StorePanel } from "./StorePanel";
-import { FromSales, WeekByWeek } from "./StorePayoutTables";
-import { count, FigureTable, num, pct, quiet, upDown, usd } from "./storePayoutParts";
+import { AppLabel, farDown, OrdersPanel, StorePanel } from "./StorePanel";
+import { count, FigureTable, num, pct, quiet, red, SortHead, upDown, usd, usd2, type Sort } from "./storePayoutParts";
 
-/** `apps`: each app's payout next to the others. `costs`: what was taken off between sales and payout. `orders`: orders, what one pays, and sales against usual. */
-type View = "costs" | "apps";
-type ColKey = MoneyKey | "payout" | "usual" | PayoutApp;
-type Col = { key: ColKey; label: string };
-/** Payout comes first in both: it's what a store is judged on, and on a phone the later columns are off screen. */
-const PAYOUT: Col = { key: "payout", label: "Paid to store" };
-const COLS: Record<View, Col[]> = {
-  costs: [PAYOUT, { key: "sales", label: "Sales" }, { key: "promos", label: "Promos" }, { key: "commission", label: "Commission" }, { key: "ads", label: "Ads" }, { key: "usual", label: "Sales against usual" }],
-  apps: [PAYOUT, ...PAYOUT_APPS.map((a) => ({ key: a, label: a })), { key: "sales", label: "Sales" }],
-};
-const isApp = (k: string): k is PayoutApp => (PAYOUT_APPS as readonly string[]).includes(k);
-type SortKey = ColKey | "store";
-type Sort = { key: SortKey; up: boolean };
+type Key = "store" | "sales" | "promos" | "commission" | "ads" | "payout" | "each" | "usual" | `${PayoutApp}|${"sales" | "payout" | "each"}`;
 /** Lowest payout first. */
-const WORST: Sort = { key: "payout", up: true };
-export type Row = { store: string; franchise: boolean | null; now: PayoutSums; was: PayoutSums | null; /** Every day there is, for the weeks. */ lines: PayoutLine[]; /** The period's. */ nowLines: PayoutLine[]; /** Sales against the same weekdays just before. */ usual: number | null };
+const WORST: Sort<Key> = { key: "payout", up: true };
+export type Row = { store: string; franchise: boolean | null; now: PayoutSums; /** Every day there is, for the weeks. */ lines: PayoutLine[]; /** The period's. */ nowLines: PayoutLine[]; /** Sales against the same weekdays just before. */ usual: number | null };
 
 const within = (l: PayoutLine, p: { from: string; to: string }) => l.date >= p.from && l.date <= p.to;
-const ofApp = (lines: PayoutLine[], a: PayoutApp) => addUp(lines.filter((l) => l.app === a));
-const valueOf = (r: Row, k: Exclude<SortKey, "store">) => (k === "usual" ? r.usual : k === "payout" ? payoutShare(r.now) : isApp(k) ? payoutShare(ofApp(r.nowLines, k)) : Math.abs(r.now[k]));
+const perOrder = (s: PayoutSums) => (s.orders > 0 ? s.paid / s.orders : null);
+const part = (s: PayoutSums, k: string) => (k === "sales" ? s.sales : k === "payout" ? payoutShare(s) : perOrder(s));
+function valueOf(r: Row, k: Exclude<Key, "store">) {
+  if (k.includes("|")) {
+    const [app, x] = k.split("|");
+    const s = addUp(r.nowLines.filter((l) => l.app === app));
+    return s.sales > 0 ? part(s, x) : null;
+  }
+  return k === "usual" ? r.usual : k === "promos" || k === "commission" || k === "ads" ? Math.abs(r.now[k]) : part(r.now, k);
+}
 /** Rows without a figure in that column go last either way. */
-function inOrder(a: Row, b: Row, { key, up }: Sort) {
+function inOrder(a: Row, b: Row, { key, up }: Sort<Key>) {
   if (key === "store") return a.store.localeCompare(b.store) * (up ? 1 : -1);
   const [x, y] = [valueOf(a, key), valueOf(b, key)];
   return x === null || y === null ? Number(x === null) - Number(y === null) : (x - y) * (up ? 1 : -1);
 }
 
-export function StorePayoutsDashboard({ data }: { data: StorePayouts }) {
-  const { period, group, stores, filters } = useStoreFilters(data);
-  const [app, setApp] = useState<PayoutApp | "all">("all");
-  const [picked, setView] = useState<View>("costs");
-  const [sort, setSort] = useState<Sort>(WORST);
-  const [open, setOpen] = useState<string | null>(useSearchParams().get("store"));
+const ORDERS = "orders";
 
-  // One app has nothing to go beside, so it shows its costs.
-  const view = app !== "all" && picked === "apps" ? "costs" : picked;
-  const cols = COLS[view];
-  const sorted = sort.key === "store" || cols.some((c) => c.key === sort.key) ? sort : WORST;
+export function StorePayoutsDashboard({ data }: { data: StorePayouts }) {
+  const { period, stores, app, filters, appFilter } = useStoreFilters(data, true);
+  const [each, setEach] = useState(false);
+  const [sort, setSort] = useState<Sort<Key>>(WORST);
+  /** A store's name, or the orders checked against the POS. */
+  const linked = useSearchParams().get("store");
+  const [open, setOpen] = useState<{ store: string } | typeof ORDERS | null>(linked ? { store: linked } : null);
+
+  // One app has nothing to go beside.
+  const byApp = each && app === "all";
+  const sorted = sort.key.includes("|") !== byApp && sort.key.includes("|") ? WORST : sort;
   const prev = before(period, data.from);
   const lines = useMemo(() => data.lines.filter((l) => app === "all" || l.app === app), [data, app]);
-
   const rows = data.stores
     .filter((s) => stores.has(s.name))
     .map((s): Row => {
       const mine = lines.filter((l) => l.store === s.name);
       const nowLines = mine.filter((l) => within(l, period));
-      return { store: s.name, franchise: s.franchise, lines: mine, nowLines, now: addUp(nowLines), was: prev && addUp(mine.filter((l) => within(l, prev))), usual: againstUsual(mine, period.from, period.to, data.from) };
+      return { store: s.name, franchise: s.franchise, lines: mine, nowLines, now: addUp(nowLines), usual: againstUsual(mine, period.from, period.to, data.from) };
     })
     .filter((r) => r.now.orders > 0 || r.now.paid !== 0)
     .sort((a, b) => inOrder(a, b, sorted));
-  const at = rows.findIndex((r) => r.store === open);
-  const total = addUp(rows.map((r) => r.now));
-  const was = prev && addUp(rows.flatMap((r) => (r.was ? [r.was] : [])));
-  const under = rows.filter((r) => underLimit(payoutShare(r.now))).length;
-  const days = prev && `the ${Math.round((Date.parse(period.to) - Date.parse(period.from)) / 86_400_000) + 1} days before`;
-
   const inRows = new Set(rows.map((r) => r.store));
-  const usualAll = againstUsual(lines.filter((l) => inRows.has(l.store)), period.from, period.to, data.from);
+  const shown = rows.flatMap((r) => r.nowLines);
+  const kept = lines.filter((l) => inRows.has(l.store));
+  const at = open && open !== ORDERS ? rows.findIndex((r) => r.store === open.store) : -1;
   // DoorDash's only, so not with another app picked.
-  const owed = app === "all" || app === "DoorDash" ? unpaidIn(data, period.from, period.to, (x) => inRows.has(x)) : 0;
+  const owed = app === "all" || app === "DoorDash" ? (data.extras?.unpaid ?? []).filter((x) => inRows.has(x.store) && x.date >= period.from && x.date <= period.to).reduce((n, x) => n + x.amount, 0) : 0;
+  const inPos = data.checks?.inPos && app === "all" && inRows.has(data.checks.inPos.store) ? data.checks.inPos : undefined;
+  // Beside an open panel, what the apps took is in the panel.
+  const costs = !open;
+  const go = (n: number) => rows[n] && (() => setOpen({ store: rows[n].store }));
+  const head = { sort: sorted, onSort: setSort };
+  const apps = PAYOUT_APPS.filter((a) => shown.some((l) => l.app === a));
 
   return (
     <StorePage
-      title="Store payouts"
+      title="Payout reconciliation"
       filters={
         <>
           {filters}
-          <PickOne<PayoutApp | "all"> raised label="Delivery app" hideLabel value={app} onChange={setApp} options={[{ value: "all", label: "All apps" }, ...PAYOUT_APPS.map((a) => ({ value: a, label: a }))]} />
+          {appFilter}
+          {app === "all" && (
+            <label className="kf-button ml-auto flex h-9 cursor-pointer items-center gap-2 rounded-medium px-3 text-body-md text-(--color-text-primary)">
+              Show each app
+              <Switch checked={each} onCheckedChange={setEach} className="data-[state=checked]:bg-(--color-primary)" />
+            </label>
+          )}
         </>
       }
     >
-          {rows.length === 0 ? (
-            <p className="py-10 text-center text-body-md text-(--color-text-secondary)">No orders here for these choices. Try another app, period or group of stores.</p>
-          ) : (
-            <div className="flex flex-col gap-6">
-              <PayoutSummary lines={rows.flatMap((r) => r.nowLines)} every={lines.filter((l) => inRows.has(l.store))} period={period} from={data.from} to={data.to} was={was} days={days} owed={owed} />
-
-              <section aria-labelledby="stores-h" className="space-y-3">
-                <div className="flex flex-wrap items-end justify-between gap-3">
-                  <div>
-                    <h2 id="stores-h" className="text-[20px] leading-7 text-(--color-text-primary)">Store by store</h2>
-                    <p className="text-body-md text-(--color-text-secondary)">{under ? <><span className="font-medium text-(--color-text-danger)">{under} of {rows.length}</span> were paid under {LIMIT} of their sales. Lowest first.</> : `Every store was paid ${LIMIT} of its sales or more.`}</p>
-                  </div>
-                  {app === "all" && <Segmented<View> label="Columns" value={view} onChange={setView} options={[{ key: "costs", label: "By cost" }, { key: "apps", label: "By app" }]} />}
-                </div>
-                <FigureTable
-                  label="Store by store"
-                  head={(name) => (
+      {rows.length === 0 ? (
+        <p className="py-10 text-center text-body-md text-(--color-text-secondary)">No orders here for these choices. Try another app, period or group of stores.</p>
+      ) : (
+        <>
+          <PayoutCards lines={shown} was={prev && addUp(kept.filter((l) => within(l, prev)))} owed={owed} inPos={inPos} onOrders={() => setOpen(open === ORDERS ? null : ORDERS)} />
+          <h2 className="text-body-lg text-(--color-text-primary)">Stores</h2>
+          <FigureTable
+            label="Stores"
+            tight={byApp}
+            over={
+              byApp
+                ? (name) => (
                     <>
-                      <SortHead k="store" label="Store" sort={sorted} onSort={setSort} className={name} />
-                      {cols.map((c) => <SortHead key={c.key} k={c.key} label={c.label} sort={sorted} onSort={setSort} />)}
-                      <th scope="col" className={cn(num, arrowCell)}><span className="sr-only">Details</span></th>
+                      <th className={name} />
+                      {apps.map((a) => <th key={a} scope="colgroup" colSpan={3} className={cn(grid, "px-3 font-normal text-(--color-text-primary)")}><span className="flex justify-center"><AppLabel app={a} /></span></th>)}
+                      <th scope="colgroup" colSpan={3} className={cn(grid, "px-3 text-left font-normal")}>All apps</th>
+                      <th className={arrowCell} />
                     </>
+                  )
+                : undefined
+            }
+            head={(name) => (
+              <>
+                <SortHead<Key> k="store" label="Store" low className={name} {...head} />
+                {byApp ? (
+                  [...apps.map((a) => `${a}|` as const), "" as const].flatMap((a) => [
+                    <SortHead<Key> key={`${a}sales`} k={`${a}sales` as Key} label="App sales" {...head} />,
+                    <SortHead<Key> key={`${a}payout`} k={`${a}payout` as Key} label="Paid to you" low {...head} />,
+                    <SortHead<Key> key={`${a}each`} k={`${a}each` as Key} label="Per order" low {...head} />,
+                  ])
+                ) : (
+                  <>
+                    <SortHead<Key> k="sales" label="App sales" {...head} />
+                    {costs && <><SortHead<Key> k="promos" label="Offers" {...head} /><SortHead<Key> k="commission" label="Commission" {...head} /><SortHead<Key> k="ads" label="Ads" {...head} /></>}
+                    <SortHead<Key> k="payout" label="Paid to you" low {...head} />
+                    <SortHead<Key> k="each" label="Payout per order" low {...head} />
+                    <SortHead<Key> k="usual" label="Sales against usual" low {...head} />
+                  </>
+                )}
+                <th scope="col" className={arrowCell}><span className="sr-only">Details</span></th>
+              </>
+            )}
+          >
+            {(name) => {
+              const figures = (ls: PayoutLine[], s: PayoutSums, usual: number | null) =>
+                byApp ? [...apps.map((a) => addUp(ls.filter((l) => l.app === a))), s].map((x, i) => <Three key={i} s={x} />) : <Figures s={s} usual={usual} costs={costs} />;
+              return (
+                <>
+                  {rows.length > 1 && (
+                    <tr className={cn(rowCls, strongRow, "font-medium")}>
+                      <th scope="row" className={cn(name, "font-medium")}>All {rows.length} stores</th>
+                      {figures(shown, addUp(shown), againstUsual(kept, period.from, period.to, data.from))}
+                      <td className={cn(arrowCell, "bg-(--gray-200)")} />
+                    </tr>
                   )}
-                >
-                  {(name) => (
-                    <>
-                      {rows.length > 1 && (
-                        <tr className={cn(rowCls, strongRow)}>
-                          <th scope="row" className={cn(name, "font-medium")}>All {rows.length} stores</th>
-                          <Figures s={total} lines={rows.flatMap((r) => r.nowLines)} cols={cols} usual={usualAll} />
-                          <td className={cn(num, arrowCell, "bg-(--gray-200) group-hover/row:bg-(--gray-300)")} />
-                        </tr>
-                      )}
-                      {rows.map((r) => {
-                        const on = open === r.store;
-                        return (
-                          <tr key={r.store} onClick={() => setOpen(on ? null : r.store)} className={cn(rowCls, "cursor-pointer", on && "[&>*]:bg-(--color-neutral-light)")}>
-                            <th scope="row" className={cn(name, "font-medium")}>
-                              {r.store}
-                              {r.franchise && group === "all" && <span className={cn(quiet, "block font-normal")}>Franchise</span>}
-                            </th>
-                            <Figures s={r.now} lines={r.nowLines} cols={cols} usual={r.usual} />
-                            <td className={cn(num, arrowCell)}>
-                              <button type="button" aria-label={`${r.store}, details`} title="Details" aria-expanded={on} onClick={(e) => { e.stopPropagation(); setOpen(on ? null : r.store); }} className={cn("grid size-9 place-items-center text-(--color-text-secondary) hover:text-(--color-text-primary)", inset)}>
-                                <ArrowRight aria-hidden className="size-4" />
-                              </button>
-                            </td>
-                          </tr>
-                        );
-                      })}
-                    </>
-                  )}
-                </FigureTable>
-                <p className={quiet}>The line on each bar is {LIMIT}. Sales against usual compares with the same weekdays in the 4 weeks before, without holidays; red is 20% down or more.</p>
-              </section>
-
-              {at >= 0 && (
-                <StorePanel
-                  row={rows[at]}
-                  all={total}
-                  period={period}
-                  weeks={weeksIn(data.from, data.to)}
-                  channels={data.checks?.channels?.store === rows[at].store ? data.checks.channels.days : undefined}
-                  place={`${at + 1} of ${rows.length}`}
-                  onClose={() => setOpen(null)}
-                  onPrev={at > 0 ? () => setOpen(rows[at - 1].store) : undefined}
-                  onNext={at < rows.length - 1 ? () => setOpen(rows[at + 1].store) : undefined}
-                />
-              )}
-
-              <ToAsk data={data} about="payouts" />
-              <section aria-labelledby="more-h" className="space-y-3">
-                <h2 id="more-h" className="text-subtitle-lg font-normal text-(--color-text-primary)">More detail</h2>
-                <div className="kf-surface overflow-hidden">
-                  <FromSales lines={rows.flatMap((r) => r.nowLines)} owed={owed} />
-                  <WeekByWeek lines={lines.filter((l) => inRows.has(l.store))} period={period} from={data.from} to={data.to} />
-                  <SmallCharges data={data} />
-                </div>
-              </section>
-
-              <div className="space-y-1 [&>p]:text-body-sm [&>p]:text-(--color-text-secondary)">
-                <p>Payout % is the share of sales the app paid the store, after commission, promos, ads, refunds and other fees. Sales are before tax and discounts. Promos are the discounts the store paid for, with the apps&apos; fees for running them.</p>
-                <p>From the DoorDash, Uber Eats and Grubhub payout reports, {dayRange(data.from, data.to)}. {owed > 0 ? "DoorDash hadn't paid for its newest orders when they were made." : "The newest orders may not have been paid out yet."}</p>
-              </div>
-            </div>
-          )}
+                  {rows.map((r, i) => (
+                    <tr key={r.store} onClick={() => setOpen(at === i ? null : { store: r.store })} className={cn(rowCls, "cursor-pointer", at === i && "[&>*]:bg-(--brand-200)")}>
+                      <th scope="row" className={name}>{r.store}</th>
+                      {figures(r.nowLines, r.now, r.usual)}
+                      <OpenCell label={r.store} on={at === i} onOpen={() => setOpen(at === i ? null : { store: r.store })} />
+                    </tr>
+                  ))}
+                </>
+              );
+            }}
+          </FigureTable>
+          {at >= 0 && <StorePanel row={rows[at]} every={shown} period={period} weeks={weeksIn(data.from, data.to)} checks={data.checks} onClose={() => setOpen(null)} onPrev={go(at - 1)} onNext={go(at + 1)} />}
+          {open === ORDERS && inPos && <OrdersPanel inPos={inPos} payouts={data.checks?.payouts} others={data.stores.length - 1} from={data.from} to={data.to} onClose={() => setOpen(null)} />}
+        </>
+      )}
     </StorePage>
   );
 }
 
-function SortHead({ k, label, sort, onSort, className }: { k: SortKey; label: string; sort: Sort; onSort: (s: Sort) => void; /** The names' column. */ className?: string }) {
-  const on = sort.key === k;
-  const Arrow = sort.up ? ArrowUp : ArrowDown;
+/** The last column: opens the row, and stays in view while the figures scroll sideways. */
+export const arrowCell = cn(grid, "sticky right-0 w-10 bg-(--color-background-secondary) p-0 group-hover/row:bg-(--gray-200)");
+export function OpenCell({ label, on, onOpen }: { label: string; on: boolean; onOpen: () => void }) {
   return (
-    <th scope="col" aria-sort={on ? (sort.up ? "ascending" : "descending") : "none"} className={cn(className ?? num, "p-0 font-normal text-(--color-text-secondary)")}>
-      <button type="button" onClick={() => onSort({ key: k, up: on ? !sort.up : k === "store" || k === "payout" || isApp(k) })} className={cn("inline-flex h-9 w-full items-center gap-1 px-3 hover:text-(--color-text-primary)", !className && "justify-end", on && "text-(--color-text-primary)", inset)}>
-        {label}
-        {on && <Arrow aria-hidden className="size-3.5" />}
+    <td className={arrowCell}>
+      <button type="button" aria-label={`${label}, details`} aria-expanded={on} onClick={(e) => { e.stopPropagation(); onOpen(); }} className={cn("mx-auto grid size-9 place-items-center text-(--color-text-secondary) hover:text-(--color-text-primary)", inset)}>
+        <ChevronRight aria-hidden className="size-4" />
       </button>
-    </th>
+    </td>
   );
 }
 
-/** The last column: opens the store's panel, and stays in view while the figures scroll sideways. */
-const arrowCell = "sticky right-0 w-9 bg-(--color-background-secondary) p-0 shadow-[-1px_0_0_var(--gray-400)] group-hover/row:bg-(--gray-200)";
-
-/** A row's figures: the dollars, with their share of sales under them. Payout is the other way round, since the share is what's judged. */
-function Figures({ s, lines, cols, usual = null }: { s: PayoutSums; lines: PayoutLine[]; cols: Col[]; usual?: number | null }) {
-  return cols.map((c) => {
-    const app = isApp(c.key) ? ofApp(lines, c.key) : null;
-    const [top, under, bad] =
-      c.key === "payout"
-        ? [pct(payoutShare(s)), usd(s.paid), underLimit(payoutShare(s))]
-        : app
-          ? [pct(payoutShare(app)), app.sales > 0 ? usd(app.paid) : null, underLimit(payoutShare(app))]
-          : c.key === "usual"
-            ? // 20% down is worth a look; less than that is a normal week.
-              [upDown(usual), null, usual !== null && Math.round(usual * 100) <= -20]
-            : c.key === "sales"
-              ? [usd(s.sales), `${count(s.orders)} orders`, false]
-              : [usd(s[c.key as MoneyKey]), pct(share(Math.abs(s[c.key as MoneyKey]), s)), false];
-    return (
-      <td key={c.key} className={cn(num, "py-2")}>
-        <span className="flex items-center justify-end gap-4">
-          {c.key === "payout" && <Bar of={payoutShare(s) ?? 0} at={PAYOUT_LIMIT} className="hidden w-20 sm:block" />}
-          <span className={cn(c.key === "payout" && "min-w-14")}>
-            <span className={cn("block", c.key === "payout" && "text-body-lg font-medium", bad && "text-(--color-text-danger)")}>
-              {top}
-              {bad && c.key !== "usual" && <span className="sr-only">, under {LIMIT}</span>}
-            </span>
-            {under && <span className={cn("block", quiet)}>{under}</span>}
-          </span>
-        </span>
-      </td>
-    );
-  });
+/** A figure with a quiet one under it. */
+export function Two({ top, under, bad }: { top: string; under?: string | null; bad?: boolean }) {
+  return (
+    <td className={cn(num, "py-2")}>
+      <span className={cn("block", bad && red)}>{top}{bad && <span className="sr-only">, low</span>}</span>
+      {under && <span className={cn("block font-normal", quiet)}>{under}</span>}
+    </td>
+  );
+}
+function Three({ s }: { s: PayoutSums }) {
+  if (!s.orders && !s.sales) return <><td className={num}>–</td><td className={num}>–</td><td className={num}>–</td></>;
+  const each = perOrder(s);
+  return (
+    <>
+      <Two top={usd(s.sales)} under={`${count(s.orders)} orders`} />
+      <Two top={pct(payoutShare(s))} under={usd(s.paid)} bad={underLimit(payoutShare(s))} />
+      <Two top={each === null ? "–" : usd2(each)} />
+    </>
+  );
+}
+function Figures({ s, usual, costs }: { s: PayoutSums; usual: number | null; costs: boolean }) {
+  const each = perOrder(s);
+  return (
+    <>
+      <Two top={usd(s.sales)} under={`${count(s.orders)} orders`} />
+      {costs && (["promos", "commission", "ads"] as const).map((k) => <Two key={k} top={usd(s[k])} under={pct(share(-s[k], s))} />)}
+      <Two top={pct(payoutShare(s))} under={usd(s.paid)} bad={underLimit(payoutShare(s))} />
+      <Two top={each === null ? "–" : usd2(each)} />
+      <Two top={upDown(usual)} bad={farDown(usual)} />
+    </>
+  );
 }

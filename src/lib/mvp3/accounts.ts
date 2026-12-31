@@ -63,8 +63,8 @@ export const DATA_ACCOUNT = ACCOUNTS[0];
  *  uploaded sales, so it's there before any payout reports are. */
 export const STORES_DASH = "dash-stores";
 export const OWN_DASHES = [
-  { id: STORES_DASH, workflow: "payouts", title: "Store payouts", about: "What the delivery apps paid each store, and what they kept." },
-  { id: "dash-offers", workflow: "promo", title: "Offers and ads", about: "What offers and ads cost, and which offers cost the least for their sales." },
+  { id: STORES_DASH, workflow: "payouts", title: "Payout reconciliation", about: "What the delivery apps paid each store, and what they kept." },
+  { id: "dash-offers", workflow: "promo", title: "Promos", about: "What offers and ads cost, and which offers cost the least for their sales." },
   { id: "dash-alerts", workflow: "alerts", title: "Unusual days", about: "Days with low sales, high ad spend or a low payout for that store." },
 ];
 /** The dashboards to show: one appears once its own agent has run, and no other agent can fill it. Without payout reports, only the first (uploaded sales). */
