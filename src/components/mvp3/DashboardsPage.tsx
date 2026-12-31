@@ -23,7 +23,7 @@ import { focusRing } from "@/components/mvp3/styles";
 // /dashboards: every dashboard the agents keep, as cards or a list. Running an agent no longer pins its dashboard;
 // the owner pins the ones they want in the sidebar from here (or from the dashboard itself).
 
-import { STORES_DASH } from "@/lib/mvp3/accounts";
+import { OWN_DASHES } from "@/lib/mvp3/accounts";
 
 type View = "cards" | "list";
 const VIEW_KEY = "kf-mvp3-dashboards-view";
@@ -39,8 +39,9 @@ const note = (d: Dashboard) =>
     ?.split("\n")
     .map((l) => l.replace(/^[\p{Extended_Pictographic}\u2796\uFE0F\s•\-–—]+/u, "").trim())
     .find(Boolean);
+const ownDash = (d: Dashboard) => OWN_DASHES.find((x) => x.id === d.id);
 /** For the list view: the note, or what the dashboard will show once it runs. */
-const about = (d: Dashboard) => (d.id === STORES_DASH ? "What the delivery apps paid each store, and what they kept." : undefined) ?? (d.board && isBuiltBoard(d.id) ? `${TEMPLATES[d.board.template].about}. ${boardScope(d.board)}` : undefined) ?? note(d) ?? "Fills in after the agent's first run";
+const about = (d: Dashboard) => ownDash(d)?.about ?? (d.board && isBuiltBoard(d.id) ? `${TEMPLATES[d.board.template].about}. ${boardScope(d.board)}` : undefined) ?? note(d) ?? "Fills in after the agent's first run";
 
 /** Open a dashboard: in its chat for accounts with a Home (like the sidebar does), else full page. */
 function useOpen() {
@@ -210,7 +211,7 @@ function Preview({ d }: { d: Dashboard }) {
 function DashCard({ d }: { d: Dashboard }) {
   const onOpen = useOpen();
   const agent = agentOf(d.agent);
-  const latest = d.id === STORES_DASH || (d.board && isBuiltBoard(d.id)) ? about(d) : note(d);
+  const latest = ownDash(d) || (d.board && isBuiltBoard(d.id)) ? about(d) : note(d);
   return (
     <li className={cn(card, "group relative flex flex-col transition-shadow hover:shadow-[0_4px_16px_-6px_rgb(0_0_0/0.12)]")}>
       <Preview d={d} />

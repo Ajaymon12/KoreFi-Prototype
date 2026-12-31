@@ -43,12 +43,14 @@ function Row({ href, mark, title, sub }: { href: string; mark: React.ReactNode; 
 
 function Glance({ data }: { data: StorePayouts }) {
   const router = useRouter();
+  const ready = useAgents().dashboards.some((d) => d.id === STORES_DASH);
   const p = periodsFor(data.from, data.to)[0];
   const lines = data.lines.filter((l) => l.date >= p.from && l.date <= p.to);
   const all = addUp(lines);
   const stores = [...new Set(lines.map((l) => l.store))].map((s) => payoutShare(addUp(lines.filter((l) => l.store === s))));
   const low = stores.filter(underLimit).length;
-  const open = { onOpen: () => router.push(`/dashboard?id=${STORES_DASH}`), hint: "By store" };
+  // The dashboard is there once the Payout agent has run.
+  const open = ready ? { onOpen: () => router.push(`/dashboard?id=${STORES_DASH}`), hint: "By store" } : {};
   return (
     <StatTiles
       caption={`Delivery payouts, ${p.label.toLowerCase()} (${dayRange(p.from, p.to)})`}
@@ -90,7 +92,8 @@ export function OwnHome() {
           )}
         </Section>
         <Section id="dash" title="Your dashboards">
-          <ul className={cn(card, "divide-y divide-(--color-border-default) overflow-hidden")}>
+          {!dashboards.length && <Note title="No dashboards yet" text="One shows up here after its agent’s first run." />}
+          <ul className={cn(card, "divide-y divide-(--color-border-default) overflow-hidden", !dashboards.length && "hidden")}>
             {dashboards.map((d) => (
               <Row key={d.id} href={`/dashboard?id=${d.id}`} mark={<span aria-hidden className="grid size-10 shrink-0 place-items-center rounded-medium bg-(--gray-300) text-(--color-text-secondary)"><LayoutGrid className="size-[18px]" /></span>} title={d.title} sub={d.updated} />
             ))}

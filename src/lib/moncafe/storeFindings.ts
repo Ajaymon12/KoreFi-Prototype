@@ -17,13 +17,14 @@ export function freeItem(data: StorePayouts, offer: boolean, keep: (x: { date: s
 /** What the free items were worth on the menu. */
 export const menuValue = (x: FreeItem) => x.cost - x.fee + x.funded;
 
-export type Finding = { app: string; title: string; why: string; ask: string; amount: string; note: string };
+export type Finding = { /** Whose dashboard it goes on. */ about: "payouts" | "offers"; app: string; title: string; why: string; ask: string; amount: string; note: string };
 
 export function findings(data: StorePayouts): Finding[] {
   const out: Finding[] = [];
   const rate = cheaperRate(data);
   if (rate)
     out.push({
+      about: "payouts",
       app: "Uber Eats",
       title: `${rate.stores.join(" and ")} ${rate.stores.length === 1 ? "pays" : "pay"} a lower commission than your other stores`,
       why: `On delivery orders it's ${rate.low[0]}%, or ${rate.low[1]}% for Uber One members. Most other stores pay ${rate.typical[0]}% and ${rate.typical[1]}%.`,
@@ -42,6 +43,7 @@ export function findings(data: StorePayouts): Finding[] {
     if (wo.orders >= 20) {
       const more = w.paid / w.orders - wo.paid / wo.orders;
       out.push({
+        about: "offers",
         app: "Uber Eats",
         title: `At ${stores.join(" and ")}, most orders get a free item`,
         why: `Such an order pays ${usd2(w.paid / w.orders)}, and one without ${usd2(wo.paid / wo.orders)}. The free item is worth about ${usd(menuValue(w) / w.orders)} on the menu. That can be fine to win a new customer, but not for someone who would order anyway.`,
@@ -65,6 +67,7 @@ export function findings(data: StorePayouts): Finding[] {
     const extra = sum(after, (d) => d.menu * was - d.funded);
     const p = (n: number) => `${Math.round(n * 100)}%`;
     out.push({
+      about: "offers",
       app: "Uber Eats",
       title: `Uber Eats pays a smaller part of each free item since ${dayRange(byDay[at].date, byDay[at].date)}`,
       why: `It paid ${p(was)} until ${dayRange(byDay[at - 1].date, byDay[at - 1].date)}, and ${p(is)} since.`,

@@ -241,7 +241,10 @@ export const mc = {
   deleteFlow: (id: string) => api<void>(`/flows/${id}`, { method: "DELETE" }),
   /** The flow's private web address (trigger: When a Web Request Arrives). */
   hookPath: (id: string) => api<{ path: string }>(`/flows/${id}/hook`),
-  runFlow: (id: string) => api<RunView>(`/flows/${id}/run`, { method: "POST" }),
+  runFlow: (id: string) => api<RunView>(`/flows/${id}/run`, { method: "POST" }).then((r) => {
+    window.dispatchEvent(new Event(FLOWS_CHANGED)); // Its dashboard may be new, or have a new summary.
+    return r;
+  }),
   /** A published version back into the draft (Versions → Restore). */
   restoreVersion: (id: string, n: number) => api<FlowView>(`/flows/${id}/versions`, { method: "POST", json: { n } }),
   /** `approve`: the sending steps the owner approved in the publish dialog (lib/moncafe/access). */

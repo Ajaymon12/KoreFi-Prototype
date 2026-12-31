@@ -1,21 +1,19 @@
 "use client";
 // What the delivery apps paid each store: every store at once, lowest payout first, with the apps side by side; then one
-// store cost by cost and week by week. The other tabs: offers and ads (StoreOffers), what to check (StoreChecks) and one
-// store's sales in every channel, when its POS orders are here (StoreChannels). One set of dates for all of them.
+// store cost by cost and week by week. Below: how sales become a payout,
+// payout % week by week, and what to ask the apps. A store opens in the side panel (StorePanel). The Payout agent's dashboard.
 import { useMemo, useState } from "react";
-import { ArrowDown, ArrowRight, ArrowUp, CalendarDays, Store } from "lucide-react";
+import { ArrowDown, ArrowRight, ArrowUp } from "lucide-react";
 import { Section, Trend } from "@/components/moncafe/board/blocks";
 import { CardTray, reportCard, rowCls, strongRow } from "@/components/finance/reportParts";
 import { Segmented } from "@/components/finance/parts";
 import { PickOne } from "@/components/mvp3/controls";
-import { inset, PageTabs, ShowAs, type Unit } from "@/components/mvp3/pageParts";
-import { PageHeader } from "@/components/shell/PageHeader";
-import { addUp, before, dayRange, PAYOUT_APPS, PAYOUT_LIMIT, payoutShare, periodsFor, share, underLimit, weeksIn, type MoneyKey, type PayoutApp, type PayoutLine, type PayoutSums, type StorePayouts } from "@/lib/moncafe/storePayouts";
+import { inset, ShowAs, type Unit } from "@/components/mvp3/pageParts";
+import { addUp, before, dayRange, PAYOUT_APPS, PAYOUT_LIMIT, payoutShare, share, underLimit, weeksIn, type MoneyKey, type PayoutApp, type PayoutLine, type PayoutSums, type StorePayouts } from "@/lib/moncafe/storePayouts";
 import { cn } from "@/lib/utils";
 import { againstUsual } from "@/lib/moncafe/storeFindings";
-import { StoreChannels } from "./StoreChannels";
-import { StoreChecks } from "./StoreChecks";
-import { StoreOffers } from "./StoreOffers";
+import { SmallCharges, ToAsk } from "./StoreChecks";
+import { StorePage, useStoreFilters } from "./StorePage";
 import { StorePanel } from "./StorePanel";
 import { FromSales, WeekByWeek } from "./StorePayoutTables";
 import { FigureTable, num, pct, quiet, upDown, usd, usd2 } from "./storePayoutParts";
@@ -47,8 +45,6 @@ type SortKey = ColKey | "store";
 type Sort = { key: SortKey; up: boolean };
 /** Lowest payout first. */
 const WORST: Sort = { key: "payout", up: true };
-type Group = "all" | "corporate" | "franchise";
-type Tab = "payouts" | "offers" | "checks" | "channels";
 export type Row = { store: string; franchise: boolean | null; now: PayoutSums; was: PayoutSums | null; /** Every day there is, for the weeks. */ lines: PayoutLine[]; /** The period's. */ nowLines: PayoutLine[]; /** Sales against the same weekdays just before. */ usual: number | null };
 
 const within = (l: PayoutLine, p: { from: string; to: string }) => l.date >= p.from && l.date <= p.to;
@@ -63,12 +59,8 @@ function inOrder(a: Row, b: Row, { key, up }: Sort) {
 }
 
 export function StorePayoutsDashboard({ data }: { data: StorePayouts }) {
-  // Any single week too, newest first, after the longer periods.
-  const periods = useMemo(() => [...periodsFor(data.from, data.to), ...weeksIn(data.from, data.to).reverse().map((w) => ({ id: w.from, label: `Week of ${dayRange(w.from, w.to)}`, ...w }))], [data]);
-  const [tab, setTab] = useState<Tab>("payouts");
-  const [periodId, setPeriod] = useState(periods[0].id);
+  const { period, group, stores, filters } = useStoreFilters(data);
   const [app, setApp] = useState<PayoutApp | "all">("all");
-  const [group, setGroup] = useState<Group>("all");
   const [unit, setUnit] = useState<Unit>("usd");
   const [picked, setView] = useState<View>("apps");
   const [sort, setSort] = useState<Sort>(WORST);
@@ -78,13 +70,11 @@ export function StorePayoutsDashboard({ data }: { data: StorePayouts }) {
   const view = app !== "all" && picked === "apps" ? "costs" : picked;
   const cols = COLS[view];
   const sorted = sort.key === "store" || cols.some((c) => c.key === sort.key) ? sort : WORST;
-  const period = periods.find((p) => p.id === periodId) ?? periods[0];
   const prev = before(period, data.from);
   const lines = useMemo(() => data.lines.filter((l) => app === "all" || l.app === app), [data, app]);
-  const kinds = data.stores.some((s) => s.franchise) && data.stores.some((s) => s.franchise === false);
 
   const rows = data.stores
-    .filter((s) => group === "all" || s.franchise === (group === "franchise"))
+    .filter((s) => stores.has(s.name))
     .map((s): Row => {
       const mine = lines.filter((l) => l.store === s.name);
       const nowLines = mine.filter((l) => within(l, period));
@@ -93,7 +83,6 @@ export function StorePayoutsDashboard({ data }: { data: StorePayouts }) {
     .filter((r) => r.now.orders > 0 || r.now.paid !== 0)
     .sort((a, b) => inOrder(a, b, sorted));
   const at = rows.findIndex((r) => r.store === open);
-  const inGroup = new Set(data.stores.filter((s) => group === "all" || s.franchise === (group === "franchise")).map((s) => s.name));
   const total = addUp(rows.map((r) => r.now));
   const was = prev && addUp(rows.flatMap((r) => (r.was ? [r.was] : [])));
   const payout = payoutShare(total);
@@ -108,48 +97,19 @@ export function StorePayoutsDashboard({ data }: { data: StorePayouts }) {
   const usualAll = againstUsual(lines.filter((l) => inRows.has(l.store)), period.from, period.to, data.from);
   // DoorDash's only, so not with another app picked.
   const owed = app === "all" || app === "DoorDash" ? (data.extras?.unpaid ?? []).filter((x) => inRows.has(x.store) && x.date >= period.from && x.date <= period.to).reduce((n, x) => n + x.amount, 0) : 0;
-  const channels = data.checks?.channels;
-  const tabs: { value: Tab; label: string }[] = [
-    { value: "payouts", label: "Payouts" },
-    ...(data.offers.length || data.extras ? [{ value: "offers" as const, label: "Offers and ads" }] : []),
-    ...(data.extras ? [{ value: "checks" as const, label: "What to check" }] : []),
-    ...(channels ? [{ value: "channels" as const, label: `${channels.store}, all channels` }] : []),
-  ];
   const moved = payout !== null && payoutWas != null ? Math.round(payout * 1000) - Math.round(payoutWas * 1000) : null;
 
   return (
-    <>
-      <PageHeader title="Store payouts" />
-      <div className="relative min-h-0 flex-1 overflow-y-auto">
-        <div className="flex flex-col gap-4 px-4 pt-3 pb-6 sm:px-6">
-          {tabs.length > 1 && <PageTabs id="stores" tabs={tabs} value={tab} onChange={(t) => { setTab(t); setOpen(null); }} />}
-          <div className="flex flex-wrap items-center gap-2">
-            <PickOne raised icon={CalendarDays} label="Period" hideLabel value={period.id} onChange={setPeriod} options={periods.map((p) => ({ value: p.id, label: p.label }))} />
-            {tab !== "channels" && kinds && (
-              <PickOne<Group>
-                raised
-                icon={Store}
-                label="Stores"
-                hideLabel
-                value={group}
-                onChange={setGroup}
-                options={[
-                  { value: "all", label: "All stores" },
-                  { value: "corporate", label: "Corporate stores" },
-                  { value: "franchise", label: "Franchise stores" },
-                ]}
-              />
-            )}
-            {tab === "payouts" && <PickOne<PayoutApp | "all"> raised label="Delivery app" hideLabel value={app} onChange={setApp} options={[{ value: "all", label: "All apps" }, ...PAYOUT_APPS.map((a) => ({ value: a, label: a }))]} />}
-          </div>
-
-          {tab === "offers" ? (
-            <StoreOffers data={data} period={period} stores={inGroup} />
-          ) : tab === "checks" ? (
-            <StoreChecks data={data} period={period} stores={inGroup} />
-          ) : tab === "channels" && channels ? (
-            <StoreChannels channels={channels} period={period} />
-          ) : rows.length === 0 ? (
+    <StorePage
+      title="Store payouts"
+      filters={
+        <>
+          {filters}
+          <PickOne<PayoutApp | "all"> raised label="Delivery app" hideLabel value={app} onChange={setApp} options={[{ value: "all", label: "All apps" }, ...PAYOUT_APPS.map((a) => ({ value: a, label: a }))]} />
+        </>
+      }
+    >
+          {rows.length === 0 ? (
             <p className="py-10 text-center text-body-md text-(--color-text-secondary)">No orders here for these choices. Try another app, period or group of stores.</p>
           ) : (
             <div className="flex flex-col gap-6">
@@ -240,6 +200,7 @@ export function StorePayoutsDashboard({ data }: { data: StorePayouts }) {
                   all={total}
                   period={period}
                   weeks={weeksIn(data.from, data.to)}
+                  channels={data.checks?.channels?.store === rows[at].store ? data.checks.channels.days : undefined}
                   place={`${at + 1} of ${rows.length}`}
                   onClose={() => setOpen(null)}
                   onPrev={at > 0 ? () => setOpen(rows[at - 1].store) : undefined}
@@ -249,6 +210,8 @@ export function StorePayoutsDashboard({ data }: { data: StorePayouts }) {
 
               <FromSales lines={rows.flatMap((r) => r.nowLines)} owed={owed} />
               <WeekByWeek lines={lines.filter((l) => inRows.has(l.store))} period={period} from={data.from} to={data.to} />
+              <ToAsk data={data} about="payouts" />
+              <SmallCharges data={data} />
 
               <div className="space-y-1 [&>p]:text-body-sm [&>p]:text-(--color-text-secondary)">
                 <p>Payout % is the share of sales the app paid the store, after commission, promos, ads, refunds and other fees. Sales are before tax and discounts. Promos are the discounts the store paid for, with the apps&apos; fees for running them.{view === "orders" && " Sales against usual compares with the same weekdays in the four weeks before, without holidays; a dash means there aren't enough weeks. Paid per order is before food cost."}</p>
@@ -256,9 +219,7 @@ export function StorePayoutsDashboard({ data }: { data: StorePayouts }) {
               </div>
             </div>
           )}
-        </div>
-      </div>
-    </>
+    </StorePage>
   );
 }
 

@@ -1,17 +1,20 @@
 "use client";
-// Offers and ads: what they cost in each app, how DoorDash's orders split, DoorDash's offers (DoorDashOffers), Uber Eats'
+// The Promo agent's dashboard: what offers and ads cost in each app, how DoorDash's orders split, DoorDash's offers (DoorDashOffers), Uber Eats'
 // buy one, get one store by store, and DoorDash's against the weeks around it.
 import { Section } from "@/components/moncafe/board/blocks";
 import { CardTray, reportCard } from "@/components/finance/reportParts";
 import { aroundOffer, freeItem, menuValue, type Around } from "@/lib/moncafe/storeFindings";
-import { addUp, PAYOUT_APPS, share, type Period, type StorePayouts } from "@/lib/moncafe/storePayouts";
+import { addUp, dayRange, PAYOUT_APPS, share, type StorePayouts } from "@/lib/moncafe/storePayouts";
 import { cn } from "@/lib/utils";
+import { ToAsk } from "./StoreChecks";
+import { StorePage, useStoreFilters } from "./StorePage";
 import { DoorDashOffers } from "./DoorDashOffers";
 import { count, pct, PlainTable, quiet, upDown, usd, usd2 } from "./storePayoutParts";
 
 const card = cn(reportCard.card, "gap-1 @xl/cards:flex-1 @xl/cards:basis-0 @max-4xl/cards:p-4");
 
-export function StoreOffers({ data, period, stores }: { data: StorePayouts; period: Period; stores: Set<string> }) {
+export function OffersDashboard({ data }: { data: StorePayouts }) {
+  const { period, stores, filters } = useStoreFilters(data);
   const here = (x: { date: string; store: string }) => stores.has(x.store) && x.date >= period.from && x.date <= period.to;
   const lines = data.lines.filter(here);
   const all = addUp(lines);
@@ -34,7 +37,8 @@ export function StoreOffers({ data, period, stores }: { data: StorePayouts; peri
   const around = aroundOffer(data);
 
   return (
-    <div className="flex flex-col gap-6">
+    <StorePage title="Offers and ads" filters={filters} from={`From the DoorDash, Uber Eats and Grubhub payout reports and DoorDash's marketing report, ${dayRange(data.from, data.to)}.`}>
+      <div className="flex flex-col gap-6">
       <CardTray label="Offers and ads" className="@xl/cards:flex-row">
         <div className={card}>
           <p className={reportCard.title}>Offers cost you</p>
@@ -101,7 +105,9 @@ export function StoreOffers({ data, period, stores }: { data: StorePayouts; peri
           </p>
         </Section>
       )}
-    </div>
+      <ToAsk data={data} about="offers" />
+      </div>
+    </StorePage>
   );
 }
 

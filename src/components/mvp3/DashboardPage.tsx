@@ -12,7 +12,7 @@ import { LaborForecastDashboard, LaborLeakageDashboard, PayrollCheckDashboard } 
 import { InventoryDashboard } from "@/components/moncafe/InventoryDashboard";
 import { BoardDashboard } from "@/components/moncafe/board/BoardDashboard";
 import { Skeleton } from "@/components/shadcn/skeleton";
-import { STORES_DASH } from "@/lib/mvp3/accounts";
+import { OWN_DASHES } from "@/lib/mvp3/accounts";
 import { CustomerDashboard } from "@/components/workflows/CustomerDashboard";
 import { isBuiltBoard } from "@/lib/moncafe/boards";
 
@@ -21,7 +21,7 @@ export function DashboardPage() {
   const id = useSearchParams().get("id");
   const { dashboards, boardsReady, canvasView, openKori, pinReport, setPointed } = useAgents();
   const d = dashboards.find((x) => x.id === id);
-  if (!d && !boardsReady && isBuiltBoard(id ?? "")) return <div aria-busy="true" aria-label="Loading" className="flex-1 p-6"><Skeleton className="h-28 w-full rounded-large" /></div>;
+  if (!d && !boardsReady && (isBuiltBoard(id ?? "") || OWN_DASHES.some((x) => x.id === id))) return <div aria-busy="true" aria-label="Loading" className="flex-1 p-6"><Skeleton className="h-28 w-full rounded-large" /></div>;
   if (!d)
     return (
       <div className="grid flex-1 place-items-center p-6 text-center text-body-md text-(--color-text-secondary)">
@@ -34,7 +34,7 @@ export function DashboardPage() {
         </p>
       </div>
     );
-  if (d.id === STORES_DASH) return <CustomerDashboard />;
+  if (OWN_DASHES.some((x) => x.id === d.id)) return <CustomerDashboard key={d.id} id={d.id} />;
   // Mon' Cafe's Daily P&L flow: the latest run's own figures.
   if (d.id === "dash-pnl") return <DailyPnlDashboard d={d} />;
   if (d.id === "dash-leakage") return <LaborLeakageDashboard d={d} />;

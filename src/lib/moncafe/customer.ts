@@ -39,6 +39,8 @@ function reworded(p: Piece, o: Op): Op {
   const w = OP_WORDS[`${p.name}/${o.name}`];
   return { ...o, ...(w?.blurb && { blurb: w.blurb }), props: o.props.filter((x) => !HIDDEN_PROPS.has(x.key)).map((x) => (w?.hints?.[x.key] ? { ...x, hint: w.hints[x.key] } : x)) };
 }
+/** One for each agent: `dash-<value>` in lib/mvp3/accounts OWN_DASHES. */
+const OWN_BOARDS = [{ value: "stores", label: "Store payouts" }, { value: "offers", label: "Offers and ads" }, { value: "alerts", label: "Unusual days" }];
 /** KoreFi steps that read what only a customer has: their stores' payout reports. */
 const OWN_STEPS: Op[] = [
   { name: "get_store_payouts", title: "Get Store Payouts", blurb: "The last full week in your delivery payout reports: the share of sales each store was paid, the stores under 60% and the biggest drop.", props: [] },
@@ -50,7 +52,7 @@ const OWN_STEPS: Op[] = [
     title: "Update Dashboard",
     blurb: "Keeps this run's summary with your dashboard.",
     props: [
-      { key: "dashboard", label: "Dashboard", type: "select", required: true, default: "stores", options: [{ value: "stores", label: "Store payouts" }] },
+      { key: "dashboard", label: "Dashboard", type: "select", required: true, default: "stores", options: OWN_BOARDS },
       { key: "note", label: "Summary", type: "long_text", hint: "Usually an earlier step's summary, e.g. {{step_1['summary']}}." },
     ],
   },
@@ -136,7 +138,7 @@ const CUSTOMER_TEMPLATES: Template[] = [
 ];
 const thursday: Step = { name: "trigger", displayName: "Every Thursday at 8 AM", piece: "schedule", op: "every_week", input: { day_of_the_week: "4", hour: 8, minute: 0 } };
 const daily: Step = { name: "trigger", displayName: "Every day at 8 AM", piece: "schedule", op: "every_day", input: { hour: 8, minute: 0 } };
-const ownAgent = (skillId: string, name: string, blurb: string, step: string, op: string, when = thursday): Template & { skillId: string; /** Its character in public/agents. */ art: string } => ({
+const ownAgent = (skillId: string, name: string, blurb: string, step: string, op: string, board: "stores" | "offers" | "alerts", when = thursday): Template & { skillId: string; /** Its character in public/agents. */ art: string } => ({
   id: skillId,
   // The Promo character is only drawn at the small size (it's a vector, so it scales). Alerts has none of its own.
   art: skillId === "alerts" ? "korefi" : skillId === "promo" ? "small/promo" : skillId,
@@ -146,7 +148,7 @@ const ownAgent = (skillId: string, name: string, blurb: string, step: string, op
   steps: [
     when,
     { name: "step_1", displayName: step, piece: "korefi", op, input: {} },
-    { name: "step_2", displayName: "Update the Store payouts dashboard", piece: "korefi", op: "update_dashboard", input: { dashboard: "stores", pin: "no", note: "{{step_1['summary']}}" } },
+    { name: "step_2", displayName: `Update the ${OWN_BOARDS.find((b) => b.value === board)!.label} dashboard`, piece: "korefi", op: "update_dashboard", input: { dashboard: board, pin: "no", note: "{{step_1['summary']}}" } },
   ],
 });
 /**
@@ -155,9 +157,9 @@ const ownAgent = (skillId: string, name: string, blurb: string, step: string, op
  * There's no Chargeback agent yet: KoreFi's team sends that report, and the reasons and items need its source files.
  */
 export const CUSTOMER_AGENTS = [
-  ownAgent("payouts", "Payout agent", "Every week, shows how much of your delivery sales each store was paid, which are under 60%, where it dropped and what you're still owed.", "Read what the apps paid each store", "get_store_payouts"),
-  ownAgent("promo", "Promo agent", "Every week, shows what offers and ads cost each store, and which offers cost the least for the sales they came with.", "Read what offers and ads cost", "get_store_promos"),
-  ownAgent("alerts", "Alerts agent", "Every day, checks each store for low sales, high ad spend or a low payout compared with what's usual there.", "Look for unusual days", "get_store_alerts", daily),
+  ownAgent("payouts", "Payout agent", "Every week, shows how much of your delivery sales each store was paid, which are under 60%, where it dropped and what you're still owed.", "Read what the apps paid each store", "get_store_payouts", "stores"),
+  ownAgent("promo", "Promo agent", "Every week, shows what offers and ads cost each store, and which offers cost the least for the sales they came with.", "Read what offers and ads cost", "get_store_promos", "offers"),
+  ownAgent("alerts", "Alerts agent", "Every day, checks each store for low sales, high ad spend or a low payout compared with what's usual there.", "Look for unusual days", "get_store_alerts", "alerts", daily),
 ];
 export const customerAgent = (skillId: string | undefined) => CUSTOMER_AGENTS.find((t) => t.skillId === skillId);
 /** Ready-made workflows for a restaurant other than the demo: ones that work with what setup asks for. */

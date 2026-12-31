@@ -37,7 +37,7 @@ const TOOL_WORK: Record<string, string> = {
   change_dashboard: "Worked out the change",
 };
 import { dayRange } from "@/lib/moncafe/storePayouts";
-import { isReal, STORES_DASH } from "@/lib/mvp3/accounts";
+import { isReal, ownDashes } from "@/lib/mvp3/accounts";
 import { PAYOUT_BOARD, TEMPLATES, TEMPLATE_IDS, boardChanges, fromTemplate, isBuiltBoard, sameBoard, type BoardSpec, type SavedBoard } from "@/lib/moncafe/boards";
 import { DEFAULT_CONFIG, customize, dashStores, shortStore, parseSchedule, scopeSentence, widgetTitle, type Automation, type CardRef, type Dashboard } from "@/lib/mvp3/dashboards";
 
@@ -205,8 +205,8 @@ function savePin(account: string, id: string, pinned: boolean) {
 /** Taco Pros (Account.home) opens with two dashboards already pinned (Daily P&L is not live, so it isn't pinned), each built in one of its seeded chats. */
 function seedDashboards(account: Account): Dashboard[] {
   if (!account.home) return [];
-  // A customer: what the delivery apps paid each store, from their own reports (components/workflows/CustomerDashboard).
-  if (account.own) return [{ id: STORES_DASH, title: "Store payouts", workflow: "payouts", agent: "finance", config: DEFAULT_CONFIG, pinned: false, updated: "" }];
+  // A customer's come once its agents have run (the effect below).
+  if (account.own) return [];
   const thu = "Every Thursday, 8:00 AM";
   // Masa Kitchen's are pinned by KoreFi, and labelled so.
   const by = account.teamPinned ? { pinnedBy: "team" as const } : {};
@@ -387,7 +387,7 @@ export function AgentsProvider({ children }: { children: React.ReactNode }) {
   // Mon' Cafe: dashboards kept by its real flows (korefi → Update Dashboard) follow Supabase. Read on load and
   // whenever the tab comes back into focus, so a Thursday run shows up without a refresh.
   useEffect(() => {
-    if (!isReal(account)) return;
+    if (!isReal(account) || account.own) return; // A customer's are below.
     let alive = true;
     const pull = () =>
       mc
@@ -423,19 +423,42 @@ export function AgentsProvider({ children }: { children: React.ReactNode }) {
     };
   }, [account.id, seededFor]);
 
-  // A customer: when their reports end, and what their dashboard shows until there are some.
+  // A customer: one dashboard for each agent that has run, from their own delivery reports (components/workflows/CustomerDashboard).
+  // Read again after a run and when the tab comes back into focus.
+  const [ownFor, setOwnFor] = useState<string | null>(null);
   useEffect(() => {
     if (!account.own) return;
     let alive = true;
-    mc.storePayouts()
-      .then((p) => {
-        if (!alive) return;
-        const pins = readPins(account.id);
-        setDashboards((ds) => ds.map((d) => (d.id !== STORES_DASH ? d : { ...d, pinned: !!pins[d.id], title: p ? "Store payouts" : "Sales", updated: p ? `Reports to ${dayRange(p.to, p.to)}` : "No reports yet" })));
-      })
-      .catch(() => {});
+    const pull = () =>
+      Promise.all([mc.storePayouts(), mc.flows()])
+        .then(([p, flows]) => {
+          if (!alive) return;
+          const pins = readPins(account.id);
+          setDashboards(
+            ownDashes(flows, !!p).map((d) => {
+              const f = p ? flows.find((x) => x.state?.skillId === d.workflow) : undefined;
+              return {
+                id: d.id,
+                title: d.title,
+                workflow: d.workflow,
+                agent: d.id === "dash-alerts" ? ("operations" as const) : ("finance" as const),
+                config: DEFAULT_CONFIG,
+                pinned: !!pins[d.id],
+                updated: p ? `Reports to ${dayRange(p.to, p.to)}` : "No reports yet",
+                ...(f?.enabled && { automation: { schedule: triggerLabel(f.state.published ?? f.definition), email: false, dashboard: true } }),
+              };
+            }),
+          );
+        })
+        .catch(() => {})
+        .finally(() => alive && setOwnFor(account.id));
+    void pull();
+    window.addEventListener("focus", pull);
+    window.addEventListener(FLOWS_CHANGED, pull);
     return () => {
       alive = false;
+      window.removeEventListener("focus", pull);
+      window.removeEventListener(FLOWS_CHANGED, pull);
     };
   }, [account, seededFor]);
 
@@ -1173,8 +1196,8 @@ export function AgentsProvider({ children }: { children: React.ReactNode }) {
   const active = threads.find((t) => t.id === activeId) ?? null;
   const busy = !!active?.messages.some((m) => "pending" in m);
   const value = useMemo<Ctx>(
-    () => ({ kori, openKori, closeKori, about, setAbout, threads, active, open, newChat, send, upload, ask, busy, canvas, setCanvas, canvasOutlets, canvasView, setCanvasView, expanded, setExpanded, pointed, setPointed, hiddenCards, getWorkflow, saveWorkflow, created, newAgent, duplicateAgent, runAgent, openRun, dashboards, pinDashboard, openDashboard, openScheduleChat, askForFile, sendAgentFile, pinReport, setAutomation, keepBoard, undoPreview, saveAsNewBoard, deleteBoard, boardsReady: account.id !== "moncafe" || boardsFor === account.id, sheetsSent, markSheetSent, sample }),
-    [kori, openKori, closeKori, about, setAbout, threads, active, open, newChat, send, upload, ask, busy, canvas, setCanvas, canvasOutlets, canvasView, expanded, pointed, hiddenCards, getWorkflow, saveWorkflow, created, newAgent, duplicateAgent, runAgent, openRun, dashboards, pinDashboard, openDashboard, openScheduleChat, askForFile, sendAgentFile, pinReport, setAutomation, keepBoard, undoPreview, saveAsNewBoard, deleteBoard, boardsFor, account.id, sheetsSent, markSheetSent, sample],
+    () => ({ kori, openKori, closeKori, about, setAbout, threads, active, open, newChat, send, upload, ask, busy, canvas, setCanvas, canvasOutlets, canvasView, setCanvasView, expanded, setExpanded, pointed, setPointed, hiddenCards, getWorkflow, saveWorkflow, created, newAgent, duplicateAgent, runAgent, openRun, dashboards, pinDashboard, openDashboard, openScheduleChat, askForFile, sendAgentFile, pinReport, setAutomation, keepBoard, undoPreview, saveAsNewBoard, deleteBoard, boardsReady: account.own ? ownFor === account.id : account.id !== "moncafe" || boardsFor === account.id, sheetsSent, markSheetSent, sample }),
+    [kori, openKori, closeKori, about, setAbout, threads, active, open, newChat, send, upload, ask, busy, canvas, setCanvas, canvasOutlets, canvasView, expanded, pointed, hiddenCards, getWorkflow, saveWorkflow, created, newAgent, duplicateAgent, runAgent, openRun, dashboards, pinDashboard, openDashboard, openScheduleChat, askForFile, sendAgentFile, pinReport, setAutomation, keepBoard, undoPreview, saveAsNewBoard, deleteBoard, boardsFor, ownFor, account.own, account.id, sheetsSent, markSheetSent, sample],
   );
   return <AgentsContext.Provider value={value}>{children}</AgentsContext.Provider>;
 }

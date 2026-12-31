@@ -1,27 +1,25 @@
 "use client";
-// What to check: things to ask the apps about, days that were far from usual, and small charges. The first and last cover
-// every report, whatever period is picked; the alerts follow the period.
+// The Alerts agent's dashboard (days that were far from usual), and two lists for the other dashboards: what to ask the apps
+// about, and small charges. Those two cover every report, whatever period is picked.
 import { CircleCheck, CircleHelp } from "lucide-react";
 import { Section } from "@/components/moncafe/board/blocks";
 import { Note } from "@/components/mvp3/pageParts";
 import { AppName } from "@/components/ui/ReportTable";
-import { findings, smallChecks } from "@/lib/moncafe/storeFindings";
-import { dayRange, plusDays, type PayoutApp, type Period, type StorePayouts } from "@/lib/moncafe/storePayouts";
+import { findings, smallChecks, type Finding } from "@/lib/moncafe/storeFindings";
+import { dayRange, plusDays, type PayoutApp, type StorePayouts } from "@/lib/moncafe/storePayouts";
 import { alertLines, alertsBetween, MONTH } from "@/lib/moncafe/storeReports";
+import { StorePage, useStoreFilters } from "./StorePage";
 import { quiet, SOURCE } from "./storePayoutParts";
 
 const list = "kf-surface divide-y divide-(--color-border-default) overflow-hidden";
 const upper = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
 
-export function StoreChecks({ data, period, stores }: { data: StorePayouts; period: Period; stores: Set<string> }) {
-  const ask = findings(data);
-  const small = smallChecks(data);
-  const alerts = alertLines(alertsBetween(data, period.from, period.to).filter((a) => stores.has(a.store) || / stores$/.test(a.store)));
-  const first = plusDays(data.from, MONTH);
+/** `about`: the dashboard it's on. */
+export function ToAsk({ data, about }: { data: StorePayouts; about: Finding["about"] }) {
+  const ask = findings(data).filter((f) => f.about === about);
+  if (!ask.length) return null;
   return (
-    <div className="flex flex-col gap-6">
-      {ask.length > 0 && (
-        <Section title="To ask or test">
+        <Section title={about === "payouts" ? "To ask" : "To ask or test"}>
           <ol className={list}>
             {ask.map((f) => (
               <li key={f.title} className="flex flex-wrap items-start justify-between gap-x-8 gap-y-2 p-4">
@@ -40,9 +38,16 @@ export function StoreChecks({ data, period, stores }: { data: StorePayouts; peri
           </ol>
           <p className={quiet}>From all your reports, {dayRange(data.from, data.to)}.</p>
         </Section>
-      )}
+  );
+}
 
-      <Section title={`Unusual days, ${dayRange(period.from, period.to)}`}>
+export function UnusualDaysDashboard({ data }: { data: StorePayouts }) {
+  const { period, stores, filters } = useStoreFilters(data);
+  const alerts = alertLines(alertsBetween(data, period.from, period.to).filter((a) => stores.has(a.store) || / stores$/.test(a.store)));
+  const first = plusDays(data.from, MONTH);
+  return (
+    <StorePage title="Unusual days" filters={filters} from={`From the DoorDash, Uber Eats and Grubhub payout reports, ${dayRange(data.from, data.to)}.`}>
+      <Section title={dayRange(period.from, period.to)}>
         {alerts.length ? (
           <ul className={list}>
             {alerts.map((a) => (
@@ -63,8 +68,14 @@ export function StoreChecks({ data, period, stores }: { data: StorePayouts; peri
           Low sales: a store sold less than half its usual, or one app less than 30%, and at least $200 short. High ad spend: ads and offer fees at least 1.75 times the usual, and $40 more. Low payout: at least 12 points under the usual, on a day with $200 or more in sales. Usual sales are the last four of the same weekday; usual ads and payout are the last 28 days. Thanksgiving week and Dec 24–26 aren&apos;t checked.
         </p>
       </Section>
+    </StorePage>
+  );
+}
 
-      {small.length > 0 && (
+export function SmallCharges({ data }: { data: StorePayouts }) {
+  const small = smallChecks(data);
+  if (!small.length) return null;
+  return (
         <Section title="Small charges and checks">
           <ul className={list}>
             {small.map((c) => (
@@ -82,7 +93,5 @@ export function StoreChecks({ data, period, stores }: { data: StorePayouts; peri
             ))}
           </ul>
         </Section>
-      )}
-    </div>
   );
 }

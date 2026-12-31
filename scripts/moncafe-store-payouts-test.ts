@@ -5,6 +5,7 @@ import { payoutsSaid } from "../src/lib/moncafe/server/agent";
 import { addOffers, addUp, noSums, payoutShare, plusDays, underLimit, type Extras, type PayoutApp } from "../src/lib/moncafe/storePayouts";
 import { alertsBetween, dailyAlerts, weeklyErrors, weeklyPayouts, weeklyPromos } from "../src/lib/moncafe/storeReports";
 import { againstUsual, aroundOffer, findings, smallChecks } from "../src/lib/moncafe/storeFindings";
+import { OWN_DASHES, ownDashes } from "../src/lib/mvp3/accounts";
 import { CUSTOMER_AGENTS, piecesFor } from "../src/lib/moncafe/customer";
 import { sendingSteps } from "../src/lib/moncafe/access";
 import { fromSteps } from "../src/lib/moncafe/pieces";
@@ -113,6 +114,14 @@ ok("payouts and orders that don't all match are to ask, not matched", smallCheck
 ok("the cheaper rate is something to ask about", findings(odd)[0]?.title === "A pays a lower commission than your other stores", findings(odd));
 const ranOffer = { ...flat, stores: [{ name: "A", franchise: false }], offers: Array.from({ length: 7 }, (_, i) => ({ ...o("item", 10000, 900, 2), kind: "bogo" as const, date: plusDays("2026-09-20", i) })) };
 ok("an offer's week against the ones around it", aroundOffer(ranOffer)?.stores[0].before.sales === 420000 && aroundOffer(ranOffer)?.rest === null && aroundOffer(flat) === null, aroundOffer(ranOffer));
+
+// One agent, one dashboard: it appears once that agent has run, and another agent can't fill it.
+const ran = (skillId: string, id?: string) => ({ state: { skillId, ...(id && { dashboard: { id } }) } });
+ok("every agent has its own dashboard, and every dashboard an agent", CUSTOMER_AGENTS.length === OWN_DASHES.length && new Set(OWN_DASHES.map((d) => d.id)).size === OWN_DASHES.length && CUSTOMER_AGENTS.every((t) => OWN_DASHES.some((d) => d.workflow === t.skillId && d.id === `dash-${t.steps.find((x) => x.op === "update_dashboard")?.input.dashboard}`)));
+ok("no dashboard before a run", ownDashes([ran("payouts"), ran("promo")], true).length === 0);
+ok("a run brings its own dashboard only", ownDashes([ran("payouts", "dash-stores"), ran("promo"), ran("alerts")], true).map((d) => d.id).join() === "dash-stores");
+ok("another agent can't fill it", ownDashes([ran("chargebacks", "dash-stores")], true).length === 0);
+ok("without payout reports, the uploaded sales", ownDashes([], false).map((d) => d.title).join() === "Sales");
 
 for (const t of CUSTOMER_AGENTS) ok(`${t.name}: every step works for a customer, and nothing is sent`, t.steps.every((x, i) => piecesFor(true).some((p) => p.name === x.piece && (i ? p.actions : p.triggers).some((o) => o.name === x.op))) && !sendingSteps(fromSteps(t.steps)).length);
 ok("the demo isn't offered a customer's steps", !piecesFor(false).some((p) => p.actions.some((o) => o.name === "get_store_payouts")));

@@ -1,5 +1,5 @@
 "use client";
-// A customer's dashboard: what the delivery apps paid each store, when KoreFi has those reports; otherwise the sales they've uploaded. Until there are some, it says what the page is for.
+// A customer's dashboards, one for each agent (lib/mvp3/accounts OWN_DASHES), from their delivery payout reports. Without those: the sales they've uploaded. Until there are some, it says what the page is for.
 import { useState } from "react";
 import { Loader } from "lucide-react";
 import { Button } from "@/components/shadcn/button";
@@ -11,9 +11,11 @@ import { mc, useMc, useMe } from "@/lib/moncafe/client";
 import { allows } from "@/lib/moncafe/people";
 import { cn } from "@/lib/utils";
 import { DashboardIllustration } from "./DashboardIllustration";
+import { UnusualDaysDashboard } from "./StoreChecks";
+import { OffersDashboard } from "./StoreOffers";
 import { StorePayoutsDashboard } from "./StorePayoutsDashboard";
 
-export function CustomerDashboard() {
+export function CustomerDashboard({ id }: { id: string }) {
   const me = useMe();
   const sales = useMc(() => mc.sales());
   const payouts = useMc(() => mc.storePayouts());
@@ -24,7 +26,7 @@ export function CustomerDashboard() {
   return (
     <div className={cn("flex min-h-0 min-w-0 flex-1 flex-col", !payouts.data && "overflow-y-auto")}>
       {payouts.data ? (
-        <StorePayoutsDashboard data={payouts.data} />
+        id === "dash-offers" ? <OffersDashboard data={payouts.data} /> : id === "dash-alerts" ? <UnusualDaysDashboard data={payouts.data} /> : <StorePayoutsDashboard data={payouts.data} />
       ) : payouts.error ? (
         <div className="mx-auto w-full max-w-[880px] px-4 py-8 sm:px-6"><SetupNotice error={payouts.error.message} /></div>
       ) : sales.error ? (
