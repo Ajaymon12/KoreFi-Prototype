@@ -1,6 +1,6 @@
 "use client";
 // Browser side of the Mon' Cafe engine: thin fetch wrappers over app/api/moncafe. No secrets pass through here.
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
 import type { PhoneView } from "@/lib/moncafe/server/phoneView";
 import type { Knowledge, PreferenceChange } from "./knowledge";
 import type { Turn } from "./server/assistant";
@@ -43,11 +43,68 @@ async function api<T>(path: string, init?: RequestInit & { json?: unknown }): Pr
   } catch {
     throw new ApiError("Can't reach the KoreFi server. Is `npm run dev` running?");
   }
+  // Something was changed: what's remembered still shows, and is read again the next time it's opened.
+  // (Asking for an agent's flow is a POST, but changes nothing.)
+  if (res.ok && (init?.method ?? "GET") !== "GET" && !path.startsWith("/agents/")) changed = ++tick;
   if (res.status === 204) return undefined as T;
   const data = await res.json().catch(() => null);
   if (res.status === 404 && !data) throw new ApiError("The automation engine only runs with `npm run dev` (not on the static site).", true);
   if (!res.ok) throw new ApiError((data as { error?: string })?.error ?? `Error ${res.status}`, !!(data as { setup?: boolean })?.setup);
   return data as T;
+}
+
+// ───────── What was last read, kept until the page is reloaded ─────────
+// A screen opened again shows it at once and reads it again quietly, so moving around has no loading. `tick` counts
+// reads and changes in order: an answer asked for before a change never replaces it.
+type Kept = { data: unknown; tick: number; at: number };
+const kept = new Map<string, Kept>();
+const reading = new Map<string, { tick: number; done: Promise<void> }>();
+const watchers = new Set<() => void>();
+let tick = 0;
+let changed = 0;
+/** Not read again within this long, unless something was changed. */
+const FRESH = 10_000;
+
+function keep(key: string, data: unknown, from = ++tick, at = Date.now()) {
+  const old = kept.get(key);
+  if (old && old.tick > from) return;
+  kept.set(key, { data, tick: from, at });
+  watchers.forEach((w) => w());
+}
+/** Someone signed out: the next person starts with nothing remembered. */
+export function forgetAll() {
+  kept.clear();
+  changed = ++tick;
+  meCache = tzCache = null;
+  watchers.forEach((w) => w());
+}
+const watch = (w: () => void) => {
+  watchers.add(w);
+  return () => void watchers.delete(w);
+};
+function isFresh(key: string) {
+  const k = kept.get(key);
+  // An agent's flow id never changes, so it's asked for once.
+  return !!k && (key.startsWith("skill:") ? k.at > 0 : k.tick > changed && Date.now() - k.at < FRESH);
+}
+/** Reads `key` again. Screens asking at the same time share one request. */
+function read(key: string, load: () => Promise<unknown>): Promise<void> {
+  const now = reading.get(key);
+  if (now && now.tick > changed) return now.done;
+  const from = ++tick;
+  const done = load()
+    .then((d) => keep(key, d, from))
+    .finally(() => reading.get(key)?.tick === from && reading.delete(key));
+  reading.set(key, { tick: from, done });
+  return done;
+}
+/** The list holds every agent in full, so opening one from it needs no loading. */
+function keepFlows(flows: FlowView[], from: number) {
+  for (const f of flows) {
+    keep(`flow:${f.id}`, f, from);
+    if (f.state?.skillId && !kept.has(`skill:${f.state.skillId}`)) keep(`skill:${f.state.skillId}`, f.id, from, 0);
+  }
+  return flows;
 }
 
 /** Running or waiting on people. Nothing goes on past a day (the engine stops waiting), so an older one was cut off, not going. */
@@ -157,7 +214,10 @@ export const mc = {
   findChats: (id: string) => api<{ id: string; title: string; type: string; at: number }[]>(`/connections/${id}/chats`, { method: "POST" }),
   testMessage: (id: string, chatId?: string) => api<{ ok: true }>(`/connections/${id}/test`, { method: "POST", json: { chatId } }),
   previewSheet: (id: string) => api<{ ok: true; rows: Record<string, string>[]; count: number }>(`/connections/${id}/test`, { method: "POST" }),
-  flows: () => api<FlowView[]>("/flows"),
+  flows: () => {
+    const from = ++tick;
+    return api<FlowView[]>("/flows").then((l) => keepFlows(l, from));
+  },
   flow: (id: string) => api<FlowView>(`/flows/${id}`),
   createFlow: (templateId: string) => api<FlowView>("/flows", { method: "POST", json: { templateId } }),
   /** A copy of the flow's latest edits, switched off. */
@@ -183,7 +243,13 @@ export const mc = {
   changePreference: (c: PreferenceChange) => api<Knowledge>("/knowledge", { method: "PUT", json: c }),
   saveKnowledge: (k: Partial<Knowledge>) => ((tzCache = null), api<Knowledge>("/knowledge", { method: "PUT", json: k })),
   /** The flow behind a KoreFi agent (created, published and on, the first time). */
-  agentFlow: (skillId: string) => api<FlowView>(`/agents/${skillId}`, { method: "POST" }),
+  agentFlow: (skillId: string) => {
+    const from = ++tick;
+    return api<FlowView>(`/agents/${skillId}`, { method: "POST" }).then((f) => {
+      keep(`flow:${f.id}`, f, from);
+      return f;
+    });
+  },
   runs: (flowId?: string) => api<RunView[]>(`/runs${flowId ? `?flowId=${flowId}` : ""}`),
   /** Every run of the last `days` days, newest first, without its steps. `more`: there were too many to list. */
   activity: (days: number) => api<{ runs: Pick<RunView, "id" | "flow_id" | "status" | "started_at">[]; more: boolean }>(`/runs?days=${days}`),
@@ -210,16 +276,30 @@ export type AgentFileKind = "shifts" | "order-list" | "staff";
 /** A CSV to try the Auto ordering agent's file upload with. */
 export const sampleFileUrl = (kind: AgentFileKind) => `/api/moncafe/files?sample=${kind}`;
 
-/** Loads when mounted, again when `key` changes and on reload(), with loading and error state. */
-export function useMc<T>(load: () => Promise<T>, key = "") {
-  const [data, setData] = useState<T | null>(null);
+/**
+ * Loads when mounted, again when `key` changes and on reload(), with loading and error state.
+ * `cache`: the name to remember it by (one per thing read, the same everywhere it's read). Opened again, it's there
+ * straight away and is read again quietly; `loading` and `error` are then only for when there's nothing to show.
+ */
+export function useMc<T>(load: () => Promise<T>, key = "", cache?: string) {
+  const [own, setOwn] = useState<T | null>(null);
+  const shared = useSyncExternalStore(watch, () => (cache === undefined ? null : ((kept.get(cache)?.data ?? null) as T | null)), () => null);
+  // While another `key` loads, what was showing stays.
+  const data = cache === undefined ? own : (shared ?? own);
   const [error, setError] = useState<ApiError | null>(null);
   const [loading, setLoading] = useState(true);
   const [nonce, setNonce] = useState(0);
+  const asked = useRef(0);
   useEffect(() => {
     let alive = true;
-    load()
-      .then((d) => alive && (setData(d), setError(null)))
+    const again = asked.current !== nonce;
+    asked.current = nonce;
+    const loaded: Promise<unknown> =
+      cache === undefined
+        ? load().then((d) => alive && setOwn(d))
+        : (!again && isFresh(cache) ? Promise.resolve() : read(cache, load)).then(() => alive && setOwn((kept.get(cache)?.data ?? null) as T | null));
+    loaded
+      .then(() => alive && setError(null))
       .catch((e) => alive && setError(e instanceof ApiError ? e : new ApiError(String(e))))
       .finally(() => alive && setLoading(false));
     return () => {
@@ -227,24 +307,28 @@ export function useMc<T>(load: () => Promise<T>, key = "") {
     };
     // `load` is a fresh closure each render; `key` says when it asks for something different.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [key, nonce]);
+  }, [key, cache, nonce]);
   const reload = useCallback(() => {
     setLoading(true);
     setNonce((n) => n + 1);
   }, []);
-  return { data, error, loading, reload, setData };
+  const setData = useCallback(
+    (next: T | null | ((d: T | null) => T | null)) => {
+      if (cache === undefined) return setOwn(next);
+      keep(cache, typeof next === "function" ? (next as (d: T | null) => T | null)((kept.get(cache)?.data ?? null) as T | null) : next);
+    },
+    [cache],
+  );
+  const showing = cache !== undefined && data !== null;
+  return { data, error: showing ? null : error, loading: loading && !showing, reload, setData };
 }
 
 let meCache: Promise<Me | null> | null = null;
 /** Who is signed in, read once per page load. Null until it's known, and where there's no server (the static site). */
 export function useMe(): Me | null {
-  const [me, setMe] = useState<Me | null>(null);
+  const me = useSyncExternalStore(watch, () => (kept.get("me")?.data ?? null) as Me | null, () => null);
   useEffect(() => {
-    let alive = true;
-    (meCache ??= mc.me().catch(() => ((meCache = null), null))).then((m) => alive && setMe(m));
-    return () => {
-      alive = false;
-    };
+    meCache ??= mc.me().then((m) => (keep("me", m), m)).catch(() => ((meCache = null), null));
   }, []);
   return me;
 }
@@ -252,13 +336,9 @@ export function useMe(): Me | null {
 let tzCache: Promise<string> | null = null;
 /** The restaurant's time zone (Settings → General), read once per page: shown beside schedule times. */
 export function useTimezone(): string {
-  const [tz, setTz] = useState(DEFAULT_TZ);
+  const tz = useSyncExternalStore(watch, () => (kept.get("tz")?.data ?? DEFAULT_TZ) as string, () => DEFAULT_TZ);
   useEffect(() => {
-    let alive = true;
-    (tzCache ??= mc.knowledge().then((k) => tzOr(k.timezone), () => DEFAULT_TZ)).then((t) => alive && setTz(t));
-    return () => {
-      alive = false;
-    };
+    tzCache ??= mc.knowledge().then((k) => tzOr(k.timezone), () => DEFAULT_TZ).then((t) => (keep("tz", t), t));
   }, []);
   return tz;
 }

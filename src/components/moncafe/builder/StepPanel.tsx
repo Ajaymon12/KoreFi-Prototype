@@ -59,7 +59,7 @@ export function StepPanel({ flowId, steps, index, conns, onConnected, samples, o
   const replacing = useRef<string | null>(null);
   const [advanced, setAdvanced] = useAdvanced();
   const tz = useTimezone();
-  const knowledge = useMc(() => mc.knowledge(), "step-panel");
+  const knowledge = useMc(() => mc.knowledge(), "step-panel", "knowledge");
   const managers = (knowledge.data?.managers ?? []).map((m) => m.name).filter(Boolean);
   const choices = useMemo(() => piecesFor(place.customer).flatMap((p) => (isTrigger ? p.triggers : p.actions).map((o) => ({ value: `${p.name}/${o.name}`, label: `${p.title} · ${o.title}`, piece: p.name, op: o }))), [isTrigger, place.customer]);
   const gaps = missing(step, isTrigger);
@@ -678,7 +678,7 @@ function AskedFile({ kind }: { kind: AgentFileKind }) {
 
 /** The agent's private web address, to paste into the other system. It works once the agent is published and on. */
 function HookAddress({ flowId }: { flowId: string }) {
-  const hook = useMc(() => mc.hookPath(flowId), flowId);
+  const hook = useMc(() => mc.hookPath(flowId), flowId, `hook:${flowId}`);
   const [copied, setCopied] = useState(false);
   const url = hook.data && typeof window !== "undefined" ? `${window.location.origin}${hook.data.path}` : "";
   return (

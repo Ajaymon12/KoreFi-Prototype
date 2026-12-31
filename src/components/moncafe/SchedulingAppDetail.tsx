@@ -14,7 +14,7 @@ export const isSchedulingApp = (id: string | null): id is SchedulingAppId => !!i
 
 export function SchedulingAppDetail({ app, onBack, onSheets }: { app: SchedulingAppId; onBack: () => void; onSheets: () => void }) {
   const a = SCHEDULING_APPS.find((x) => x.id === app)!;
-  const knowledge = useMc(() => mc.knowledge());
+  const knowledge = useMc(() => mc.knowledge(), "", "knowledge");
   const last = useMc(() => mc.fileInfo("staff"));
   const [saving, setSaving] = useState(false);
   const ours = knowledge.data?.schedulingApp === app;

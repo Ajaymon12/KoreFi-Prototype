@@ -38,7 +38,7 @@ export function MyRestaurant() {
 }
 
 function Page() {
-  const { data, error, setData } = useMc(() => mc.knowledge());
+  const { data, error, setData } = useMc(() => mc.knowledge(), "", "knowledge");
   const [toast, setToast] = useState<string | null>(null);
   const dismiss = useCallback(() => setToast(null), []);
   const save: Save = async (patch) => {
@@ -280,7 +280,7 @@ function GuidePanel({ data, save }: PanelProps) {
 
 /** The Daily P&L agent's food and staff cost, the same ones the P&L page and Telegram set. */
 function CostsPanel({ onSaved }: { onSaved: () => void }) {
-  const { data, error, setData } = useMc(() => mc.costs());
+  const { data, error, setData } = useMc(() => mc.costs(), "", "costs");
   if (error) return <SetupNotice error={error.message} />;
   if (!data) return <Skeleton className="h-30 w-full" />;
   const save = async (patch: Partial<CostsView>) => {

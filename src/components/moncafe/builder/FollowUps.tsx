@@ -102,7 +102,7 @@ const INVITE: Msg = { who: "manager", when: "After the schedule message · when 
 
 export function FollowUps() {
   const root = useRef<HTMLDivElement>(null);
-  const k = useMc(() => mc.knowledge(), "follow-ups");
+  const k = useMc(() => mc.knowledge(), "follow-ups", "knowledge");
   const [error, setError] = useState<string | null>(null);
   const sw: Switches = k.data
     ? {

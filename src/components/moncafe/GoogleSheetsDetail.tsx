@@ -13,8 +13,8 @@ import type { ConnectionView } from "@/lib/moncafe/pieces";
 import { GoogleSheetsMark, SetupNotice } from "./parts";
 
 export function GoogleSheetsDetail({ onBack }: { onBack: () => void }) {
-  const status = useMc(() => mc.status());
-  const conns = useMc(() => mc.connections());
+  const status = useMc(() => mc.status(), "", "status");
+  const conns = useMc(() => mc.connections(), "", "connections");
   const sheets = conns.data?.filter((c) => c.piece === "google-sheets") ?? [];
   const [toast, setToast] = useState<string | null>(null);
   const ready = status.data?.db && !conns.error;

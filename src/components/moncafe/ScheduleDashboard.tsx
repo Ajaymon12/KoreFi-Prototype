@@ -65,7 +65,7 @@ const card = cn(reportCard.card, "@2xl/cards:flex-1 @2xl/cards:basis-0 @max-4xl/
 
 /** Up to three, about the outlets in view. Beside the chat, two. */
 function Insights({ w, outlets, onCover, onView }: { w: WeekView; outlets: Outlet[]; onCover: (s: Shift) => void; onView: (outlet: string) => void }) {
-  const { data, error } = useMc(() => mc.scheduleInsights(w.weekStart));
+  const { data, error } = useMc(() => mc.scheduleInsights(w.weekStart), "", `insights:${w.weekStart}`);
   if (!data && !error) return <Skeleton className="h-30 w-full" />;
   const show = (data ?? []).filter((x) => outlets.some((o) => o.name === x.outlet)).slice(0, 3);
   if (!show.length) return <p className={sub}>{error ? "Insights couldn't be loaded." : "Nothing else stands out this week."}</p>;
@@ -517,7 +517,7 @@ function Schedule({ d, actions, view }: Props) {
     setOpen(new Set(picked && picked.length <= 3 ? picked : []));
   }
 
-  const { data, error, loading, reload } = useMc(() => mc.schedule(week), week);
+  const { data, error, loading, reload } = useMc(() => mc.schedule(week), week, `schedule:${week ?? ""}`);
   const [shift, setShift] = useState<Shift | null>(null);
   const [inviting, setInviting] = useState(false);
   const { scrolled, table, onScroll } = useScrolled();

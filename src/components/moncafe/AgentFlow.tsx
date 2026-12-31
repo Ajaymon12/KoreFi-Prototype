@@ -5,14 +5,14 @@
 //  both open on the agent screen: Overview and Runs (FlowOverview), Workflow (FlowBuilder's canvas);
 //  &tab=workflow|runs picks the tab (&edit=1 still means Workflow), &run=<id> shows a run on the canvas.
 //  - new-flow → pick a template, then open the new flow.
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import { useRouter } from "next/navigation";
-import { Loader } from "lucide-react";
 import { PageHeader } from "@/components/shell/PageHeader";
-import { mc } from "@/lib/moncafe/client";
+import { mc, useMc } from "@/lib/moncafe/client";
 import { TEMPLATES } from "@/lib/moncafe/pieces";
 import type { Workflow } from "@/lib/mvp3/workflows";
 import { FlowBuilder } from "./builder/FlowBuilder";
+import { AgentLoading, AgentTabs } from "./AgentPanel";
 import { FlowOverview } from "./FlowOverview";
 import { PieceLogo } from "./builder/ui";
 import { SetupNotice } from "./parts";
@@ -23,8 +23,11 @@ export type AgentScreenTab = "overview" | "workflow" | "runs";
 
 export function MonCafeAgent({ id, tab, runId, w }: { id: string; tab: AgentScreenTab; runId?: string | null; w?: Workflow | null }) {
   if (id === "new-flow") return <NewFlow />;
-  if (id.startsWith("flow:")) return <Open flowId={id.slice(5)} id={id} tab={tab} runId={runId} w={w} />;
-  return <SkillFlow skill={id} tab={tab} runId={runId} w={w} />;
+  return (
+    <AgentTabs agentId={id} tab={tab}>
+      {(shown) => (id.startsWith("flow:") ? <Open flowId={id.slice(5)} id={id} tab={shown} runId={runId} w={w} /> : <SkillFlow skill={id} tab={shown} runId={runId} w={w} />)}
+    </AgentTabs>
+  );
 }
 
 function Open({ flowId, id, tab, runId, w }: { flowId: string; id: string; tab: AgentScreenTab; runId?: string | null; w?: Workflow | null }) {
@@ -32,25 +35,10 @@ function Open({ flowId, id, tab, runId, w }: { flowId: string; id: string; tab: 
 }
 
 function SkillFlow({ skill, tab, runId, w }: { skill: string; tab: AgentScreenTab; runId?: string | null; w?: Workflow | null }) {
-  const [flowId, setFlowId] = useState<string | null>(null);
-  const [error, setError] = useState<string | null>(null);
-  useEffect(() => {
-    let alive = true;
-    mc.agentFlow(skill)
-      .then((f) => alive && setFlowId(f.id))
-      .catch((e) => alive && setError(e instanceof Error ? e.message : String(e)));
-    return () => {
-      alive = false;
-    };
-  }, [skill]);
-  if (error) return <SetupNotice className="m-6" error={error} />;
-  if (!flowId)
-    return (
-      <div className="grid flex-1 place-items-center">
-        <Loader className="size-6 animate-spin text-(--color-text-tertiary)" />
-      </div>
-    );
-  return <Open flowId={flowId} id={skill} tab={tab} runId={runId} w={w} />;
+  const flowId = useMc(() => mc.agentFlow(skill).then((f) => f.id), skill, `skill:${skill}`);
+  if (flowId.error) return <SetupNotice className="m-6" error={flowId.error.message} />;
+  if (!flowId.data) return <AgentLoading tab={tab} title={w?.title} />;
+  return <Open flowId={flowId.data} id={skill} tab={tab} runId={runId} w={w} />;
 }
 
 function NewFlow() {

@@ -1,6 +1,6 @@
 "use client";
 // Shared bits of the Mon' Cafe flow builder. It uses KoreFi's orange accent and tokens, like the rest of the app.
-import { CalendarClock, Globe, Hourglass, Mail, MessageCircle, Phone, Sparkles, UserCheck, Zap } from "lucide-react";
+import { CalendarClock, Globe, Hourglass, Mail, MessageCircle, Phone, Smartphone, Sparkles, UserCheck, Zap } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { GoogleSheetsMark, TelegramMark } from "../parts";
 
@@ -33,6 +33,8 @@ export function PieceLogo({ piece, size = 44 }: { piece: string; size?: number }
         <MessageCircle style={{ width: inner, height: inner, color: "#25D366" }} />
       ) : piece === "phone" ? (
         <Phone style={{ width: inner, height: inner, color: "#DB2777" }} />
+      ) : piece === "mobile-app" ? (
+        <Smartphone style={{ width: inner, height: inner, color: "var(--color-primary)" }} />
       ) : piece === "approval" ? (
         <UserCheck style={{ width: inner, height: inner, color: "#B45309" }} />
       ) : piece === "wait" ? (

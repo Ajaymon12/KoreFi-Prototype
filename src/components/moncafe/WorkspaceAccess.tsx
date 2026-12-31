@@ -31,8 +31,8 @@ const GROUPS: { role: PersonRole; title: string }[] = [
 
 export function UsersPanel({ say }: { say: (text: string) => void }) {
   const me = useMe();
-  const people = useMc(() => mc.people());
-  const invites = useMc(() => mc.invites());
+  const people = useMc(() => mc.people(), "", "people");
+  const invites = useMc(() => mc.invites(), "", "invites");
   const [adding, setAdding] = useState(false);
   const [link, setLink] = useState<{ sent: LinkSent; lasts: string } | null>(null);
   const [removing, setRemoving] = useState<PersonView | null>(null);
@@ -242,7 +242,7 @@ function Person({ p, me, under, onChange, onReset, onRemove }: { p: PersonView; 
 /** Role, outlets and admin access, for a new person or someone already here. `role` undefined: nothing picked yet. */
 type Draft = Omit<Access, "role"> & { role?: Role };
 function AccessFields({ me, value, onChange }: { me: Me; value: Draft; onChange: (v: Draft) => void }) {
-  const known = useMc(() => mc.knowledge());
+  const known = useMc(() => mc.knowledge(), "", "knowledge");
   const people = useMc(() => mc.people());
   const invites = useMc(() => mc.invites());
   const { role, admin, outlets } = value;
@@ -432,8 +432,8 @@ const agentHref = (f: FlowView) => `/agent?id=${f.state?.skillId ?? `flow:${f.id
 const SHOWN = 40;
 
 export function LogPanel() {
-  const log = useMc(() => mc.log());
-  const flows = useMc(() => mc.flows());
+  const log = useMc(() => mc.log(), "", "log");
+  const flows = useMc(() => mc.flows(), "", "flows");
   const tz = useTimezone();
   const [who, setWho] = useState("all");
   const [shown, setShown] = useState(SHOWN);

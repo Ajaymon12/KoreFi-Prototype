@@ -8,6 +8,7 @@ import { useRouter } from "next/navigation";
 import { Copy, Loader, Play } from "lucide-react";
 import { Badge } from "@/components/shadcn/badge";
 import { Switch } from "@/components/shadcn/switch";
+import { DropdownMenuItem } from "@/components/shadcn/dropdown-menu";
 import { TipButton } from "@/components/mvp3/controls";
 import { mc, useMe } from "@/lib/moncafe/client";
 import { allows } from "@/lib/moncafe/people";
@@ -22,11 +23,15 @@ export function AgentStatus({ flow, draft, saving }: { flow: FlowView; draft: Fl
   const unpublished = !sameFlow(flow.state?.published, draft);
   return (
     <span className="flex items-center gap-2">
-      {unpublished ? <Badge variant="warning">{flow.state?.published ? "Changes not live" : customer ? "Not published" : "Not set up yet"}</Badge> : flow.enabled ? <Badge variant="success">Running</Badge> : <Badge variant="secondary">Paused</Badge>}
+      {/* Running or paused is the switch's to say: only work that isn't live yet gets a badge. */}
+      {unpublished && <Badge variant="warning">{flow.state?.published ? "Changes not live" : customer ? "Not published" : "Not set up yet"}</Badge>}
       {saving != null && <span className="text-body-sm text-(--color-text-tertiary)">{saving ? "Saving…" : "Saved"}</span>}
     </span>
   );
 }
+
+// The orange glass button (Figma 720:55456).
+const runLook = "h-[41px] gap-2 rounded-medium bg-linear-to-b from-[#fa934e] via-(--brand-900) to-[#bd4b00] pr-5 pl-4 font-normal text-white shadow-[0_3px_9px_rgb(31_28_26/0.2),inset_0_-3px_6px_rgb(255_157_92/0.16),inset_0_1.2px_0.8px_rgb(255_255_255/0.34)] hover:brightness-105";
 
 type Props = {
   flow: FlowView;
@@ -115,20 +120,28 @@ export function AgentActions({ flow, draft, setFlow, save, onRan, onRestored, to
 
   return (
     <>
-      <span className="mr-1 flex items-center gap-2 text-body-sm text-(--color-text-secondary)">
-        <Switch aria-label="Runs on its own" checked={!!flow.state?.published && flow.enabled} disabled={!flow.state?.published} onCheckedChange={toggle} />
+      <span className="flex items-center gap-2 text-body-md text-(--color-text-primary)">
+        <Switch className="data-[state=checked]:bg-(--brand-900) data-[state=checked]:shadow-[inset_0_1.5px_3px_rgb(0_0_0/0.35)]" aria-label="Runs on its own" checked={!!flow.state?.published && flow.enabled} disabled={!flow.state?.published} onCheckedChange={toggle} />
         Runs on its own
       </span>
-      {versions(true)}
-      <TipButton variant="ghost" size="sm" loading={busy === "copy"} tip="Makes a copy, switched off, that you can change without touching this one" onClick={duplicate}>
-        <Copy className="size-4" aria-hidden />
-        Duplicate
-      </TipButton>
-      <TipButton variant="secondary" size="sm" disabled={busy === "run"} tip={place.customer ? "Runs it once now, with your latest edits. Messages in it really are sent" : unpublished && flow.state?.published ? "Runs your latest edits now, as a test. Publish makes them the version that runs on its own" : "Runs it once now"} onClick={run}>
+      <Versions
+        versions={flow.state?.versions ?? []}
+        live={flow.state?.published}
+        draft={draft}
+        canRestore
+        onRestore={restore}
+        menu={
+          <DropdownMenuItem disabled={busy === "copy"} onSelect={duplicate} title="Makes a copy, switched off, that you can change without touching this one">
+            <Copy className="size-4" aria-hidden />
+            Duplicate
+          </DropdownMenuItem>
+        }
+      />
+      <TipButton className={runLook} disabled={busy === "run"} tip={place.customer ? "Runs it once now, with your latest edits. Messages in it really are sent" : unpublished && flow.state?.published ? "Runs your latest edits now, as a test. Publish makes them the version that runs on its own" : "Runs it once now"} onClick={run}>
         {busy === "run" ? <Loader className="size-4 animate-spin" aria-hidden /> : <Play className="size-4" aria-hidden />}
         {busy === "run" ? (place.customer ? "Testing…" : "Running…") : place.customer ? "Test" : "Run now"}
       </TipButton>
-      <TipButton size="sm" disabled={!unpublished || busy === "publish" || incomplete > 0} tip={!unpublished ? "Everything here is live" : incomplete ? `Finish ${incomplete} step${incomplete > 1 ? "s" : ""} first` : "Make this version the one that runs on its own"} onClick={() => publish()}>{busy === "publish" ? "Publishing…" : "Publish"}</TipButton>
+      {unpublished && <TipButton className="h-[41px] px-4" disabled={busy === "publish" || incomplete > 0} tip={incomplete ? `Finish ${incomplete} step${incomplete > 1 ? "s" : ""} first` : "Make this version the one that runs on its own"} onClick={() => publish()}>{busy === "publish" ? "Publishing…" : "Publish"}</TipButton>}
       {approving && <ApproveDialog definition={draft} steps={steps} pending={pending} busy={busy === "publish"} onApprove={() => publish(pending.map((s) => s.name))} onClose={() => setApproving(false)} />}
     </>
   );

@@ -18,7 +18,7 @@ import { useTheme, type Theme } from "@/components/shell/useTheme";
 import { Toast } from "@/components/ui/Toast";
 import { user } from "@/lib/mockData";
 import { reachOf } from "@/lib/moncafe/access";
-import { mc, useMc, useMe } from "@/lib/moncafe/client";
+import { forgetAll, mc, useMc, useMe } from "@/lib/moncafe/client";
 import { PREFERENCE_MAX, type Knowledge, type Preference, type PreferenceChange } from "@/lib/moncafe/knowledge";
 import { toSteps, triggerLabel, type FlowView } from "@/lib/moncafe/pieces";
 import { TIMEZONES, tzOr } from "@/lib/moncafe/time";
@@ -42,7 +42,7 @@ export function AccountSettings() {
     if (moved) router.replace(moved);
   }, [moved, router]);
 
-  const { data, error, setData } = useMc(() => mc.knowledge());
+  const { data, error, setData } = useMc(() => mc.knowledge(), "", "knowledge");
   const [toast, setToast] = useState<string | null>(null);
   const [removed, setRemoved] = useState<Preference | null>(null);
   const dismiss = useCallback(() => {
@@ -111,6 +111,7 @@ function ProfilePanel() {
   const signOut = async () => {
     // Ends the shared demo's session where there is one; /login is the way back in either way.
     await fetch("/api/access", { method: "DELETE" }).catch(() => null);
+    forgetAll();
     router.push("/login");
   };
   return (
@@ -185,8 +186,8 @@ function PreferencesPanel({ data, change, forget }: { data: Knowledge; change: (
 function NotificationsPanel({ data, save }: { data: Knowledge; save: (p: Partial<Knowledge>) => Promise<void> }) {
   // Shows the new choice while it saves.
   const [alerts, setAlerts] = useOptimistic(data.alertOnFailure);
-  const bots = useMc(() => mc.connections());
-  const flows = useMc(() => mc.flows());
+  const bots = useMc(() => mc.connections(), "", "connections");
+  const flows = useMc(() => mc.flows(), "", "flows");
   const chat = bots.data?.find((c) => c.piece === "telegram-bot" && !c.meta.plays)?.meta;
   const live = (f: FlowView) => f.state?.published ?? f.definition;
   const senders = (flows.data ?? []).filter((f) => f.enabled && toSteps(live(f)).some((s) => reachOf(s)?.who.includes("you")));
@@ -251,7 +252,7 @@ function GeneralPanel({ data, save }: { data: Knowledge; save: (p: Partial<Knowl
 }
 
 function ManagersPanel({ data }: { data: Knowledge }) {
-  const bots = useMc(() => mc.connections());
+  const bots = useMc(() => mc.connections(), "", "connections");
   const chats = bots.data?.find((c) => c.piece === "telegram-bot" && !c.meta.plays)?.meta.managerChats;
   const people = data.managers.map((m) => {
       const n = data.outlets.filter((o) => o.managerId === m.id).length;
@@ -293,8 +294,8 @@ function ManagersPanel({ data }: { data: Knowledge }) {
 const DAYS = 30;
 
 function ActivityPanel() {
-  const flows = useMc(() => mc.flows());
-  const runs = useMc(() => mc.activity(DAYS));
+  const flows = useMc(() => mc.flows(), "", "flows");
+  const runs = useMc(() => mc.activity(DAYS), "", `activity:${DAYS}`);
   const error = flows.error ?? runs.error;
   if (error) return <SetupNotice error={error.message} />;
   if (!flows.data || !runs.data) return <Skeleton className="h-60 w-full" />;

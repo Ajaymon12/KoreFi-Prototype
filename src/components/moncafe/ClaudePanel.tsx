@@ -11,7 +11,7 @@ import { heading, link, rows, SettingRow } from "./SectionPage";
 export function ClaudePanel({ say }: { say: (text: string) => void }) {
   const me = useMe();
   const tz = useTimezone();
-  const links = useMc(() => mc.claudeLinks());
+  const links = useMc(() => mc.claudeLinks(), "", "claude");
   const [copied, setCopied] = useState(false);
   if (links.error) return <SetupNotice error={links.error.message} />;
   if (!me || !links.data) return <Skeleton className="h-60 w-full" />;

@@ -208,7 +208,7 @@ const NONE: OrderRow[] = [];
 const exact = (n: number | null) => (n === null ? "–" : `$${n.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`);
 
 function OrdersToCheck({ week, label }: { week: string; label: string }) {
-  const { data, error, loading } = useMc(() => mc.payoutOrders(week), week);
+  const { data, error, loading } = useMc(() => mc.payoutOrders(week), week, `payouts:${week}`);
   const end = new Date(Date.parse(`${week}T00:00:00Z`) + 6 * 864e5).toISOString().slice(0, 10);
   return (
     <section aria-labelledby="orders-h" className="sticky left-0 space-y-2 px-4 pb-6">

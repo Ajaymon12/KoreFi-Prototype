@@ -16,6 +16,7 @@ import { focusRing, iconButton } from "@/components/mvp3/styles";
 import { Button } from "@/components/ui/Button";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/shadcn/dropdown-menu";
 import { MONCAFE_SKILL_FLOWS } from "@/components/moncafe/AgentFlow";
+import { MonCafeAgents } from "@/components/moncafe/AgentsHome";
 import { mc, useMc, useMe } from "@/lib/moncafe/client";
 import { allows } from "@/lib/moncafe/people";
 import { TEMPLATES, fromSteps, toSteps, triggerLabel, type FlowView } from "@/lib/moncafe/pieces";
@@ -38,7 +39,7 @@ const templateMeta = (skillId: string) => {
 const fmtDay = (t: number) => new Date(t).toLocaleDateString("en-US", { month: "short", day: "numeric", timeZone: "UTC" });
 
 type Kind = "live" | "learning" | "idle" | "draft";
-export type Card = { id: string; title: string; blurb: string; kind: Kind; agent?: AgentId; team?: string; hue?: string; meta: string };
+export type Card = { id: string; title: string; blurb: string; kind: Kind; agent?: AgentId; team?: string; hue?: string; meta: string; /** A copy's original agent. */ from?: string };
 type Filter = "all" | "running" | "available" | "drafts";
 const FILTERS: { id: Filter; label: string; match: (k: Kind) => boolean }[] = [
   { id: "all", label: "All", match: () => true },
@@ -83,7 +84,7 @@ const BADGE: Record<Kind,{ label: string; cls: string }> = {
 
 // ───────── Card ─────────
 
-function CardMenu({ c, onRun, onDuplicate }: { c: Card; onRun?: () => void; onDuplicate?: () => void }) {
+export function CardMenu({ c, onRun, onDuplicate }: { c: Card; onRun?: () => void; onDuplicate?: () => void }) {
   // shadcn DropdownMenu. It owns open state, outside-click, Escape, focus and
   // arrow-key navigation, so the hand-built menu, useDismiss and the manual `open` state are gone.
   return (
@@ -225,7 +226,7 @@ export function useAgentCards(): Card[] {
   const { account } = useAccount();
   const { getWorkflow, created } = useAgents();
   const isNew = account.stage === "new";
-  const flows = useMc(() => (account.id === "moncafe" ? mc.flows() : Promise.resolve([] as FlowView[])), account.id).data;
+  const flows = useMc(() => (account.id === "moncafe" ? mc.flows() : Promise.resolve([] as FlowView[])), account.id, account.id === "moncafe" ? "flows" : undefined).data;
   return useMemo<Card[]>(() => {
     const skills = FOLDERS.flatMap((f) =>
       f.skills.map((s): Card => {
@@ -246,7 +247,7 @@ export function useAgentCards(): Card[] {
       }),
     );
     // Mon' Cafe: the flows it made from templates are agents too.
-    const own: Card[] = (flows ?? []).filter((x) => !x.state?.skillId).map((x) => ({ id: `flow:${x.id}`, title: x.name, blurb: `${toSteps(x.definition).length - 1} steps · ${toSteps(x.definition).slice(1).map((st) => st.displayName).join(" → ")}`, kind: flowKind(x) === "live" ? "live" : "draft", agent: FOLDERS.find((f) => f.skills.some((s) => s.id === x.state?.copyOf?.skillId))?.agent, meta: flowMeta(x) }));
+    const own: Card[] = (flows ?? []).filter((x) => !x.state?.skillId).map((x) => ({ id: `flow:${x.id}`, title: x.name, blurb: `${toSteps(x.definition).length - 1} steps · ${toSteps(x.definition).slice(1).map((st) => st.displayName).join(" → ")}`, kind: flowKind(x) === "live" ? "live" : "draft", from: x.state?.copyOf?.skillId, agent: FOLDERS.find((f) => f.skills.some((s) => s.id === x.state?.copyOf?.skillId))?.agent, meta: flowMeta(x) }));
     skills.push(...own);
     const drafts: Card[] = [
       ...created.map((w): Card => ({ id: w.id, title: w.title, blurb: w.overview, kind: "draft", agent: w.agent, hue: w.hue, meta: "Edited just now" })),
@@ -263,7 +264,13 @@ export function useAgentCards(): Card[] {
 
 // ───────── Page ─────────
 
+/** Mon' Cafe has its own list (components/moncafe/AgentsHome). */
 export function AgentsPage() {
+  const { account } = useAccount();
+  return account.id === "moncafe" ? <MonCafeAgents /> : <SampleAgents />;
+}
+
+function SampleAgents() {
   const router = useRouter();
   const { account } = useAccount();
   const { newAgent } = useAgents();

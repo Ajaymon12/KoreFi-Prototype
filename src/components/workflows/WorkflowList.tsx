@@ -21,7 +21,7 @@ const open = (f: FlowView, tab = "") => CUSTOMER.agent(`flow:${f.id}`, tab);
 export function WorkflowList() {
   const router = useRouter();
   const me = useMe();
-  const flows = useMc(() => mc.flows());
+  const flows = useMc(() => mc.flows(), "", "flows");
   const setup = useMc(() => mc.setup());
   const [creating, setCreating] = useState(false);
   const [busy, setBusy] = useState<string | null>(null);

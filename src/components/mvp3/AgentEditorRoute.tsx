@@ -21,7 +21,7 @@ export function AgentEditorRoute() {
   if (account.id === "moncafe" && (MONCAFE_SKILL_FLOWS.has(id) || id.startsWith("flow:") || id === "new-flow")) {
     const t = params.get("tab");
     const tab = t === "workflow" || t === "runs" ? t : params.get("edit") ? "workflow" : "overview";
-    return <MonCafeAgent key={`${id}-${tab}`} id={id} tab={tab} runId={params.get("run")} w={w} />;
+    return <MonCafeAgent key={id} id={id} tab={tab} runId={params.get("run")} w={w} />;
   }
   if (w && w.state === "live" && hasRuns(id) && !params.get("edit")) return <AgentOverview key={id} w={w} />;
   // Payout reconciliation has its own edit page: settings, instructions and a live preview (leadership flow 4).

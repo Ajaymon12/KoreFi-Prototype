@@ -1,0 +1,16 @@
+/* How the workspace moves between pages and between an agent's tabs, in the phone app's timing (mobile/staff-moves.css).
+   The old and new screens overlap, so there is never a blank moment. A plain file: these selectors can't be in a module. */
+::view-transition { pointer-events: none; } /* The next click counts even while a screen is still moving. */
+::view-transition-old(root), ::view-transition-new(root) { animation: none; }
+::view-transition-group(.page), ::view-transition-group(.tab) { overflow: hidden; animation-duration: 260ms; }
+::view-transition-group(.tab-line) { animation-duration: 260ms; animation-timing-function: cubic-bezier(0.22, 0.8, 0.24, 1); }
+::view-transition-old(.page), ::view-transition-old(.tab) { animation: ws-leave 140ms ease-out both; }
+::view-transition-new(.page), ::view-transition-new(.tab) { animation: ws-arrive 260ms cubic-bezier(0.22, 0.8, 0.24, 1) both; }
+/* Which way: on to an agent or a tab to the right, or back. */
+::view-transition-group(.on) { --ws-from: 40px; --ws-to: -20px; }
+::view-transition-group(.back) { --ws-from: -40px; --ws-to: 20px; }
+@keyframes ws-arrive { from { opacity: 0; transform: translateX(var(--ws-from, 0)); } }
+@keyframes ws-leave { to { opacity: 0; transform: translateX(var(--ws-to, 0)); } }
+@media (prefers-reduced-motion: reduce) {
+  ::view-transition-group(*), ::view-transition-old(*), ::view-transition-new(*) { animation: none !important; }
+}

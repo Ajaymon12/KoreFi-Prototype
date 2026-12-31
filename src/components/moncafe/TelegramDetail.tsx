@@ -19,8 +19,8 @@ import { SetupNotice, TelegramMark, ago } from "./parts";
 type Chat = { id: string; title: string; type: string; at: number };
 
 export function TelegramDetail({ onBack }: { onBack: () => void }) {
-  const status = useMc(() => mc.status());
-  const conns = useMc(() => mc.connections());
+  const status = useMc(() => mc.status(), "", "status");
+  const conns = useMc(() => mc.connections(), "", "connections");
   const bot = conns.data?.find((c) => c.piece === "telegram-bot") ?? null;
   const [toast, setToast] = useState<string | null>(null);
   const ready = status.data?.db && !conns.error;
@@ -231,7 +231,7 @@ function Connected({ bot, onChange, onToast }: { bot: ConnectionView; onChange: 
 
 /** Bots that play staff in the schedule demo (lib/moncafe/server/cover), and where the Schedule agent's messages go. */
 function DemoStaff({ bot, staff, onChange, onToast }: { bot: ConnectionView; staff: ConnectionView[]; onChange: () => void; onToast: (m: string) => void }) {
-  const knowledge = useMc(() => mc.knowledge());
+  const knowledge = useMc(() => mc.knowledge(), "", "knowledge");
   const save = async (fn: () => Promise<unknown>, done: string) => {
     await fn();
     onChange();

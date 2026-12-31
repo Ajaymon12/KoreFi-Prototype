@@ -3,14 +3,15 @@
 // (pieces describeChanges). Restore copies one back into the draft; nothing changes what runs on its own until
 // Publish, so the owner can check it first.
 import { useEffect, useRef, useState } from "react";
-import { History, X } from "lucide-react";
+import { Ellipsis, History, X } from "lucide-react";
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/shadcn/dropdown-menu";
 import { cn } from "@/lib/utils";
 import { sameFlow, toSteps, type FlowDefinition, type FlowVersion } from "@/lib/moncafe/pieces";
 import { ago } from "../parts";
 
-type Props = { versions: FlowVersion[]; live?: FlowDefinition; draft: FlowDefinition; /** Viewers see the history but can't bring a version back. */ canRestore: boolean; onRestore: (n: number) => Promise<void> };
+type Props = { versions: FlowVersion[]; live?: FlowDefinition; draft: FlowDefinition; /** Viewers see the history but can't bring a version back. */ canRestore: boolean; onRestore: (n: number) => Promise<void>; /** Extra actions: the history then opens from a "More" menu that holds them too. */ menu?: React.ReactNode };
 
-export function Versions({ versions, live, draft, canRestore, onRestore }: Props) {
+export function Versions({ versions, live, draft, canRestore, onRestore, menu }: Props) {
   const [open, setOpen] = useState(false);
   const [busy, setBusy] = useState<number | null>(null);
   const [confirm, setConfirm] = useState<number | null>(null);
@@ -37,10 +38,25 @@ export function Versions({ versions, live, draft, canRestore, onRestore }: Props
 
   return (
     <div ref={box} className="relative">
-      <button type="button" aria-expanded={open} onClick={() => setOpen((o) => !o)} className="flex h-8 items-center gap-1.5 rounded-medium px-2.5 text-body-sm text-(--color-text-secondary) hover:bg-(--color-neutral-lightest) hover:text-(--color-text-primary)">
-        <History className="size-4" aria-hidden />
-        Versions{versions.length ? ` (${versions.length})` : ""}
-      </button>
+      {menu ? (
+        <DropdownMenu>
+          <DropdownMenuTrigger aria-label="More: versions, duplicate" className="grid size-8 place-items-center rounded-medium text-(--color-text-primary) hover:bg-(--color-neutral-lightest)">
+            <Ellipsis className="size-5" aria-hidden />
+          </DropdownMenuTrigger>
+          <DropdownMenuContent align="end">
+            <DropdownMenuItem onSelect={() => setOpen(true)}>
+              <History className="size-4" aria-hidden />
+              Versions{versions.length ? ` (${versions.length})` : ""}
+            </DropdownMenuItem>
+            {menu}
+          </DropdownMenuContent>
+        </DropdownMenu>
+      ) : (
+        <button type="button" aria-expanded={open} onClick={() => setOpen((o) => !o)} className="flex h-8 items-center gap-1.5 rounded-medium px-2.5 text-body-sm text-(--color-text-secondary) hover:bg-(--color-neutral-lightest) hover:text-(--color-text-primary)">
+          <History className="size-4" aria-hidden />
+          Versions{versions.length ? ` (${versions.length})` : ""}
+        </button>
+      )}
       {open && (
         <div role="dialog" aria-label="Versions" className="absolute top-[calc(100%+6px)] right-0 z-40 flex max-h-[480px] w-[380px] flex-col overflow-hidden rounded-large border border-(--color-border-default) bg-white shadow-[0_16px_48px_rgb(0_0_0/0.16)]">
           <header className="flex items-center gap-2 border-b border-(--color-border-default) px-4 py-3">

@@ -209,9 +209,9 @@ export function IntegrationsDirectory({ connections }: { connections: SourceConn
 
 /** Mon' Cafe's live connections (Telegram, WhatsApp, Sendblue, Gmail, Google Sheets), listed above the directory. */
 function LiveRows({ onOpen }: { onOpen: (id: string) => void }) {
-  const conns = useMc(() => mc.connections());
-  const wa = useMc(() => mc.whatsapp());
-  const sb = useMc(() => mc.sendblue());
+  const conns = useMc(() => mc.connections(), "", "connections");
+  const wa = useMc(() => mc.whatsapp(), "", "whatsapp");
+  const sb = useMc(() => mc.sendblue(), "", "sendblue");
   const gm = useMc(() => mc.gmail()).data?.account;
   const count = (piece: string) => conns.data?.filter((c) => c.piece === piece).length ?? 0;
   const sheets = count("google-sheets");
@@ -254,7 +254,7 @@ function LiveRows({ onOpen }: { onOpen: (id: string) => void }) {
 
 /** The scheduling apps restaurants use (one 7shifts, another Homebase …): none by API yet, so agents ask for files. */
 function SchedulingRows({ onOpen }: { onOpen: (id: string) => void }) {
-  const knowledge = useMc(() => mc.knowledge());
+  const knowledge = useMc(() => mc.knowledge(), "", "knowledge");
   const ours = knowledge.data?.schedulingApp;
   return (
     <>

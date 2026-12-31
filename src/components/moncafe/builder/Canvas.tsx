@@ -15,8 +15,8 @@
 // Stages: steps that share a `group` ("Build the schedule"), one after another, fold into one card listing them, so a
 // long agent reads as a few stages; clicking it opens the stage's steps (and a "Fold" chip closes it again). Each
 // card also shows the step's purpose line (`description`).
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { CalendarClock, Check, ChevronDown, CircleAlert, Clock, Copy, Globe, Hand, Hourglass, LayoutGrid, Loader, Mail, Maximize, MessageCircle, MessageSquare, Minus, MousePointer2, Phone, Play, Plus, Send, Settings2, Sheet, Sparkles, Split, Trash2, UserCheck } from "lucide-react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { CalendarClock, Check, ChevronDown, CircleAlert, Clock, Copy, Globe, Hand, Hourglass, LayoutGrid, Loader, Mail, Maximize, MessageCircle, MessageSquare, Minus, MousePointer2, Phone, Smartphone, Play, Plus, Send, Settings2, Sheet, Sparkles, Split, Trash2, UserCheck } from "lucide-react";
 import { accessOf } from "@/lib/moncafe/access";
 import { cn } from "@/lib/utils";
 import { appName } from "@/lib/moncafe/knowledge";
@@ -47,12 +47,13 @@ export const HUE: Record<string, string> = {
   http: "#0F766E",
   whatsapp: "#25D366",
   phone: "#DB2777",
+  "mobile-app": "var(--color-primary)",
   scheduling: "#334155",
   wait: "#64748B",
   gmail: "#EA4335",
   approval: "#B45309",
 };
-const KIND_ICON: Record<string, typeof Sheet> = { schedule: CalendarClock, "telegram-bot": MessageCircle, "google-sheets": Sheet, korefi: Sparkles, ai: Sparkles, http: Globe, whatsapp: MessageSquare, phone: Phone, scheduling: CalendarClock, wait: Hourglass, gmail: Mail, approval: UserCheck };
+const KIND_ICON: Record<string, typeof Sheet> = { schedule: CalendarClock, "telegram-bot": MessageCircle, "google-sheets": Sheet, korefi: Sparkles, ai: Sparkles, http: Globe, whatsapp: MessageSquare, phone: Phone, "mobile-app": Smartphone, scheduling: CalendarClock, wait: Hourglass, gmail: Mail, approval: UserCheck };
 
 type Pos = Record<string, { x: number; y: number }>;
 export type NodeState = { output?: unknown; error?: string; status?: StepRun["status"]; ms?: number; note?: string };
@@ -167,26 +168,36 @@ export function Canvas({ storageKey, steps: all, selected, onSelect, onOpenSetti
 
   // Measure each node so a column stacks without overlaps, whatever each card ends up showing.
   const layer = useRef<HTMLDivElement>(null);
-  useEffect(() => {
+  useLayoutEffect(() => {
     const el = layer.current;
     if (!el) return;
-    const ro = new ResizeObserver(() => {
+    const measure = () => {
       const next: Record<string, number> = {};
       el.querySelectorAll<HTMLElement>("[data-node]").forEach((n) => (next[n.dataset.node!] = n.offsetHeight));
       setHeights((h) => (Object.keys(next).every((k) => h[k] === next[k]) && Object.keys(h).length === Object.keys(next).length ? h : next));
-    });
+    };
+    measure(); // Before the first paint, so nodes don't jump as the canvas opens.
+    const ro = new ResizeObserver(measure);
     el.querySelectorAll<HTMLElement>("[data-node]").forEach((n) => ro.observe(n));
     return () => ro.disconnect();
   }, [steps, selected]);
 
   // Positions: with the agent (debounced) when the builder saves them, else in this browser.
-  const firstPos = useRef(true);
+  const savedPos = useRef(pos);
+  const unsaved = useRef<(() => void) | null>(null);
   useEffect(() => {
-    if (firstPos.current) return void (firstPos.current = false);
+    if (savedPos.current === pos) return;
+    savedPos.current = pos;
     if (!onLayout) return localStorage.setItem(storageKey, JSON.stringify(pos));
-    const t = setTimeout(() => onLayout(pos), 800);
+    unsaved.current = () => onLayout(pos);
+    const t = setTimeout(() => {
+      unsaved.current = null;
+      onLayout(pos);
+    }, 800);
     return () => clearTimeout(t);
   }, [pos, storageKey, onLayout]);
+  // Leaving straight after moving one saves it now.
+  useEffect(() => () => unsaved.current?.(), []);
 
   // ⌘/Ctrl + wheel zooms toward the pointer; plain wheel pans.
   useEffect(() => {
@@ -233,12 +244,12 @@ export function Canvas({ storageKey, steps: all, selected, onSelect, onOpenSetti
   }, [steps, at]);
   // Open at a readable size on the first steps (as ElevenLabs Flows does); pan or "Fit to screen" for the rest.
   const placed = useRef(false);
-  useEffect(() => {
-    if (placed.current || !steps.length) return;
+  useLayoutEffect(() => {
+    if (placed.current || !steps.length || !Object.keys(heights).length) return;
     placed.current = true;
     const ps = steps.map((s, i) => at(s, i));
     setPan({ x: 48 - Math.min(...ps.map((p) => p.x)) * 0.85, y: 70 - Math.min(...ps.map((p) => p.y)) * 0.85 });
-  }, [steps, at]);
+  }, [steps, at, heights]);
 
   const onPointerDown = (e: React.PointerEvent) => {
     const t = e.target as HTMLElement;
@@ -739,6 +750,8 @@ function summary(s: Step, isTrigger: boolean): string {
       return `${i.source === "drive" ? "From Google Drive: the Order list sheet" : i.source === "ask" || i.source === "upload" ? "Asks you for a file" : "My restaurant: Suppliers, Order list"}${i.suppliers === "all" ? " · every supplier" : " · today's suppliers"}`;
     case "korefi/find_on_shift":
       return "One person per outlet, the shift lead first";
+    case "mobile-app/ask_count":
+      return `Staff phone app · ${i.outlet || "every outlet"}`;
     case "telegram-bot/ask_staff":
       return "Staff chat · Telegram and WhatsApp";
     case "wait/wait_for_replies":
@@ -809,7 +822,7 @@ function Preview({ step, output }: { step: Step; output: unknown }) {
         </span>
       </div>
     );
-  if (output === undefined) return <Empty text={step.piece === "telegram-bot" && step.op !== "send_text_message" ? "A message to the bot starts the agent." : "Press Run to see what this step makes."} />;
+  if (output === undefined) return <Empty text={step.op === "new_message" || step.op === "read_message" ? "A message to the bot starts the agent." : "Press Run to see what this step makes."} />;
 
   if (kind === "approval/ask" && isObj(output)) {
     const answered = typeof output.answer === "string" && output.answered !== false;

@@ -8,7 +8,7 @@
 // on the canvas (from the Runs tab).
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
-import { ChevronDown, Info, Loader, MessageSquare, Pencil, Trash2, X } from "lucide-react";
+import { ChevronDown, Info, MessageSquare, Pencil, Trash2, X } from "lucide-react";
 import { Button } from "@/components/shadcn/button";
 import { Toast } from "@/components/ui/Toast";
 import { mc, stillGoing, useMc, useMe } from "@/lib/moncafe/client";
@@ -16,6 +16,7 @@ import { allows } from "@/lib/moncafe/people";
 import { defaultsFor, fromSteps, sameFlow, withTemplateNotes, toSteps, type FlowDefinition, type FlowView, type Op, type Piece, type RunView, type Step } from "@/lib/moncafe/pieces";
 import { SetupNotice, ago } from "../parts";
 import { AgentHeader } from "../AgentHeader";
+import { AgentLoading, PanelMove } from "../AgentPanel";
 import { usePlace } from "../place";
 import { FollowUps } from "./FollowUps";
 import { Canvas, type NodeState } from "./Canvas";
@@ -29,22 +30,17 @@ import { FileWaitNotice, fileWaitOf, useFileChat } from "../FileWaitNotice";
 type Props = { flowId: string; agentId: string; title?: string; runId?: string | null };
 
 export function FlowBuilder({ flowId, agentId, title, runId }: Props) {
-  const flow = useMc(() => mc.flow(flowId), flowId);
+  const flow = useMc(() => mc.flow(flowId), flowId, `flow:${flowId}`);
   const me = useMe();
   if (flow.error) return <SetupNotice className="m-6" error={flow.error.message} />;
-  if (!flow.data || !me)
-    return (
-      <div className="grid flex-1 place-items-center">
-        <Loader className="size-6 animate-spin text-(--color-text-tertiary)" />
-      </div>
-    );
-  return <Builder key={flow.data.id} canEdit={allows(me, "editor")} initial={flow.data} agentId={agentId} title={title} runId={runId ?? null} />;
+  if (!flow.data || !me) return <AgentLoading tab="workflow" title={title} />;
+  return <Builder key={flow.data.id} canEdit={allows(me, "editor")} initial={flow.data} remember={flow.setData} agentId={agentId} title={title} runId={runId ?? null} />;
 }
 
 type Picker = { anchor: DOMRect; after: number; replace?: boolean } | null;
 type Tested = Record<string, { output?: unknown; error?: string; at: number; ms?: number }>;
 
-function Builder({ initial, canEdit, agentId, title, runId }: { initial: FlowView; /** False for viewers: everything shows, nothing changes. */ canEdit: boolean; agentId: string; title?: string; runId: string | null }) {
+function Builder({ initial, remember, canEdit, agentId, title, runId }: { initial: FlowView; /** Tells the other tabs. */ remember: (next: (f: FlowView | null) => FlowView | null) => void; /** False for viewers: everything shows, nothing changes. */ canEdit: boolean; agentId: string; title?: string; runId: string | null }) {
   const router = useRouter();
   const place = usePlace();
   const fileChat = useFileChat(agentId);
@@ -56,7 +52,8 @@ function Builder({ initial, canEdit, agentId, title, runId }: { initial: FlowVie
   const setFlow = useCallback((f: FlowView) => {
     base.current = f.updated_at;
     setFlowState(f);
-  }, []);
+    remember(() => f);
+  }, [remember]);
   const saveDraft = useCallback(
     (patch: { name: string; definition: FlowDefinition }) => {
       const next = queue.current.then(async () => setFlow(await mc.saveFlow(id, { ...patch, base: base.current })));
@@ -79,8 +76,8 @@ function Builder({ initial, canEdit, agentId, title, runId }: { initial: FlowVie
   const [toast, setToast] = useState<string | null>(null);
   const [menu, setMenu] = useState(false);
   const [renaming, setRenaming] = useState(false);
-  const conns = useMc(() => mc.connections());
-  const runs = useMc(() => mc.runs(id), id);
+  const conns = useMc(() => mc.connections(), "", "connections");
+  const runs = useMc(() => mc.runs(id), id, `runs:${id}`);
 
   // ?run=<id>: show that run on the canvas once the runs load.
   const opened = useRef(false);
@@ -111,12 +108,15 @@ function Builder({ initial, canEdit, agentId, title, runId }: { initial: FlowVie
   // Autosave the draft (debounced).
   // Only when something changed: compared with what was last saved, so opening the tab doesn't save.
   const lastSaved = useRef(JSON.stringify({ name: initial.name, definition: fromSteps(toSteps(initial.definition)) }));
+  const unsaved = useRef<(() => void) | null>(null);
   useEffect(() => {
     const now = JSON.stringify({ name, definition: fromSteps(steps) });
     if (now === lastSaved.current) return;
     lastSaved.current = now;
     setSaving(true);
+    unsaved.current = () => void saveDraft({ name, definition: fromSteps(steps) }).catch(() => {});
     const t = setTimeout(async () => {
+      unsaved.current = null;
       try {
         await saveDraft({ name, definition: fromSteps(steps) });
       } catch (e) {
@@ -127,12 +127,29 @@ function Builder({ initial, canEdit, agentId, title, runId }: { initial: FlowVie
     }, 600);
     return () => clearTimeout(t);
   }, [steps, name, saveDraft]);
+  // Changing tab straight after an edit saves it now.
+  useEffect(() => () => unsaved.current?.(), []);
+  // Opened from memory, and a newer one has come since (a save from the last visit, or someone else's): take it, unless
+  // there are edits here.
+  useEffect(() => {
+    if (Date.parse(initial.updated_at) <= Date.parse(base.current) || JSON.stringify({ name, definition: fromSteps(steps) }) !== JSON.stringify({ name: flow.name, definition: fromSteps(toSteps(flow.definition)) })) return;
+    const next = toSteps(initial.definition);
+    lastSaved.current = JSON.stringify({ name: initial.name, definition: fromSteps(next) });
+    base.current = initial.updated_at;
+    setFlowState(initial);
+    setName(initial.name);
+    setSteps(next);
+  }, [initial, flow, name, steps]);
 
   const draft = fromSteps(steps);
   const agentSkill = flow.state?.skillId ?? flow.state?.copyOf?.skillId;
   // Purpose lines and stages from the agent's template, for steps saved before they had their own (display only).
   const shown = useMemo(() => withTemplateNotes(steps, agentSkill), [steps, agentSkill]);
-  const saveLayout = useCallback((layout: Record<string, { x: number; y: number }>) => void (canEdit && mc.saveFlow(id, { layout }).catch(() => {})), [id, canEdit]);
+  const saveLayout = useCallback((layout: Record<string, { x: number; y: number }>) => {
+    if (!canEdit) return;
+    remember((f) => f && { ...f, state: { ...f.state, layout } });
+    void mc.saveFlow(id, { layout }).catch(() => {});
+  }, [id, canEdit, remember]);
   const unpublished = !sameFlow(flow.state?.published, draft);
   // Steps that send to someone and aren't approved as they are now (Canvas tag, step panel).
   const pendingNames = new Set(pendingApproval(flow.state, draft).map((s) => s.name));
@@ -266,14 +283,13 @@ function Builder({ initial, canEdit, agentId, title, runId }: { initial: FlowVie
   return (
     <div className="flex min-h-0 flex-1 flex-col">
       <AgentHeader
-        agentId={agentId}
         tab="workflow"
-        runs={runs.data?.length}
         title={nameControl}
         status={<AgentStatus flow={flow} draft={draft} saving={saving} />}
         actions={<AgentActions flow={flow} draft={draft} setFlow={setFlow} save={flush} onRan={onRan} onRestored={onRestored} toast={setToast} />}
       />
 
+      <PanelMove tab="workflow">
       <div id="agent-panel" role="tabpanel" className="flex min-h-0 flex-1">
         <div className="relative min-w-0 flex-1">
           <Canvas
@@ -362,6 +378,7 @@ function Builder({ initial, canEdit, agentId, title, runId }: { initial: FlowVie
           />
         )}
       </div>
+      </PanelMove>
       <Toast message={toast} onDismiss={() => setToast(null)} />
     </div>
   );
