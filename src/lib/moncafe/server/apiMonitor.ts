@@ -11,7 +11,7 @@ import { voiceConfigured, whatsappConfigured } from "./twilio";
 
 const SERVICES: { id: string; name: string; use: string; setUp: () => boolean }[] = [
   { id: "ai", name: aiName(), use: "Agent answers, reading files, voice notes, live hearing", setUp: aiConfigured },
-  { id: "claude", name: "Claude", use: "Staff questions in the phone app", setUp: () => !!claudeKey() },
+  { id: "claude", name: "Claude", use: "Questions in the phone app and the desktop chat", setUp: () => !!claudeKey() },
   { id: "openai", name: "OpenAI", use: "Live calls and speech to text", setUp: () => !!openaiKey() },
   { id: "deepgram", name: "Deepgram", use: "KoreFi's voice on calls", setUp: () => !!process.env.DEEPGRAM_API_KEY },
   { id: "supabase", name: "Supabase", use: "Database", setUp: dbConfigured },

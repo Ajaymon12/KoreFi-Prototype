@@ -59,5 +59,5 @@ export function useChatModel() {
       on = false;
     };
   }, []);
-  return { models, current: models.find((m) => m.id === saved) ?? models[0], pick: (id: string) => saveModel(id === models[0]?.id ? undefined : id) };
+  return { models, current: models.find((m) => m.id === saved && !m.off) ?? models[0], pick: (id: string) => saveModel(id === models[0]?.id ? undefined : id) };
 }

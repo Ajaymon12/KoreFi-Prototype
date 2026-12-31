@@ -680,7 +680,7 @@ export function AgentsProvider({ children }: { children: React.ReactNode }) {
       const base: AgentReply = { agent: "operations", style: "opening", title: "", lines: [], work: ["Read the staff schedule"] };
       const live = mc.askSchedule(q, said.slice(-6), scheduleFilter(canvasView), savedModel()).then(
         (r): AgentReply => ({ ...base, title: r.text, scheduleButtons: r.buttons, ...((r.view || !tid) && { dashboard: SCHEDULE_DASH, view: r.view ? JSON.stringify(r.view) : undefined }) }),
-        (e: unknown): AgentReply => (savedModel() && e instanceof Error ? { ...base, title: "I couldn't answer just now.", lines: [e.message] } : { ...base, title: "I couldn't read the schedule just now. Please ask again in a minute." }),
+        (): AgentReply => ({ ...base, title: "I couldn't read the schedule just now. Please ask again in a minute." }),
       );
       play(tid, q, base, { dashboard: SCHEDULE_DASH }, undefined, undefined, live);
     },

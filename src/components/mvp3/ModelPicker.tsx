@@ -21,7 +21,7 @@ export function ModelPicker({ onDone }: { onDone: () => void }) {
       </DropdownMenuTrigger>
       <DropdownMenuContent
         align="end"
-        className="w-72"
+        className="w-80"
         onCloseAutoFocus={(e) => {
           // Back to the message, not the button, so the owner can keep typing.
           e.preventDefault();
@@ -30,11 +30,12 @@ export function ModelPicker({ onDone }: { onDone: () => void }) {
       >
         <DropdownMenuRadioGroup value={current.id} onValueChange={pick}>
           {models.map((m) => (
-            <DropdownMenuRadioItem key={m.id} value={m.id} className="py-2">
-              <span className="flex flex-col">
+            <DropdownMenuRadioItem key={m.id} value={m.id} disabled={!!m.off} className="py-2">
+              <span className="flex min-w-0 flex-1 flex-col">
                 <span className="text-body-md text-(--color-text-primary)">{m.name}</span>
-                <span className="text-body-sm text-(--color-text-secondary)">{m.note}</span>
+                <span className="text-body-sm text-(--color-text-secondary)">{m.off ?? m.note}</span>
               </span>
+              <span className="shrink-0 self-start text-body-sm text-(--color-text-secondary)">{m.price}</span>
             </DropdownMenuRadioItem>
           ))}
         </DropdownMenuRadioGroup>

@@ -1,38 +1,37 @@
-// The models the owner can pick in the chat (the picker beside Send). Server only: the browser gets this list from
-// /api/moncafe/status, and a model it sends back is used only if it's on it.
+// The desktop chat's models (the picker beside Send): the same choices, names and prices as the phone app's
+// (lib/moncafe/models). Server only: the browser gets the list from /api/moncafe/status.
 
-import { AiError, aiModel, isGemini } from "./ai";
+import { AiError, aiConfigured } from "./ai";
+import { claudeKey, fromOurPage } from "./paid";
+import { CHAT_MODELS, chatModelId, type ChatModelId } from "../models";
 import type { ChatModel } from "../pieces";
 
-/** Each one must call tools, and have quota on the key in use. The Pro models have none on Gemini's free tier. */
-const GEMINI: ChatModel[] = [
-  { id: "gemini-3.5-flash-lite", name: "3.5 Flash-Lite", note: "Fastest. Good for everyday questions" },
-  { id: "gemini-3.5-flash", name: "3.5 Flash", note: "Thinks longer. Can be slow at busy times" },
-  { id: "gemini-3.1-flash-lite", name: "3.1 Flash-Lite", note: "Older and fast. Use it if the others are busy" },
-];
+export type PaidModel = Exclude<ChatModelId, "free">;
 
-/** The default (AI_MODEL) comes first. Empty when there's nothing to choose between. */
+/** The free one comes first and is the default. `off`: why it can't be picked. */
 export function chatModels(): ChatModel[] {
-  if (!isGemini()) return [];
-  const main = aiModel();
-  return [GEMINI.find((m) => m.id === main) ?? { id: main, name: main.replace(/^gemini-/, ""), note: "The usual model" }, ...GEMINI.filter((m) => m.id !== main)];
+  if (!aiConfigured()) return [];
+  return CHAT_MODELS.map((m) => ({ id: m.id, name: m.name, price: m.price, note: m.id === "free" ? "Good for everyday questions" : m.detail, ...(m.needs === "claude" && !claudeKey() && { off: "Not set up yet" }) }));
 }
 
-/** The model to use for a chat message: undefined means the default, also when the browser sent one that isn't offered. */
-export const pickedModel = (id: unknown): string | undefined => chatModels().slice(1).find((m) => m.id === id)?.id;
+/** The paid model to answer with. Undefined is the free one: nothing paid was picked, there's no key, or another site is asking. */
+export function pickedModel(req: Request, id: unknown): PaidModel | undefined {
+  const m = chatModelId(id);
+  return m !== "free" && claudeKey() && fromOurPage(req) ? m : undefined;
+}
 
-/** How long a picked model gets for each answer before the owner is told to switch. */
-export const PICKED_TIMEOUT = 45_000;
-
-/** Runs a chat answer. If the picked model is what failed, says so and names the one to go back to. */
-export async function withPicked<T>(model: string | undefined, run: () => Promise<T>): Promise<T> {
+/**
+ * Runs a chat answer. If the picked model fails, says so and names the one to go back to. It isn't answered again by
+ * the free one: the first try may already have made a workflow, and a second would make another.
+ */
+export async function withPicked<T>(model: PaidModel | undefined, run: () => Promise<T>): Promise<T> {
   try {
     return await run();
   } catch (e) {
     const timedOut = e instanceof Error && e.name === "TimeoutError";
     if (!model || !(timedOut || e instanceof AiError)) throw e;
-    const [main, ...rest] = chatModels();
-    const name = rest.find((m) => m.id === model)?.name ?? model;
-    throw new AiError(`${name} ${timedOut ? "took too long" : "isn't available right now"}. Switch to ${main.name} beside the Send button, or try again in a minute.`);
+    const name = (id: ChatModelId) => CHAT_MODELS.find((m) => m.id === id)!.name;
+    console.warn(`[claude] chat: ${timedOut ? "timed out" : e.message}`);
+    throw new AiError(`${name(model)} ${timedOut ? "took too long" : "isn't available right now"}. Switch to ${name("free")} beside the Send button, or try again in a minute.`);
   }
 }

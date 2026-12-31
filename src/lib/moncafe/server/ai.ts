@@ -23,16 +23,13 @@ function charge(op: string, model: string, r: Used) {
   addCost("ai", op, tokenCost(model, sent, Math.max(0, all - sent)));
 }
 
-export const isGemini = () => aiConfigured() && provider() === "Gemini";
-
 export class AiError extends Error {}
 
-export async function ask({ prompt, instructions, model, timeoutMs }: { prompt: string; instructions?: string; model?: string; timeoutMs?: number }): Promise<{ text: string; model: string }> {
+export async function ask({ prompt, instructions, model }: { prompt: string; instructions?: string; model?: string }): Promise<{ text: string; model: string }> {
   if (!aiConfigured()) throw new AiError("The AI step needs AI_API_KEY (and AI_BASE_URL, AI_MODEL) in .env.local.");
   const m = model || aiModel();
   const res = await apiFetch({ service: "ai", op: "Answer a prompt" }, `${base()}/chat/completions`, {
     method: "POST",
-    signal: timeoutMs ? AbortSignal.timeout(timeoutMs) : undefined,
     cache: "no-store",
     headers: { "Content-Type": "application/json", Authorization: `Bearer ${env("API_KEY")}` },
     body: JSON.stringify({
@@ -63,18 +60,17 @@ export async function ask({ prompt, instructions, model, timeoutMs }: { prompt: 
 
 export type ChatMessage =
   | { role: "system" | "user"; content: string }
-  | { role: "assistant"; content: string | null; tool_calls?: ToolCall[] }
+  | { role: "assistant"; content: string | null; tool_calls?: ToolCall[]; /** Claude's own blocks, to send back to it unchanged (server/claude). */ claude?: unknown[] }
   | { role: "tool"; tool_call_id: string; content: string };
 export type ToolCall = { id: string; type: "function"; function: { name: string; arguments: string } };
 export type ToolSpec = { name: string; description: string; parameters: Record<string, unknown> };
 
 /** One round: the model answers or asks for tools. The caller runs the tools and calls again (server/agent.ts). */
-export async function chatWithTools({ messages, tools, model, timeoutMs }: { messages: ChatMessage[]; tools: ToolSpec[]; model?: string; timeoutMs?: number }): Promise<{ content: string; toolCalls: ToolCall[]; model: string }> {
+export async function chatWithTools({ messages, tools, model }: { messages: ChatMessage[]; tools: ToolSpec[]; model?: string }): Promise<{ content: string; toolCalls: ToolCall[]; model: string }> {
   if (!aiConfigured()) throw new AiError("The AI agent needs AI_API_KEY (and AI_BASE_URL, AI_MODEL) in .env.local.");
   const m = model || aiModel();
   const res = await apiFetch({ service: "ai", op: "Agent chat" }, `${base()}/chat/completions`, {
     method: "POST",
-    signal: timeoutMs ? AbortSignal.timeout(timeoutMs) : undefined,
     cache: "no-store",
     headers: { "Content-Type": "application/json", Authorization: `Bearer ${env("API_KEY")}` },
     body: JSON.stringify({ model: m, messages, ...(tools.length ? { tools: tools.map((t) => ({ type: "function", function: { name: t.name, description: t.description, parameters: t.parameters } })), tool_choice: "auto" } : {}) }),

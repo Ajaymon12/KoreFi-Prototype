@@ -8,7 +8,6 @@ import { askClaude } from "./claude";
 import type { ChatModelId } from "../models";
 import type { ShiftRef } from "./cover";
 import type { Turn } from "./assistant";
-import { PICKED_TIMEOUT, withPicked } from "./chatModels";
 import { whoCanTake, type ScheduleAction } from "./invites";
 import { getKnowledge, withKnowledge } from "./knowledge";
 import { localDay } from "./phrases";
@@ -135,8 +134,8 @@ export function narrow(v: ScheduleView, outlets: string[]): ScheduleView {
   return { ...v, hours: null, toInvite: v.toInvite.filter((n) => people.has(n)), week: { ...w, shifts, outlets: w.outlets.filter((o) => at(o.name)), lates: w.lates?.filter((l) => at(l.outlet)), problems: [], busy: w.busy?.filter((b) => at(b.outlet)) } };
 }
 
-/** `only`: a manager's outlets; empty is all. `model`: Claude, if they picked it on the phone. `gemini`: the model picked in the desktop chat. */
-export async function askSchedule(question: string, history: Turn[], seen: ScheduleFilter = {}, now = new Date(), only: string[] = [], model: ChatModelId = "free", gemini?: string): Promise<ScheduleAnswer> {
+/** `only`: a manager's outlets; empty is all. `model`: Claude, if they picked it. */
+export async function askSchedule(question: string, history: Turn[], seen: ScheduleFilter = {}, now = new Date(), only: string[] = [], model: ChatModelId = "free"): Promise<ScheduleAnswer> {
   const scheduleView = async (week: string | undefined, at: Date) => narrow(await wholeView(week, at), only);
   let v = await scheduleView(seen.week, now);
   const [instructions, team] = await Promise.all([
@@ -147,7 +146,6 @@ export async function askSchedule(question: string, history: Turn[], seen: Sched
   const today = `Today is ${now.toDateString()} (${localDay(now)}).\n${team}`;
   const talk = `${history.length ? `Conversation so far:\n${history.slice(-6).map((t) => `${t.role === "user" ? "Owner" : "KoreFi"}: ${t.text}`).join("\n")}\n\n` : ""}Owner: ${question}`;
   const reply = async (prompt: string) => {
-    if (gemini) return parseSaid((await withPicked(gemini, () => ask({ instructions, prompt, model: gemini, timeoutMs: PICKED_TIMEOUT }))).text);
     const claude = model === "free" ? null : await askClaude(model, prompt, instructions);
     if (claude) return parseSaid(claude);
     // The AI service is sometimes busy for a moment.

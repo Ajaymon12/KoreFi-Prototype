@@ -1552,8 +1552,8 @@ export const APPROVER_KEY = "_approve_by";
 export const APPROVER_MINUTES = 240;
 /** "paused": waiting on a node; the engine's clock carries it on (server/engine resumePausedRuns). */
 export type RunView = { id: string; flow_id: string; status: "running" | "succeeded" | "failed" | "paused"; trigger: string; steps: StepRun[]; error: string | null; started_at: string; finished_at: string | null };
-/** A model the owner can pick in the chat. */
-export type ChatModel = { id: string; name: string; note: string };
+/** A model the owner can pick in the chat. `off`: why it can't be picked yet. */
+export type ChatModel = { id: string; name: string; price: string; note: string; off?: string };
 /** `chatModels`: the default first; empty when there is no choice. */
 export type StatusView = { db: boolean; dbError?: string; ai: boolean; model: string; chatModels: ChatModel[]; engine: boolean };
 

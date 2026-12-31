@@ -113,6 +113,45 @@ void (async () => {
   assert.deepEqual(await chat("haiku", "https://evil.example"), { status: 200, answer: "free answer" }, "another site can't spend");
   assert.equal((await chat("haiku", "https://korefi.example", "korefi.example")).status, 503, "never open on a hosted site");
 
+  // ── The desktop chat: Claude looks things up, gets its own blocks back unchanged, and never answers for another site ──
+  const { chatAgent } = await import("../src/lib/moncafe/server/agent");
+  const { chatModels, pickedModel } = await import("../src/lib/moncafe/server/chatModels");
+  const from = (origin: string) => new Request("http://localhost:3001/api/moncafe/chat", { method: "POST", headers: { host: "localhost:3001", origin } });
+  const ours = from("http://localhost:3001");
+  assert.deepEqual([pickedModel(ours, "haiku"), pickedModel(ours, "opus"), pickedModel(ours, "free"), pickedModel(ours, "gemini-3.5-flash"), pickedModel(from("https://evil.example"), "opus")], ["haiku", "opus", undefined, undefined, undefined]);
+  assert.deepEqual(chatModels().map((m) => [m.name, m.off]), [["Google", undefined], ["Claude Haiku", undefined], ["Claude Opus", undefined]]);
+  delete process.env.ANTHROPIC_API_KEY;
+  assert.equal(pickedModel(ours, "opus"), undefined, "no key");
+  assert.deepEqual(chatModels().map((m) => m.off), [undefined, "Not set up yet", "Not set up yet"]);
+  process.env.ANTHROPIC_API_KEY = KEY;
+  const turns: { model: string; system: string; tools: unknown[]; tool_choice: { type: string }; messages: { role: string; content: unknown }[] }[] = [];
+  const look = [{ type: "thinking", thinking: "", signature: "sig" }, { type: "tool_use", id: "t1", name: "get_sales", input: { period: "last_week" } }, { type: "tool_use", id: "t2", name: "no_such_tool", input: {} }];
+  answer = () => {
+    turns.push(JSON.parse(sent!.body as string));
+    return Response.json(turns.length === 1 ? { stop_reason: "tool_use", content: look } : { stop_reason: "end_turn", content: [{ type: "text", text: "Sales were fine." }] });
+  };
+  const chatted = await chatAgent("Sales last week?", [{ role: "assistant", text: "Hello" }, { role: "user", text: "Hi" }, { role: "assistant", text: "Yes?" }], new Date(), false, "opus");
+  assert.equal(chatted.text, "Sales were fine.");
+  assert.equal(chatted.model, "claude-opus-5-6");
+  assert.deepEqual(chatted.tools.map((t) => [t.tool, t.ok]), [["get_sales", true], ["no_such_tool", false]]);
+  assert.deepEqual(turns[0].messages.map((m) => m.role), ["user", "assistant", "user"], "starts with the owner");
+  assert.ok(turns[0].system.length > 100 && turns[0].tools.length > 3);
+  assert.deepEqual(turns[1].messages.slice(0, 3), turns[0].messages);
+  assert.deepEqual(turns[1].messages[3], { role: "assistant", content: look });
+  assert.deepEqual((turns[1].messages[4].content as { tool_use_id: string }[]).map((b) => b.tool_use_id), ["t1", "t2"], "both results in one message");
+  // It never stops looking: told to answer on the last round, with the tools still there.
+  turns.length = 0;
+  answer = () => (turns.push(JSON.parse(sent!.body as string)), Response.json(turns.length < 7 ? { stop_reason: "tool_use", content: [look[1]] } : { stop_reason: "end_turn", content: [{ type: "text", text: "Done." }] }));
+  assert.equal((await chatAgent("Go", [], new Date(), false, "haiku")).text, "Done.");
+  assert.deepEqual([turns.length, turns[5].tool_choice.type, turns[6].tool_choice.type, turns[6].tools.length], [7, "auto", "none", turns[0].tools.length]);
+  // It fails: says which model to go back to, and doesn't ask the free one by itself.
+  went.length = 0;
+  answer = () => Response.json({ error: { message: KEY } }, { status: 401 });
+  await assert.rejects(chatAgent("Go", [], new Date(), false, "opus"), /^Error: Claude Opus isn't available right now\. Switch to Google/);
+  answer = () => Response.json({ stop_reason: "refusal", content: [] });
+  await assert.rejects(chatAgent("Go", [], new Date(), false, "opus"), /Switch to Google/);
+  assert.deepEqual(went, ["api.anthropic.com", "api.anthropic.com"]);
+
   // ── OpenAI Live, and who may ask ──
   const { POST: live } = await import("../src/app/api/moncafe/count-call/live/route.api");
   const { GET } = await import("../src/app/api/moncafe/count-call/voice/route.api");

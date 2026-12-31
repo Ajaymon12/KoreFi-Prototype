@@ -5,7 +5,8 @@
 // Server only.
 
 import { PREFERENCE_MAX, type Preference } from "../knowledge";
-import { PICKED_TIMEOUT, withPicked } from "./chatModels";
+import { withPicked, type PaidModel } from "./chatModels";
+import { claudeWithTools } from "./claude";
 import { chatWithTools, type ChatMessage, type ToolSpec } from "./ai";
 import { chargebackReport, PERIOD_LABEL, type Period } from "./data";
 import { salesFor } from "./uploadedSales";
@@ -118,7 +119,7 @@ type LoopResult = AgentResult & { stopped?: { tool: string; args: Record<string,
  * The tool loop: the model calls tools until it answers in words. A tool marked `stop` ends the turn as soon as
  * it runs (asking the owner a question), and its call comes back as `stopped`.
  */
-export async function loop(o: { system: string; messages: ChatMessage[]; tools: (Tool | ChatTool)[]; seen?: unknown[]; model?: string; timeoutMs?: number }): Promise<LoopResult> {
+export async function loop(o: { system: string; messages: ChatMessage[]; tools: (Tool | ChatTool)[]; seen?: unknown[]; model?: string; claude?: PaidModel }): Promise<LoopResult> {
   const messages: ChatMessage[] = [{ role: "system", content: o.system }, ...o.messages];
   const ran: AgentToolRun[] = [];
   const seen: unknown[] = o.seen ?? [];
@@ -126,13 +127,14 @@ export async function loop(o: { system: string; messages: ChatMessage[]; tools: 
 
   for (let round = 0; round <= MAX_ROUNDS; round++) {
     // The last round goes without tools, so the model has to answer with what it has.
-    const r = await chatWithTools({ messages, tools: round === MAX_ROUNDS ? [] : o.tools, model: o.model, timeoutMs: o.timeoutMs });
+    const last = round === MAX_ROUNDS;
+    const r: Awaited<ReturnType<typeof chatWithTools>> & { claude?: unknown[] } = o.claude ? await claudeWithTools({ which: o.claude, messages, tools: o.tools, first: round === 0, last }) : await chatWithTools({ messages, tools: last ? [] : o.tools, model: o.model });
     model = r.model;
     if (!r.toolCalls.length) {
       if (!r.content) throw new Error("The AI agent finished without an answer.");
       return { text: r.content, model, tools: ran, numbers: checkNumbers(r.content, seen) };
     }
-    messages.push({ role: "assistant", content: r.content || null, tool_calls: r.toolCalls });
+    messages.push({ role: "assistant", content: r.content || null, tool_calls: r.toolCalls, ...(r.claude && { claude: r.claude }) });
     for (const call of r.toolCalls) {
       const tool = o.tools.find((t) => t.name === call.function.name);
       const t0 = Date.now();
@@ -348,7 +350,7 @@ export type ChatTurn = { role: "user" | "assistant"; text: string };
 export type ChatReply = AgentResult & { choices?: string[]; flow?: { id: string; name: string; on: boolean; runs: string; link: string }; remembered?: Preference[] };
 
 /** One owner message in the KoreFi chat (Mon' Cafe): answers from the data tools, or drafts and edits flows. */
-export async function chatAgent(text: string, history: ChatTurn[] = [], now = new Date(), canChange = true, model?: string): Promise<ChatReply> {
+export async function chatAgent(text: string, history: ChatTurn[] = [], now = new Date(), canChange = true, claude?: PaidModel): Promise<ChatReply> {
   let flow: ChatReply["flow"];
   // A flow the chat built or changed, and what it saved about the owner, come back with the reply, so it can show them.
   const remembered: Preference[] = [];
@@ -366,11 +368,11 @@ export async function chatAgent(text: string, history: ChatTurn[] = [], now = ne
     return t;
   });
   const system = `${await withKnowledge(CHAT_RULES, { owner: true })}${canChange ? "" : "\n- This person can look but not change anything, whatever the rules above say: don't offer to build or change flows, or to remember preferences. If they ask, say an admin can give them Editor access in Settings."}\nToday is ${now.toLocaleDateString("en-US", { timeZone: tzOr((await getKnowledge().catch(() => null))?.timezone), weekday: "long", year: "numeric", month: "long", day: "numeric" })}.`;
-  const r = await withPicked(model, () => loop({
+  const r = await withPicked(claude, () => loop({
     system,
     messages: [...history.slice(-8).map((t): ChatMessage => ({ role: t.role, content: t.text })), { role: "user", content: text }],
     tools: [...TOOLS, ...tools],
-    ...(model && { model, timeoutMs: PICKED_TIMEOUT }),
+    claude,
   }));
   if (r.stopped?.tool === "ask_owner") {
     const a = r.stopped.args as { question?: string; choices?: unknown };
