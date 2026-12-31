@@ -14,6 +14,7 @@ import type { ScheduleView } from "./server/weeks";
 import { runTimeLabel, SCHEDULE_DASH, type RunTime } from "./scheduleAsk";
 import type { Access, InviteView, LinkSent, LogEntry, Me, PersonView } from "./people";
 import type { SalesPreview, SalesSummary } from "./sales";
+import type { StorePayouts } from "./storePayouts";
 import type { Messaging, ReadResult, SetupAnswer, SetupView } from "./setup";
 import { DEFAULT_TZ, tzOr } from "./time";
 import type { GmailView } from "./gmail";
@@ -130,6 +131,8 @@ export const mc = {
   log: () => api<LogEntry[]>("/log"),
   /** Uploaded sales so far, or null. */
   sales: () => api<SalesSummary | null>("/sales"),
+  /** What the delivery apps paid each store, by day, or null. */
+  storePayouts: () => api<StorePayouts | null>("/store-payouts"),
   /** What's in a sales file; `save` keeps it. */
   sendSales: (file: File, save: boolean) => {
     const body = new FormData();

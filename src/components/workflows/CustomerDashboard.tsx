@@ -1,5 +1,5 @@
 "use client";
-// A customer's dashboard: the sales they've uploaded. Until there are some, it says what the page is for.
+// A customer's dashboard: what the delivery apps paid each store, when KoreFi has those reports; otherwise the sales they've uploaded. Until there are some, it says what the page is for.
 import { useState } from "react";
 import { Loader } from "lucide-react";
 import { Button } from "@/components/shadcn/button";
@@ -10,19 +10,25 @@ import { day, SalesUpload } from "@/components/onboarding/SalesUpload";
 import { mc, useMc, useMe } from "@/lib/moncafe/client";
 import { allows } from "@/lib/moncafe/people";
 import { DashboardIllustration } from "./DashboardIllustration";
+import { StorePayoutsDashboard } from "./StorePayoutsDashboard";
 
 export function CustomerDashboard() {
   const me = useMe();
   const sales = useMc(() => mc.sales());
+  const payouts = useMc(() => mc.storePayouts());
   const [adding, setAdding] = useState(false);
   const canEdit = !!me && allows(me, "editor");
   const s = sales.data;
 
   return (
     <div className="flex min-h-0 flex-1 flex-col overflow-y-auto">
-      {sales.error ? (
+      {payouts.data ? (
+        <StorePayoutsDashboard data={payouts.data} />
+      ) : payouts.error ? (
+        <div className="mx-auto w-full max-w-[880px] px-4 py-8 sm:px-6"><SetupNotice error={payouts.error.message} /></div>
+      ) : sales.error ? (
         <div className="mx-auto w-full max-w-[880px] px-4 py-8 sm:px-6"><SetupNotice error={sales.error.message} /></div>
-      ) : !me || (sales.loading && !s) ? (
+      ) : !me || payouts.loading || (sales.loading && !s) ? (
         <Loader className="m-auto size-6 animate-spin text-(--color-text-tertiary)" aria-label="Loading your dashboard" />
       ) : s ? (
         <div className="mx-auto w-full max-w-[880px] space-y-6 px-4 py-8 sm:px-6">
