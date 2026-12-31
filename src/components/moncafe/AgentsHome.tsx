@@ -33,10 +33,8 @@ const OWN_NOTES = { operations: "Unusual days at your stores.", finance: "What t
 const SKILLS = new Map(FOLDERS.flatMap((f) => f.skills.map((s) => [s.id, s] as const)));
 
 /** The character in public/agents/small: the agent's own, its original's for a copy, else KoreFi. */
-function artOf(c: Card) {
-  const id = c.from ?? c.id;
-  return SKILLS.has(id) ? id : "korefi";
-}
+export const artFor = (skillId: string) => (SKILLS.has(skillId) ? skillId : "korefi");
+export const artOf = (c: Card) => artFor(c.from ?? c.id);
 
 /** When it runs: the flow's own schedule, else the catalog's, worded the same way. */
 function scheduleOf(c: Card) {
@@ -52,7 +50,7 @@ function blurbOf(c: Card) {
 }
 
 /** A character with a prop. The art spills a little past its square: to the left, or below for KoreFi. */
-function Art({ name, size }: { name: string; size: number }) {
+export function Art({ name, size }: { name: string; size: number }) {
   const korefi = name === "korefi";
   return (
     <span aria-hidden className="relative shrink-0" style={{ width: size, height: size }}>
@@ -62,7 +60,7 @@ function Art({ name, size }: { name: string; size: number }) {
   );
 }
 
-const surface = "border border-[#e6e1dc] bg-linear-to-b from-white from-15% to-[#fdfcfb] to-85% shadow-[0_5px_18px_rgb(74_52_42/0.05),inset_-4px_-6px_22px_rgb(143_128_117/0.06)] dark:border-(--color-border-default) dark:from-(--color-background-secondary) dark:to-(--color-background-secondary)";
+export const surface = "border border-[#e6e1dc] bg-linear-to-b from-white from-15% to-[#fdfcfb] to-85% shadow-[0_5px_18px_rgb(74_52_42/0.05),inset_-4px_-6px_22px_rgb(143_128_117/0.06)] dark:border-(--color-border-default) dark:from-(--color-background-secondary) dark:to-(--color-background-secondary)";
 const secondary = "inline-flex items-center gap-1.5 rounded-medium border border-(--color-border-default) bg-linear-to-b from-white to-[#f8f4f1] text-body-md text-(--color-text-primary) shadow-[0_2px_6px_rgb(74_52_42/0.06),inset_0_-2px_5px_rgb(168_154_144/0.16)] hover:border-(--color-border-darker) disabled:opacity-60 dark:from-(--color-background-secondary) dark:to-(--color-background-secondary)";
 
 function AgentCard({ c, canEdit }: { c: Card; canEdit: boolean }) {

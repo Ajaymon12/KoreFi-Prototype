@@ -4,67 +4,107 @@
 import { useEffect } from "react";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
-import { ArrowUpRight, ChevronRight, LayoutGrid } from "lucide-react";
+import { ArrowUpRight, ChevronRight, Megaphone, TrendingDown, Wallet } from "lucide-react";
 import { PageHeader } from "@/components/shell/PageHeader";
 import { Skeleton } from "@/components/shadcn/skeleton";
 import { GoogleSheetsDetail } from "@/components/moncafe/GoogleSheetsDetail";
 import { GoogleSheetsMark, SendblueMark, SetupNotice, TelegramMark } from "@/components/moncafe/parts";
-import { pct } from "@/components/workflows/storePayoutParts";
+import { Art, artOf, surface } from "@/components/moncafe/AgentsHome";
+import { LIMIT, PayoutSummary, unpaidIn } from "@/components/workflows/PayoutSummary";
 import { mc, useMc } from "@/lib/moncafe/client";
-import { PAYOUT_APPS, addUp, dayRange, payoutShare, periodsFor, underLimit, type PayoutApp, type StorePayouts } from "@/lib/moncafe/storePayouts";
-import { STORES_DASH } from "@/lib/mvp3/accounts";
+import { PAYOUT_APPS, addUp, before, dayRange, payoutShare, periodsFor, underLimit, type PayoutApp, type StorePayouts } from "@/lib/moncafe/storePayouts";
+import { alertLines, alertsBetween } from "@/lib/moncafe/storeReports";
+import { OWN_DASHES, STORES_DASH } from "@/lib/mvp3/accounts";
 import { cn } from "@/lib/utils";
-import { AgentAvatar } from "./AgentAvatar";
+import { useAccount } from "./AccountSwitcher";
 import { useAgents } from "./AgentsProvider";
 import { useAgentCards } from "./AgentsPage";
 import { BrandMark } from "./BrandMark";
-import { Note, Section, StatTiles, card } from "./pageParts";
+import { Note } from "./pageParts";
 import { focusRing } from "./styles";
 
-/** Payout amounts are kept in cents. */
-const usd = (n: number) => `${n < 0 ? "−" : ""}$${Math.abs(Math.round(n / 100)).toLocaleString("en-US")}`;
-const row = cn("group flex w-full items-center gap-4 px-5 py-4 text-left transition-colors hover:bg-(--color-neutral-lightest)", focusRing);
 const more = cn("inline-flex items-center gap-1 rounded-medium text-body-md text-(--color-text-clickable) hover:underline", focusRing);
+const h2 = "text-[20px] leading-7 text-(--color-text-primary)";
+/** Alerts shown on Home before "See all". */
+const SHOWN = 5;
 
-function Row({ href, mark, title, sub }: { href: string; mark: React.ReactNode; title: string; sub: string }) {
+function Heading({ id, title, sub, href, link }: { id: string; title: string; sub?: string; href?: string; link?: string }) {
   return (
-    <li>
-      <Link href={href} className={row}>
-        {mark}
-        <span className="min-w-0 flex-1">
-          <span className="block truncate text-body-md font-medium text-(--color-text-primary)">{title}</span>
-          <span className="block truncate text-body-sm text-(--color-text-secondary)">{sub}</span>
-        </span>
-        <ChevronRight aria-hidden className="size-4 shrink-0 text-(--color-text-tertiary)" />
-      </Link>
-    </li>
+    <div className="flex flex-wrap items-end justify-between gap-x-4 gap-y-1">
+      <div>
+        <h2 id={id} className={h2}>{title}</h2>
+        {sub && <p className="text-body-md text-(--color-text-secondary)">{sub}</p>}
+      </div>
+      {href && <Link href={href} className={more}>{link} <ArrowUpRight aria-hidden className="size-4" /></Link>}
+    </div>
   );
 }
 
-function Glance({ data }: { data: StorePayouts }) {
-  const router = useRouter();
-  const ready = useAgents().dashboards.some((d) => d.id === STORES_DASH);
+/** What needs a look, in one line, then the money, then the days that were far from usual. */
+function Glance({ data, name }: { data: StorePayouts; name: string }) {
+  const { dashboards } = useAgents();
+  const has = (id: string) => dashboards.some((d) => d.id === id);
   const p = periodsFor(data.from, data.to)[0];
-  const lines = data.lines.filter((l) => l.date >= p.from && l.date <= p.to);
-  const all = addUp(lines);
-  const stores = [...new Set(lines.map((l) => l.store))].map((s) => payoutShare(addUp(lines.filter((l) => l.store === s))));
+  const prev = before(p, data.from);
+  const within = (x: { from: string; to: string }) => data.lines.filter((l) => l.date >= x.from && l.date <= x.to);
+  const lines = within(p);
+  const stores = [...Map.groupBy(lines, (l) => l.store).values()].map((ls) => payoutShare(addUp(ls)));
   const low = stores.filter(underLimit).length;
-  // The dashboard is there once the Payout agent has run.
-  const open = ready ? { onOpen: () => router.push(`/dashboard?id=${STORES_DASH}`), hint: "By store" } : {};
+  // The Alerts agent finds these, so they're here once it has run.
+  const alerts = has("dash-alerts") ? alertLines(alertsBetween(data, p.from, p.to)) : [];
+  const known = new Set(data.stores.map((s) => s.name));
+
   return (
-    <StatTiles
-      caption={`Delivery payouts, ${p.label.toLowerCase()} (${dayRange(p.from, p.to)})`}
-      stats={[
-        { label: "Payout %", value: pct(payoutShare(all)), sub: "of delivery sales reached you", ...open },
-        { label: "Paid to stores", value: usd(all.paid), sub: `on ${usd(all.sales)} of sales`, ...open },
-        { label: "Stores under 60%", value: `${low} of ${stores.length}`, sub: "stores with payout reports", tone: low ? "danger" : undefined, ...open },
-      ]}
-    />
+    <>
+      <header className="flex items-center gap-6">
+        <Art name="korefi" size={68} />
+        <div className="min-w-0">
+          <p className="text-body-md font-medium text-(--color-text-secondary)">{name}</p>
+          <h1 className="mt-1 text-[26px] leading-[1.2] tracking-[-0.02em] text-(--color-text-primary)">{low ? `${low} of your ${stores.length} stores were paid under ${LIMIT}.` : `All ${stores.length} stores were paid ${LIMIT} or more.`}</h1>
+        </div>
+      </header>
+
+      <section aria-labelledby="money-h" className="space-y-3">
+        <Heading id="money-h" title="Delivery payouts" sub={`${p.label}, ${dayRange(p.from, p.to)}`} href={has(STORES_DASH) ? `/dashboard?id=${STORES_DASH}` : undefined} link="Store by store" />
+        <PayoutSummary lines={lines} every={data.lines} period={p} from={data.from} to={data.to} was={prev && addUp(within(prev))} days={prev && "the 4 weeks before"} owed={unpaidIn(data, p.from, p.to)} />
+      </section>
+
+      {alerts.length > 0 && (
+        <section aria-labelledby="check-h" className="space-y-3">
+          <Heading id="check-h" title="Want to check" sub="Days that were far from that store’s usual, newest first" href={alerts.length > SHOWN ? "/dashboard?id=dash-alerts" : undefined} link={`See all ${alerts.length}`} />
+          <ul className="kf-surface divide-y divide-(--color-border-default) overflow-hidden">
+            {alerts.slice(0, SHOWN).map((a) => {
+              const Icon = KIND[a.kind];
+              const body = (
+                <>
+                  <span aria-hidden className="grid size-9 shrink-0 place-items-center rounded-medium bg-(--red-200) text-(--red-1100)"><Icon className="size-[18px]" /></span>
+                  <span className="min-w-0 flex-1">
+                    <span className="block text-body-md font-medium text-(--color-text-primary)">{a.title}: {a.kind.toLowerCase()}</span>
+                    <span className="line-clamp-2 text-body-md text-(--color-text-secondary)">{a.text.charAt(0).toUpperCase() + a.text.slice(1)}</span>
+                  </span>
+                  <span className="shrink-0 text-body-sm text-(--color-text-secondary)">{dayRange(a.date, a.date)}</span>
+                </>
+              );
+              const look = "flex items-center gap-4 px-5 py-3.5";
+              // One store opens its own panel. Several at once are on the Alerts agent's dashboard.
+              const to = known.has(a.title) ? (has(STORES_DASH) ? `/dashboard?id=${STORES_DASH}&store=${encodeURIComponent(a.title)}` : null) : "/dashboard?id=dash-alerts";
+              return (
+                <li key={`${a.date}|${a.title}|${a.kind}|${a.text}`}>
+                  {to ? <Link href={to} className={cn(look, focusRing, "transition-colors hover:bg-(--color-neutral-lightest)")}>{body}<ChevronRight aria-hidden className="size-4 shrink-0 text-(--color-text-tertiary)" /></Link> : <div className={look}>{body}</div>}
+                </li>
+              );
+            })}
+          </ul>
+        </section>
+      )}
+    </>
   );
 }
+const KIND = { "Low sales": TrendingDown, "High ad spend": Megaphone, "Low payout": Wallet };
 
 export function OwnHome() {
   const router = useRouter();
+  const { account } = useAccount();
   const { dashboards } = useAgents();
   const agents = useAgentCards().filter((c) => c.kind === "live");
   const payouts = useMc(() => mc.storePayouts());
@@ -77,28 +117,39 @@ export function OwnHome() {
 
   return (
     <div className="min-h-0 flex-1 overflow-y-auto">
-      <div className="mx-auto w-full max-w-[1080px] space-y-10 px-4 py-6 sm:p-8">
-        <section aria-labelledby="glance-h">
-          <h1 id="glance-h" className="sr-only">Home</h1>
-          {payouts.error ? <SetupNotice error={payouts.error.message} /> : payouts.data ? <Glance data={payouts.data} /> : payouts.loading ? <Skeleton className="h-40 w-full rounded-large" /> : <Note title="No figures yet" text="What the delivery apps paid each store shows up here once your payout reports are in." />}
-        </section>
-        <Section id="agents" title="Your agents" aside={<Link href="/agents" className={more}>All agents <ArrowUpRight aria-hidden className="size-4" /></Link>}>
+      <div className="mx-auto flex w-full max-w-[1160px] flex-col gap-10 px-4 py-6 sm:px-8 lg:py-10">
+        {payouts.data ? (
+          <Glance data={payouts.data} name={account.name} />
+        ) : (
+          <>
+            <h1 className="sr-only">Home</h1>
+            {payouts.error ? <SetupNotice error={payouts.error.message} /> : payouts.loading ? <Skeleton className="h-72 w-full rounded-large" /> : <Note title="No figures yet" text="What the delivery apps paid each store shows up here once your payout reports are in." />}
+          </>
+        )}
+        <section aria-labelledby="agents-h" className="space-y-3">
+          <Heading id="agents-h" title="Your agents" href="/agents" link="All agents" />
           {agents.length ? (
-            <ul className={cn(card, "divide-y divide-(--color-border-default) overflow-hidden")}>
-              {agents.map((a) => <Row key={a.id} href={`/agent?id=${a.id}`} mark={<AgentAvatar agent={a.agent ?? "operations"} size={40} />} title={a.title} sub={a.meta.replace(/^Telegram · /, "")} />)}
+            <ul className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+              {agents.map((a) => {
+                const own = OWN_DASHES.find((d) => d.workflow === a.id);
+                const dash = own && dashboards.find((d) => d.id === own.id);
+                return (
+                  <li key={a.id} className={cn(surface, "relative flex items-center gap-4 rounded-large p-5 transition-[border-color,box-shadow] hover:border-(--color-border-darker) hover:shadow-[0_10px_26px_rgb(74_52_42/0.1)]")}>
+                    <Art name={artOf(a)} size={52} />
+                    <div className="min-w-0 flex-1">
+                      <Link href={`/agent?id=${a.id}`} className="block truncate text-body-lg font-medium text-(--color-text-primary) outline-none after:absolute after:inset-0 after:rounded-large focus-visible:after:outline-2 focus-visible:after:outline-(--color-focus-primary)">{a.title}</Link>
+                      <p className="truncate text-body-sm text-(--color-text-secondary)">{a.meta.replace(/^Telegram · /, "")}</p>
+                      {/* Above the card's own link. */}
+                      {dash ? <Link href={`/dashboard?id=${dash.id}`} className={cn(more, "relative z-10 mt-1")}>{dash.title} <ArrowUpRight aria-hidden className="size-4" /></Link> : <p className="mt-1 text-body-sm text-(--color-text-secondary)">Its dashboard shows after the first run</p>}
+                    </div>
+                  </li>
+                );
+              })}
             </ul>
           ) : (
             <Note title="No agents running yet" text="An agent shows up here once it’s published." />
           )}
-        </Section>
-        <Section id="dash" title="Your dashboards">
-          {!dashboards.length && <Note title="No dashboards yet" text="One shows up here after its agent’s first run." />}
-          <ul className={cn(card, "divide-y divide-(--color-border-default) overflow-hidden", !dashboards.length && "hidden")}>
-            {dashboards.map((d) => (
-              <Row key={d.id} href={`/dashboard?id=${d.id}`} mark={<span aria-hidden className="grid size-10 shrink-0 place-items-center rounded-medium bg-(--gray-300) text-(--color-text-secondary)"><LayoutGrid className="size-[18px]" /></span>} title={d.title} sub={d.updated} />
-            ))}
-          </ul>
-        </Section>
+        </section>
       </div>
     </div>
   );

@@ -84,3 +84,19 @@ export function StoreToggle({ open, onToggle, name, sub }: { open: boolean; onTo
     </button>
   );
 }
+
+/** Detail that's there when it's wanted: a title and one line on what's inside, closed until it's clicked. */
+export function Fold({ title, note, children }: { title: string; note: string; children: React.ReactNode }) {
+  return (
+    <details className="group/fold border-(--color-border-default) not-first:border-t">
+      <summary className={cn("flex cursor-pointer list-none items-center gap-4 px-5 py-4 hover:bg-(--color-neutral-lightest) [&::-webkit-details-marker]:hidden", inset)}>
+        <span className="min-w-0 flex-1">
+          <span className="block text-body-md font-medium text-(--color-text-primary)">{title}</span>
+          <span className={cn("block", quiet)}>{note}</span>
+        </span>
+        <ChevronRight aria-hidden className="size-4 shrink-0 text-(--color-text-tertiary) transition-transform duration-150 group-open/fold:rotate-90" />
+      </summary>
+      <div className="space-y-2.5 px-5 pb-5">{children}</div>
+    </details>
+  );
+}

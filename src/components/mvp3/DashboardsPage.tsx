@@ -6,11 +6,12 @@ import { CalendarClock, FileText, LayoutDashboard, LayoutGrid, List, Pin as Pin2
 import { cn } from "@/lib/utils";
 import { PageHeader } from "@/components/shell/PageHeader";
 import { agentOf } from "@/lib/mvp3/agents";
-import { hasHome } from "@/lib/mvp3/accounts";
+import { hasHome, OWN_DASHES } from "@/lib/mvp3/accounts";
 import type { Dashboard } from "@/lib/mvp3/dashboards";
 import { TEMPLATES, TEMPLATE_IDS, boardScope, isBuiltBoard } from "@/lib/moncafe/boards";
 import { useMe } from "@/lib/moncafe/client";
 import { allows } from "@/lib/moncafe/people";
+import { Art, artFor } from "@/components/moncafe/AgentsHome";
 import { useAgents } from "./AgentsProvider";
 import { useAccount } from "./AccountSwitcher";
 import { AgentAvatar } from "./AgentAvatar";
@@ -23,7 +24,6 @@ import { focusRing } from "@/components/mvp3/styles";
 // /dashboards: every dashboard the agents keep, as cards or a list. Running an agent no longer pins its dashboard;
 // the owner pins the ones they want in the sidebar from here (or from the dashboard itself).
 
-import { OWN_DASHES } from "@/lib/mvp3/accounts";
 
 type View = "cards" | "list";
 const VIEW_KEY = "kf-mvp3-dashboards-view";
@@ -40,6 +40,11 @@ const note = (d: Dashboard) =>
     .map((l) => l.replace(/^[\p{Extended_Pictographic}\u2796\uFE0F\s•\-–—]+/u, "").trim())
     .find(Boolean);
 const ownDash = (d: Dashboard) => OWN_DASHES.find((x) => x.id === d.id);
+/** A customer's dashboard shows the agent that made it, drawn as on the Agents page. */
+const DashArt = ({ d, size }: { d: Dashboard; size: number }) => {
+  const own = ownDash(d);
+  return own ? <span className="flex"><Art name={artFor(own.workflow)} size={size} /></span> : <AgentAvatar agent={d.agent} size={size} />;
+};
 /** For the list view: the note, or what the dashboard will show once it runs. */
 const about = (d: Dashboard) => ownDash(d)?.about ?? (d.board && isBuiltBoard(d.id) ? `${TEMPLATES[d.board.template].about}. ${boardScope(d.board)}` : undefined) ?? note(d) ?? "Fills in after the agent's first run";
 
@@ -226,7 +231,7 @@ function DashCard({ d }: { d: Dashboard }) {
         <p className={cn("line-clamp-2 min-h-[2lh] text-body-sm", latest ? "text-(--color-text-secondary)" : "text-(--color-text-tertiary)")}>{latest ?? about(d)}</p>
         <div className="mt-auto flex items-center gap-2 pt-2 text-body-sm text-(--color-text-secondary)">
           <span title={agent.name} className="shrink-0">
-            <AgentAvatar agent={d.agent} size={18} />
+            <DashArt d={d} size={20} />
             <span className="sr-only">{agent.name}</span>
           </span>
           <When d={d} />
@@ -290,7 +295,7 @@ function DashRow({ d }: { d: Dashboard }) {
         <span className="sr-only">{text}</span>
       </div>
       <div role="cell" className={cn(CELL, WIDE, "gap-2")}>
-        <AgentAvatar agent={d.agent} size={24} />
+        <DashArt d={d} size={24} />
         <span className="truncate">{agentOf(d.agent).name}</span>
       </div>
       <div role="cell" className={cn(CELL, WIDE)}>

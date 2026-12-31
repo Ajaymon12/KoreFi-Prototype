@@ -9,7 +9,7 @@ import { findings, smallChecks, type Finding } from "@/lib/moncafe/storeFindings
 import { dayRange, plusDays, type PayoutApp, type StorePayouts } from "@/lib/moncafe/storePayouts";
 import { alertLines, alertsBetween, MONTH } from "@/lib/moncafe/storeReports";
 import { StorePage, useStoreFilters } from "./StorePage";
-import { quiet, SOURCE } from "./storePayoutParts";
+import { Fold, quiet, SOURCE } from "./storePayoutParts";
 
 const list = "kf-surface divide-y divide-(--color-border-default) overflow-hidden";
 const upper = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
@@ -76,7 +76,7 @@ export function SmallCharges({ data }: { data: StorePayouts }) {
   const small = smallChecks(data);
   if (!small.length) return null;
   return (
-        <Section title="Small charges and checks">
+        <Fold title="Small charges and checks" note={`${small.length} small amounts, and whether they match`}>
           <ul className={list}>
             {small.map((c) => (
               <li key={c.title} className="flex items-start gap-3 p-4">
@@ -92,6 +92,6 @@ export function SmallCharges({ data }: { data: StorePayouts }) {
               </li>
             ))}
           </ul>
-        </Section>
+        </Fold>
   );
 }
