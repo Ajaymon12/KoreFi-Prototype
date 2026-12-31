@@ -338,9 +338,9 @@ export function AgentsProvider({ children }: { children: React.ReactNode }) {
           if (!alive) return;
           setDashboards((ds) =>
             ds.map((d) => {
-              const keeps = flows.filter((x) => x.enabled && x.state?.dashboard?.id === d.id);
+              const keeps = flows.filter((x) => (x.enabled || d.id === "dash-payouts") && x.state?.dashboard?.id === d.id); // Payout check has figures while its agent is still a draft.
               // A duplicate only takes a dashboard over when the original is off.
-              const f = keeps.find((x) => !x.state.copyOf) ?? keeps[0];
+              const f = keeps.find((x) => x.enabled && !x.state.copyOf) ?? keeps.find((x) => x.enabled) ?? keeps[0];
               const dash = f?.state?.dashboard;
               if (!f || !dash) return d;
               const at = new Date(dash.updatedAt);
