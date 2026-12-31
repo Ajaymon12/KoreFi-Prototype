@@ -4,7 +4,7 @@
 // at a time: opening Kori covers the page's detail panel (it waits behind, "Back to …"), opening a detail closes Kori.
 import { Suspense, useEffect, useRef, useState } from "react";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
-import { ChevronLeft, History, Maximize2, SquarePen, X } from "lucide-react";
+import { ChevronLeft, History, Maximize2, Sparkles, SquarePen, X } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { mc } from "@/lib/moncafe/client";
 import { useDock } from "@/components/ui/Dock";
@@ -194,7 +194,10 @@ function Panel() {
               <KoriMark size={28} />
               <div className="min-w-0 flex-1">
                 <h2 className="text-body-md leading-tight font-medium text-(--color-text-primary)">Kori</h2>
-                <p className="text-body-sm leading-tight text-(--color-text-secondary)">AI assistant</p>
+                <p className="flex items-center gap-1 text-body-sm leading-tight text-(--color-text-secondary)">
+                  <Sparkles className="size-3 text-(--color-primary)" aria-hidden />
+                  AI assistant
+                </p>
               </div>
               <button type="button" aria-label="New chat" title="New chat" onClick={newChat} className={iconBtn}>
                 <SquarePen aria-hidden />

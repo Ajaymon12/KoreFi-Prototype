@@ -1,11 +1,13 @@
 "use client";
+import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { ChevronRight } from "lucide-react";
 import { getActiveModule } from "@/lib/nav";
 
 // CuHomeTopBar (Figma 337:22224): page title row at the top of every page inside the shell.
 // Inside a cowork module the title is prefixed by the module, tinted in its accent.
-export function PageHeader({ title, actions }: { title: React.ReactNode; actions?: React.ReactNode }) {
+// `crumb`: the page this one sits under, before the title ("Dashboards / Payout check").
+export function PageHeader({ title, actions, crumb }: { title: React.ReactNode; actions?: React.ReactNode; crumb?: { label: string; href: string } }) {
   const active = getActiveModule(usePathname());
   const { Icon } = active ?? {};
   return (
@@ -18,6 +20,14 @@ export function PageHeader({ title, actions }: { title: React.ReactNode; actions
               {active.label}
             </span>
             <ChevronRight className="size-3.5 shrink-0 text-(--color-text-secondary)" />
+          </>
+        )}
+        {crumb && (
+          <>
+            <Link href={crumb.href} className="shrink-0 rounded-small text-(--color-text-secondary) outline-none hover:text-(--color-text-primary) focus-visible:outline-2 focus-visible:outline-(--color-focus-primary) max-sm:hidden">
+              {crumb.label}
+            </Link>
+            <span aria-hidden className="text-(--color-text-tertiary) max-sm:hidden">/</span>
           </>
         )}
         <span className="truncate font-medium">{title}</span>

@@ -1,7 +1,7 @@
 "use client";
 // The desktop's live view of the stock: the counts staff share from the phone app, and the orders managers approve there.
 // Part of Stock & orders (InventoryDashboard), laid out like it. Report only: approving is done on the phone.
-import { CardTray, SearchBox, bad, good, grid, gridTable, headRowOf, nameCellOf, reportCard, rowCls, useScrolled } from "@/components/finance/reportParts";
+import { CardTray, SearchBox, bad, good, grid, dataTable, headRowOf, nameCellOf, reportCard, rowCls, useScrolled } from "@/components/finance/reportParts";
 import { isLowLine, orderOf, sentText, type OutletStock, type StockLine } from "@/lib/moncafe/stock";
 import { after, casesText, needsOrder, orderLines, whyText } from "@/lib/moncafe/managerPractice";
 import { cn } from "@/lib/utils";
@@ -44,7 +44,7 @@ function OutletCount({ o, items, scrolled }: { o: OutletStock; items: StockLine[
         {o.notes.length > 0 && <p className="w-full text-body-sm text-(--color-text-primary)">Notes from staff: {o.notes.join("; ")}</p>}
       </div>
       <div className="px-4">
-        <table className={gridTable}>
+        <table className={dataTable}>
           <thead>
             <tr className={headRowOf(false, scrolled)}>
               <th className={nameCell}>Item</th>

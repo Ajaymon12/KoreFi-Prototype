@@ -10,6 +10,7 @@ import type { Insight } from "./server/insights";
 import type { ScheduleAction } from "./server/invites";
 import type { ScheduleAnswer, ScheduleFilter } from "./server/scheduleChat";
 import type { OrderRow, PayoutWeeks } from "./server/payouts";
+import type { BoardSpec, SavedBoard } from "./boards";
 import type { ScheduleView } from "./server/weeks";
 import { runTimeLabel, SCHEDULE_DASH, type RunTime } from "./scheduleAsk";
 import type { Access, InviteView, LinkSent, LogEntry, Me, PersonView } from "./people";
@@ -203,9 +204,12 @@ export const mc = {
     const [when, at] = runTimeLabel(time).split(", ");
     return `Done. The schedule agent now runs ${when.replace(/^Every/, "every").replace(/^Daily/, "every day")} at ${at}, and sends the summary on Telegram and WhatsApp then.`;
   },
+  boards: () => api<SavedBoard[]>("/dashboards"),
+  /** `spec` null removes it. */
+  saveBoard: (id: string, spec: BoardSpec | null) => api<{ ok: true }>("/dashboards", { method: "PUT", json: { id, spec } }),
   /** The KoreFi chat agent: answers from the data tools and drafts flows (api/moncafe/chat). */
-  chat: async (text: string, history: Turn[], model?: string, about?: string) => {
-    const r = await api<ChatReply>("/chat", { method: "POST", json: { text, history, model, about } });
+  chat: async (text: string, history: Turn[], model?: string, about?: string, board?: BoardSpec) => {
+    const r = await api<ChatReply>("/chat", { method: "POST", json: { text, history, model, about, board } });
     if (r.flow) window.dispatchEvent(new Event(FLOWS_CHANGED));
     return r;
   },

@@ -11,6 +11,8 @@ import { chatWithTools, type ChatMessage, type ToolSpec } from "./ai";
 import { chargebackReport, PERIOD_LABEL, type Period } from "./data";
 import { salesFor } from "./uploadedSales";
 import { getCosts } from "./costs";
+import { fromTemplate, type BoardSpec } from "../boards";
+import { boardFigures, buildTool, changeTool, storePayouts } from "./boards";
 import { payoutCheck } from "./payouts";
 import { changePreference, getKnowledge, withKnowledge } from "./knowledge";
 import { forecastFrom, getTimesheets, leakageFrom, watchOvertime } from "./labor";
@@ -46,7 +48,15 @@ const TOOLS: Tool[] = [
     description:
       "Last week's delivery payouts: where the money went (sales before promotions, commission, promotions, ads, error charges, what the apps paid), per app too, and every order matched between the apps and the POS (Toast): problems found, and `differences`: where an app and the POS show different sales at an outlet, with why. Use it for any question about payouts, what the apps kept, or why Toast and an app don't match. Only last week. It doesn't see the bank. Its sales are before promotions, so they're higher than get_sales.",
     parameters: { type: "object", properties: {} },
-    run: async () => payoutCheck(),
+    // The page leaves out an app whose report isn't in yet, so its count can be lower than every problem found.
+    run: async () => {
+      const page = boardFigures(fromTemplate("payout-check"));
+      return {
+        ...payoutCheck(),
+        byStore: storePayouts(),
+        payoutCheckPage: { ordersToCheck: page.ordersToCheck, ...(page.notUploadedYet && { notUploadedYet: page.notUploadedYet, note: "The owner's Payout check page leaves these reports out. Quote the page's ordersToCheck, say which report it's still waiting for, and leave that app's orders out." }) },
+      };
+    },
   },
   {
     group: "sales",
@@ -344,14 +354,18 @@ const CHAT_RULES = `${RULES}
 - To change when an existing flow runs, find it with list_flows, then change_flow_schedule.
 - When the owner says how they want to be answered from now on, call remember_preference, then say in a few words what you saved. Pass replaces only when it contradicts or corrects one in owner_preferences; otherwise it's a new one of its own.
 - When the owner tells you something about the restaurant has changed (hours, a manager, pay, staff per shift, menu, stock, suppliers, recipes, food or staff cost), you can't change it from chat. Never say you saved, noted or updated it, and don't mention rules. Say the agents keep using what's in My restaurant until it's changed there, and name the section: Outlets, Team and shifts, Menu and stock, Staff guide or Costs.
+- You build dashboards. When the owner asks for one, call build_dashboard with the closest template, without asking first unless you can't tell what it's about. Then say in one or two sentences what it shows, starting with the main result. Dashboards can only show delivery payouts: what the apps paid, what they kept, by store, app or week, and orders to check. For anything else (reviews, tips, staff, stock, dine-in sales), say plainly KoreFi can't put that on a dashboard yet, and offer the part you can build. Never say you built or changed one unless the tool returned it.
+- change_dashboard changes the dashboard that's open. It may only be a preview until the owner keeps it, so say what it now shows, not that it's saved. If the tool isn't there, no dashboard you can change is open: say so.
+- When you list several things, put each on its own line starting with "- ", as "- Name: reason", at most 3.
 - Reply in 1–4 short sentences.`;
 
 export type ChatTurn = { role: "user" | "assistant"; text: string };
-export type ChatReply = AgentResult & { choices?: string[]; flow?: { id: string; name: string; on: boolean; runs: string; link: string }; remembered?: Preference[] };
+export type ChatReply = AgentResult & { choices?: string[]; flow?: { id: string; name: string; on: boolean; runs: string; link: string }; remembered?: Preference[]; /** A dashboard it built, or the open one with the change asked for. Nothing is saved here. */ board?: { kind: "built" | "change"; spec: BoardSpec } };
 
 /** One owner message in the KoreFi chat (Mon' Cafe): answers from the data tools, or drafts and edits flows. */
-export async function chatAgent(text: string, history: ChatTurn[] = [], now = new Date(), canChange = true, claude?: PaidModel): Promise<ChatReply> {
+export async function chatAgent(text: string, history: ChatTurn[] = [], now = new Date(), canChange = true, claude?: PaidModel, open?: BoardSpec): Promise<ChatReply> {
   let flow: ChatReply["flow"];
+  let board: ChatReply["board"];
   // A flow the chat built or changed, and what it saved about the owner, come back with the reply, so it can show them.
   const remembered: Preference[] = [];
   const tools = CHAT_TOOLS.filter((t) => canChange || t.name === "list_flows").map((t): ChatTool => {
@@ -367,6 +381,10 @@ export async function chatAgent(text: string, history: ChatTurn[] = [], now = ne
       };
     return t;
   });
+  if (canChange) {
+    tools.push(buildTool((spec) => (board = { kind: "built", spec })));
+    if (open) tools.push(changeTool(open, (spec) => (board = { kind: "change", spec })));
+  }
   const system = `${await withKnowledge(CHAT_RULES, { owner: true })}${canChange ? "" : "\n- This person can look but not change anything, whatever the rules above say: don't offer to build or change flows, or to remember preferences. If they ask, say an admin can give them Editor access in Settings."}\nToday is ${now.toLocaleDateString("en-US", { timeZone: tzOr((await getKnowledge().catch(() => null))?.timezone), weekday: "long", year: "numeric", month: "long", day: "numeric" })}.`;
   const r = await withPicked(claude, () => loop({
     system,
@@ -377,9 +395,9 @@ export async function chatAgent(text: string, history: ChatTurn[] = [], now = ne
   if (r.stopped?.tool === "ask_owner") {
     const a = r.stopped.args as { question?: string; choices?: unknown };
     const choices = Array.isArray(a.choices) ? a.choices.map(String).slice(0, 4) : [];
-    return { ...r, text: String(a.question ?? r.text), choices, flow, remembered };
+    return { ...r, text: String(a.question ?? r.text), choices, flow, remembered, board };
   }
-  return { ...r, flow, remembered };
+  return { ...r, flow, remembered, board };
 }
 
 // ───────── Number check ─────────

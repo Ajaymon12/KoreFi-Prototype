@@ -1,12 +1,16 @@
 "use client";
 import { useEffect, useState } from "react";
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import { CalendarClock, FileText, LayoutDashboard, LayoutGrid, List, Pin as Pin2, Search } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { PageHeader } from "@/components/shell/PageHeader";
 import { agentOf } from "@/lib/mvp3/agents";
 import { hasHome } from "@/lib/mvp3/accounts";
 import type { Dashboard } from "@/lib/mvp3/dashboards";
+import { TEMPLATES, TEMPLATE_IDS, boardScope, isBuiltBoard } from "@/lib/moncafe/boards";
+import { useMe } from "@/lib/moncafe/client";
+import { allows } from "@/lib/moncafe/people";
 import { useAgents } from "./AgentsProvider";
 import { useAccount } from "./AccountSwitcher";
 import { AgentAvatar } from "./AgentAvatar";
@@ -34,7 +38,7 @@ const note = (d: Dashboard) =>
     .map((l) => l.replace(/^[\p{Extended_Pictographic}\u2796\uFE0F\s•\-–—]+/u, "").trim())
     .find(Boolean);
 /** For the list view: the note, or what the dashboard will show once it runs. */
-const about = (d: Dashboard) => note(d) ?? "Fills in after the agent's first run";
+const about = (d: Dashboard) => (d.board && isBuiltBoard(d.id) ? `${TEMPLATES[d.board.template].about}. ${boardScope(d.board)}` : undefined) ?? note(d) ?? "Fills in after the agent's first run";
 
 /** Open a dashboard: in its chat for accounts with a Home (like the sidebar does), else full page. */
 function useOpen() {
@@ -158,6 +162,14 @@ function Week() {
 function Preview({ d }: { d: Dashboard }) {
   const body = (() => {
     switch (d.workflow) {
+      case "payout-check":
+      case "board":
+        return (
+          <div className="flex h-full flex-col gap-2">
+            <Tiles />
+            {d.board?.blocks.includes("weeks") ? <div className="min-h-0 flex-1"><Bars hs={[60, 72, 55, 80, 66, 88, 74]} hot={5} /></div> : <Rows n={2} flag={0} />}
+          </div>
+        );
       case "channel-pnl":
         return (
           <div className="flex h-full flex-col gap-2">
@@ -196,7 +208,7 @@ function Preview({ d }: { d: Dashboard }) {
 function DashCard({ d }: { d: Dashboard }) {
   const onOpen = useOpen();
   const agent = agentOf(d.agent);
-  const latest = note(d);
+  const latest = d.board && isBuiltBoard(d.id) ? about(d) : note(d);
   return (
     <li className={cn(card, "group relative flex flex-col transition-shadow hover:shadow-[0_4px_16px_-6px_rgb(0_0_0/0.12)]")}>
       <Preview d={d} />
@@ -323,6 +335,44 @@ function DashTable({ list }: { list: Dashboard[] }) {
   );
 }
 
+/** Mon' Cafe: a new dashboard starts in the chat, from a template or in the owner's own words. */
+function StartNew() {
+  const { ask, newChat } = useAgents();
+  const router = useRouter();
+  const go = (start: () => void) => {
+    start();
+    router.push("/");
+  };
+  const tile = cn("kf-surface flex h-full w-full flex-col gap-1 p-4 text-left transition-shadow hover:shadow-[0_4px_16px_-6px_rgb(0_0_0/0.12)]", focusRing);
+  return (
+    <section aria-label="Build a dashboard" className="space-y-2.5">
+      <h2 className="text-subtitle-lg font-normal text-(--color-text-primary)">Build a dashboard with Kori</h2>
+      <ul className="grid gap-3 sm:grid-cols-2 lg:grid-cols-5">
+        {TEMPLATE_IDS.map((t) => (
+          <li key={t}>
+            <button type="button" onClick={() => go(() => ask(TEMPLATES[t].ask))} className={tile}>
+              <span className="text-body-md font-medium text-(--color-text-primary)">{TEMPLATES[t].title}</span>
+              <span className="text-body-sm text-(--color-text-secondary)">{TEMPLATES[t].about}</span>
+            </button>
+          </li>
+        ))}
+        <li>
+          <button type="button" onClick={() => go(newChat)} className={tile}>
+            <span className="text-body-md font-medium text-(--color-text-clickable)">Describe your own</span>
+            <span className="text-body-sm text-(--color-text-secondary)">Tell Kori what you want to see</span>
+          </button>
+        </li>
+      </ul>
+    </section>
+  );
+}
+
+/** People who can only look can't save a dashboard, so they aren't offered one. */
+function CanBuild() {
+  const me = useMe();
+  return me && allows(me, "editor") ? <StartNew /> : null;
+}
+
 function ViewToggle({ view, onChange }: { view: View; onChange: (v: View) => void }) {
   const opts = [
     { id: "cards" as const, label: "Cards", Icon: LayoutGrid },
@@ -349,6 +399,7 @@ function ViewToggle({ view, onChange }: { view: View; onChange: (v: View) => voi
 
 export function DashboardsPage() {
   const { dashboards } = useAgents();
+  const { account } = useAccount();
   const [q, setQ] = useState("");
   const [filter, setFilter] = useState<FilterId>("all");
   const [view, setViewState] = useState<View>("cards");
@@ -374,6 +425,7 @@ export function DashboardsPage() {
       <PageHeader title="Dashboards" />
       <div className="min-h-0 flex-1 overflow-y-auto">
         <div className="mx-auto w-full max-w-[1100px] space-y-6 px-4 py-6 sm:px-6">
+          {account.id === "moncafe" && <CanBuild />}
           <div className="flex flex-wrap items-center gap-3">
             <label className="relative min-w-0 flex-1 basis-64">
               <span className="sr-only">Search dashboards</span>

@@ -1,6 +1,7 @@
 import { LAST, WEEKS } from "@/components/finance/PnlStory";
 import { APPS, appLabel, chargebacks, type AppKey, type Chargeback } from "@/lib/finance/chargebacks";
 import { shortStore, type Store } from "@/lib/finance/outlets";
+import type { BoardSpec } from "@/lib/moncafe/boards";
 import type { AgentId, ReportId } from "./agents";
 import { accountStores, findOutlets, outletsLabel } from "./outletScope";
 import { shiftRow, shiftedLabel } from "./timeShift";
@@ -51,6 +52,9 @@ export type Dashboard = {
   sample?: boolean;
   /** Kept by a real flow (Mon' Cafe, components/moncafe): its latest summary, shown on top, and where the flow is edited. */
   live?: { note: string; at: string; href: string; data?: unknown };
+  /** Mon' Cafe: made of parts (lib/moncafe/boards) instead of `config`. `preview`: a change Kori suggested, not kept yet. */
+  board?: BoardSpec;
+  preview?: BoardSpec;
 };
 
 export const DEFAULT_CONFIG: DashConfig = { weeks: 13, apps: [], widgets: ["kpis", "trend", "apps", "outlets"], topN: 5, stores: [] };

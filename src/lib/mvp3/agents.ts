@@ -1,3 +1,4 @@
+import type { BoardSpec } from "@/lib/moncafe/boards";
 import type { ScheduleAction } from "@/lib/moncafe/server/invites";
 import type { RunTime } from "@/lib/moncafe/scheduleAsk";
 import { Coins, ShieldCheck, WandSparkles, type LucideIcon } from "lucide-react";
@@ -145,6 +146,8 @@ export type AgentReply = {
   report?: ReportId;
   /** A dashboard the agent built or changed (lib/mvp3/dashboards), opened in the canvas. */
   dashboard?: string;
+  /** What Kori did to a board (Mon' Cafe): built it, or changed it from one version to another. */
+  board?: { id: string; kind: "built" } | { id: string; kind: "change"; from: BoardSpec; to: BoardSpec; /** Already in place (its own unpinned board), so it can only be undone. */ kept?: boolean };
   /** A schedule the owner set in the chat, confirmed as a card. */
   automation?: Automation;
   followUps?: string[];

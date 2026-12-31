@@ -5,7 +5,7 @@
 // Report only: the outlet manager approves orders in Telegram.
 // Counts shared from the phone app, and what managers approve there, show live (PhoneCounts). With both, two tabs.
 import { Sparkles } from "lucide-react";
-import { CardTray, SearchBox, bad, good, grid, gridTable, headRowOf, nameCellOf, reportCard, rowCls, strongRow, useScrolled } from "@/components/finance/reportParts";
+import { CardTray, SearchBox, bad, good, grid, dataTable, headRowOf, nameCellOf, reportCard, rowCls, strongRow, useScrolled } from "@/components/finance/reportParts";
 import { PinButton, ScheduleControl } from "@/components/mvp3/AgentDashboard";
 import { Note } from "@/components/mvp3/pageParts";
 import { PageHeader } from "@/components/shell/PageHeader";
@@ -41,6 +41,7 @@ function Page({ d, actions, children }: Props & { children: React.ReactNode }) {
     <>
       <PageHeader
         title={d.title}
+        crumb={{ label: "Dashboards", href: "/dashboards" }}
         actions={
           <div className="flex items-center gap-1.5">
             <ScheduleControl d={d} />
@@ -70,7 +71,7 @@ function OutletTable({ o, scrolled }: { o: Outlet; scrolled?: ReturnType<typeof 
         </span>
       </div>
       <div className="px-4">
-        <table className={gridTable}>
+        <table className={dataTable}>
           <thead>
             <tr className={headRowOf(false, scrolled)}>
               <th className={nameCell}>Item</th>

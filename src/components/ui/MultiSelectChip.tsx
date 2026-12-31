@@ -62,8 +62,8 @@ export function MultiSelectChip({ label, noun, options, value, onChange, icon: I
         aria-expanded={open}
         onClick={toggleOpen}
         className={cn(
-          "flex h-8 items-center gap-1.5 rounded-medium border px-2.5 text-menu-sm outline-none transition-colors focus-visible:outline-2 focus-visible:outline-(--color-focus-primary)",
-          filtered ? "border-(--color-border-darker) bg-(--color-neutral-lightest) text-(--color-text-primary)" : "border-(--color-border-default) bg-(--color-background-secondary) text-(--color-text-secondary) hover:text-(--color-text-primary)",
+          "flex h-8 items-center gap-1.5 rounded-medium border px-3 text-body-md outline-none transition-colors focus-visible:outline-2 focus-visible:outline-(--color-focus-primary)",
+          filtered ? "border-(--color-primary) bg-(--brand-300) text-(--color-text-clickable)" : "kf-button text-(--color-text-primary)",
         )}
       >
         {Icon && <Icon aria-hidden className="size-3.5" />}

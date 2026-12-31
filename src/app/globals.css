@@ -164,3 +164,34 @@
   0%, 100% { transform: scale(1); opacity: 1; }
   50% { transform: scale(1.05); opacity: 0.82; }
 }
+
+/* Master components file: the surface cards, buttons and filters share, a white sheet that warms towards the bottom.
+   In the components layer, so a utility on the element still wins. */
+@layer components {
+  .kf-surface, .kf-button {
+    border: 1px solid var(--color-border-default);
+    background-color: var(--color-background-secondary);
+    background-image: linear-gradient(180deg, #fff, rgb(248 244 241 / 0.9));
+    box-shadow: 0 2px 6px rgb(74 52 42 / 0.06), inset 0 -2px 5px rgb(168 154 144 / 0.16), inset 0 1px 0.8px rgb(255 255 255 / 0.95);
+  }
+  .kf-surface { border-radius: 12px; }
+  .kf-button:hover:not(:disabled) { background-image: linear-gradient(180deg, #fbf9f7, rgb(243 238 234 / 0.95)); }
+  .dark .kf-surface, .dark .kf-button {
+    background-image: linear-gradient(180deg, rgb(255 255 255 / 0.1), rgb(255 255 255 / 0.03));
+    box-shadow: 0 2px 6px rgb(0 0 0 / 0.5), inset 0 -2px 5px rgb(0 0 0 / 0.35), inset 0 1px 0.8px rgb(255 255 255 / 0.12);
+  }
+  .dark .kf-button:hover:not(:disabled) { background-image: linear-gradient(180deg, rgb(255 255 255 / 0.16), rgb(255 255 255 / 0.07)); }
+
+  /* The Master table: a rounded box, a 36px header and 40px rows, each cell drawing its right and bottom line. */
+  .kf-table { width: 100%; border: 1px solid var(--color-border-default); border-radius: 12px; border-collapse: separate; border-spacing: 0; background-color: var(--color-background-secondary); }
+}
+/* Outside the layer: these have to win over the row heights the cells already carry. */
+.kf-table > thead > tr > th { height: 36px; background-color: var(--color-neutral-lightest); }
+.kf-table > tbody > tr > :is(th, td) { height: 40px; }
+.kf-table > * > tr > :is(th, td) { border-color: var(--color-border-default); }
+.kf-table > * > tr > :last-child { border-right: 0; }
+.kf-table > tbody:last-child > tr:last-child > :is(th, td) { border-bottom: 0; }
+.kf-table > thead:first-child > tr:first-child > :first-child { border-top-left-radius: 11px; }
+.kf-table > thead:first-child > tr:first-child > :last-child { border-top-right-radius: 11px; }
+.kf-table > tbody:last-child > tr:last-child > :first-child { border-bottom-left-radius: 11px; }
+.kf-table > tbody:last-child > tr:last-child > :last-child { border-bottom-right-radius: 11px; }

@@ -8,7 +8,7 @@ import { Fragment, useState } from "react";
 import Link from "next/link";
 import { Sparkles, Store as StoreIcon } from "lucide-react";
 import { Button } from "@/components/shadcn/button";
-import { BarRow, CardTray, LineName, RowsHead, SearchBox, SectionRow, TreeGuide, bad, edgeOf, good, grid, gridTable, headRowOf, nameCellOf, reportCard, rowCls, strongRow, useScrolled } from "@/components/finance/reportParts";
+import { BarRow, CardTray, LineName, RowsHead, SearchBox, SectionRow, TreeGuide, bad, edgeOf, good, grid, dataTable, headRowOf, nameCellOf, reportCard, rowCls, strongRow, useScrolled } from "@/components/finance/reportParts";
 import { NoOutlets, OutletFilters, OutletUniverse, useOutletFilter } from "@/components/mvp2/OutletFilters";
 import { PinButton, ScheduleControl } from "@/components/mvp3/AgentDashboard";
 import { Note } from "@/components/mvp3/pageParts";
@@ -42,6 +42,7 @@ function Page({ d, actions, children }: Props & { children: React.ReactNode }) {
     <>
       <PageHeader
         title={d.title}
+        crumb={{ label: "Dashboards", href: "/dashboards" }}
         actions={
           <div className="flex items-center gap-1.5">
             <ScheduleControl d={d} />
@@ -359,7 +360,7 @@ function LeakageTable({ p, outlets, query, open, toggle, setOpen, scrolled }: LT
   );
 
   return (
-    <table className={cn(gridTable, "min-w-[1090px] table-fixed md:min-w-[1180px]")}>
+    <table className={cn(dataTable, "min-w-[1090px] table-fixed md:min-w-[1180px]")}>
       <thead>
         <tr className={headRowOf("[&>th]:top-0", scrolled)}>
           <th scope="col" className={cn(grid, "left-0 z-[3]! w-[170px] px-3 text-left font-normal md:w-[220px]", edgeOf(scrolled))}>
@@ -698,7 +699,7 @@ function ForecastTable({ p, outlets, query, open, toggle, setOpen, scrolled }: F
   const changed = (d: FOutlet["days"][number]) => d.parts.some((x) => x.needed !== x.planned);
 
   return (
-    <table className={cn(gridTable, "min-w-[1090px] table-fixed md:min-w-[1180px]")}>
+    <table className={cn(dataTable, "min-w-[1090px] table-fixed md:min-w-[1180px]")}>
       <thead>
         <tr className={headRowOf("[&>th]:top-0", scrolled)}>
           <th scope="col" className={cn(grid, "left-0 z-[3]! w-[170px] px-3 text-left font-normal md:w-[220px]", edgeOf(scrolled))}>
@@ -900,7 +901,7 @@ export function PayrollCheckDashboard({ d, actions }: Props) {
           </CardTray>
         </div>
         <section aria-label="Hours paid and clocked, by person">
-          <table className={cn(gridTable, "min-w-[880px] table-fixed")}>
+          <table className={cn(dataTable, "min-w-[880px] table-fixed")}>
             <thead>
               <tr className={headRowOf("[&>th]:top-0", scrolled)}>
                 <th scope="col" className={cn(grid, "left-0 z-[3]! w-[200px] px-3 text-left font-normal text-(--color-text-primary)", edgeOf(scrolled))}>

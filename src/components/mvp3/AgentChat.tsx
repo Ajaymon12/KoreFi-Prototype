@@ -3,7 +3,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { createPortal } from "react-dom";
 import { useRouter, useSearchParams } from "next/navigation";
-import { ArrowLeft, ArrowUp, Bike, Circle, CircleCheck, Upload, Users, Bot, History, MoreHorizontal, Pencil, RotateCcw, Check, ChevronDown, Copy, FileText, Landmark, Maximize2, Minimize2, Pin, ShieldCheck, Sparkles, TrendingUp, X } from "lucide-react";
+import { ArrowLeft, ArrowUp, Bike, Circle, CircleCheck, Upload, Users, Bot, History, MoreHorizontal, Pencil, RotateCcw, Check, ChevronDown, Copy, FileText, Landmark, Maximize2, Minimize2, Pin, ShieldCheck, Sparkles, TrendingUp, X, LayoutDashboard } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { user } from "@/lib/mockData";
 import { FOLDERS, REPORTS, SUGGESTIONS, agentOf, seedThreads, type AgentId, type AgentReply, type Message, type ReportId, type Thread } from "@/lib/mvp3/agents";
@@ -22,6 +22,9 @@ import { ReportView } from "./reportViews";
 import { ActivityLog } from "./ActivityLog";
 import { PinnedSummary } from "./PinnedSummary";
 import { OutletCard, OutletPanel, SheetCard } from "./OutletDive";
+import { BoardCard } from "@/components/moncafe/board/BoardCards";
+import { BoardDashboard } from "@/components/moncafe/board/BoardDashboard";
+import { TEMPLATES } from "@/lib/moncafe/boards";
 import { SCHEDULE_DASH } from "@/lib/moncafe/scheduleAsk";
 import { ScheduleButtons } from "@/components/moncafe/ScheduleButtons";
 import { ScheduleDashboard } from "@/components/moncafe/ScheduleDashboard";
@@ -402,6 +405,42 @@ function boldFigures(text: string) {
   return text.split(/(\$[\d,.]+)/).map((part, i) => (/^\$[\d,.]+$/.test(part) ? <b key={i} className="font-medium">{part}</b> : part));
 }
 
+const BULLET = /^[-•*]\s+/;
+/** Kori's own words. Lines it lists ("- 9 at Gurnee: not paid") read as rows: the thing, then the reason in grey. */
+function PlainText({ lines }: { lines: string[] }) {
+  const clean = lines.map((l) => l.replace(/\*\*/g, ""));
+  const groups: { rows: boolean; lines: string[] }[] = [];
+  for (const l of clean) {
+    const rows = BULLET.test(l);
+    const at = groups.at(-1);
+    if (at?.rows === rows) at.lines.push(l);
+    else groups.push({ rows, lines: [l] });
+  }
+  return groups.map((g, i) =>
+    g.rows ? (
+      <ul key={i} className="divide-y divide-(--color-border-default) border-y border-(--color-border-default)">
+        {g.lines.map((l, j) => {
+          const [, name, why] = /^(.{1,60}?)(?::| – | — )\s*(.+)$/.exec(l.replace(BULLET, "")) ?? [];
+          return (
+            <li key={j} className="py-2 break-words">
+              {name ? (
+                <>
+                  <span className="block font-medium">{name}</span>
+                  <span className="block text-(--color-text-secondary)">{why}</span>
+                </>
+              ) : (
+                l.replace(BULLET, "")
+              )}
+            </li>
+          );
+        })}
+      </ul>
+    ) : (
+      g.lines.map((l, j) => <p key={`${i}-${j}`} className="break-words">{l}</p>)
+    ),
+  );
+}
+
 /** `last`: the newest agent message. Only it shows prompt chips, so they move on with each reply. */
 function Reply({ reply, at, last = true, retry }: { reply: AgentReply; at?: string; last?: boolean; /** The question it answers, to ask again. */ retry?: string }) {
   const { send, busy, dashboards } = useAgents();
@@ -427,9 +466,7 @@ function Reply({ reply, at, last = true, retry }: { reply: AgentReply; at?: stri
         {reply.style === "plain" ? (
           // Kori's own words: sentences, no headline.
           <div className="space-y-1.5 text-body-md text-(--color-text-primary)">
-            {[reply.title, ...reply.lines].filter(Boolean).map((l, i) => (
-              <p key={i} className="break-words">{l}</p>
-            ))}
+            <PlainText lines={[reply.title, ...reply.lines].filter(Boolean)} />
             {reply.look && <p className="text-body-sm text-(--color-warning-darkest)">{reply.look.text}</p>}
           </div>
         ) : reply.style === "opening" ? (
@@ -513,7 +550,8 @@ function Reply({ reply, at, last = true, retry }: { reply: AgentReply; at?: stri
           </p>
         )}
         {reply.automation && (reply.report ? <AutomationCard a={reply.automation} title={REPORTS[reply.report].title} runs={a.name} kind="report" /> : <AutomationCard a={reply.automation} title={dash?.title ?? "Chargebacks"} />)}
-        {dash && <DashboardCard d={dash} />}
+        {dash && reply.board?.kind !== "change" && <DashboardCard d={dash} />}
+        {reply.board && <BoardCard made={reply.board} last={last} />}
         {reply.action && <OrderAction />}
         {reply.scheduleButtons && <ScheduleButtons buttons={reply.scheduleButtons} />}
         {reply.outlet && (reply.sheet ? <SheetCard store={reply.outlet} autoOpen={last && reply.autoOpen} /> : <OutletCard store={reply.outlet} />)}
@@ -534,7 +572,7 @@ function Reply({ reply, at, last = true, retry }: { reply: AgentReply; at?: stri
             {copied ? <Check /> : <Copy />}
           </button>
           {/* Not after an answer that made or offered something: asking again would do it twice. */}
-          {last && retry && !reply.link && !reply.scheduleButtons && !reply.docs && !reply.fileAsk && (
+          {last && retry && !reply.link && !reply.board && !reply.scheduleButtons && !reply.docs && !reply.fileAsk && (
             <button type="button" aria-label="Try again" title="Try again" disabled={busy} onClick={() => send(retry)} className={cn(iconBtn, "disabled:opacity-50")}>
               <RotateCcw />
             </button>
@@ -648,7 +686,7 @@ function Canvas({ id, slot, chatTitle }: { id: CanvasId; slot?: HTMLElement | nu
     if (!d) return null;
     return (
       <aside aria-label={d.title} className={sheet} data-canvas-sheet>
-        {d.id === "dash-schedule" ? <ScheduleDashboard key={building ?? "schedule"} d={d} actions={tools} view={canvasView} building={building} /> : <AgentDashboard d={d} actions={tools} padRight headerTo={slot} chatTitle={chatTitle} />}
+        {d.id === "dash-schedule" ? <ScheduleDashboard key={building ?? "schedule"} d={d} actions={tools} view={canvasView} building={building} /> : d.board ? <BoardDashboard key={d.id} d={{ ...d, board: d.board }} actions={tools} /> : <AgentDashboard d={d} actions={tools} padRight headerTo={slot} chatTitle={chatTitle} />}
       </aside>
     );
   }
@@ -713,7 +751,7 @@ function Home() {
   const fresh = account.stage === "new";
   // Masa Kitchen: KoreFi pinned its dashboards, so the empty chat opens on their summary.
   const pinnedHome = !!account.teamPinned && !fresh;
-  const suggestions = pinnedHome ? PINNED_SUGGESTIONS : SUGGESTIONS.map((text, i) => ({ text, Icon: SUGGESTION_ICONS[i] ?? Sparkles }));
+  const suggestions = [...(account.id === "moncafe" ? [{ text: TEMPLATES["by-store"].ask as string, Icon: LayoutDashboard }] : []), ...(pinnedHome ? PINNED_SUGGESTIONS : SUGGESTIONS.map((text, i) => ({ text, Icon: SUGGESTION_ICONS[i] ?? Sparkles })))];
   return (
     <div className="min-h-0 flex-1 overflow-y-auto">
       <div className="mx-auto flex min-h-full w-full max-w-[760px] flex-col gap-10 px-4 pb-10 sm:px-6 md:max-lg:gap-[100px]">

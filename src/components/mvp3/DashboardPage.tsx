@@ -10,13 +10,16 @@ import { DailyPnlDashboard } from "@/components/moncafe/DailyPnlDashboard";
 import { ScheduleDashboard } from "@/components/moncafe/ScheduleDashboard";
 import { LaborForecastDashboard, LaborLeakageDashboard, PayrollCheckDashboard } from "@/components/moncafe/LaborDashboards";
 import { InventoryDashboard } from "@/components/moncafe/InventoryDashboard";
-import { PayoutDashboard } from "@/components/moncafe/PayoutDashboard";
+import { BoardDashboard } from "@/components/moncafe/board/BoardDashboard";
+import { Skeleton } from "@/components/shadcn/skeleton";
+import { isBuiltBoard } from "@/lib/moncafe/boards";
 
 // A pinned dashboard, full page. Kori opens beside it, on the chat it was built in or last talked about in.
 export function DashboardPage() {
   const id = useSearchParams().get("id");
-  const { dashboards, canvasView, openKori, pinReport, setPointed } = useAgents();
+  const { dashboards, boardsReady, canvasView, openKori, pinReport, setPointed } = useAgents();
   const d = dashboards.find((x) => x.id === id);
+  if (!d && !boardsReady && isBuiltBoard(id ?? "")) return <div aria-busy="true" aria-label="Loading" className="flex-1 p-6"><Skeleton className="h-28 w-full rounded-large" /></div>;
   if (!d)
     return (
       <div className="grid flex-1 place-items-center p-6 text-center text-body-md text-(--color-text-secondary)">
@@ -35,7 +38,7 @@ export function DashboardPage() {
   if (d.id === "dash-forecast") return <LaborForecastDashboard d={d} />;
   if (d.id === "dash-payroll") return <PayrollCheckDashboard d={d} />;
   if (d.id === "dash-inventory") return <InventoryDashboard d={d} />;
-  if (d.id === "dash-payouts") return <PayoutDashboard d={d} />;
+  if (d.board) return <BoardDashboard key={d.id} d={{ ...d, board: d.board }} />;
   // Kori opens beside it from the top bar; an answer can move it to another week or outlet.
   if (d.id === "dash-schedule") return <ScheduleDashboard d={d} view={canvasView} />;
   // Pointing at a card opens Kori beside the page, with the card in the message box.

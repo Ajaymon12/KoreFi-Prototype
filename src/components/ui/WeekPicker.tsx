@@ -27,7 +27,7 @@ type Props = {
   most: number;
 };
 
-const iconButton = "grid size-8 shrink-0 place-items-center rounded-medium border border-(--color-border-default) bg-(--color-background-secondary) text-(--color-text-primary) outline-none transition-colors hover:bg-(--color-neutral-lightest) focus-visible:outline-2 focus-visible:outline-(--color-focus-primary) disabled:pointer-events-none disabled:opacity-40";
+const iconButton = "kf-button grid size-8 shrink-0 place-items-center rounded-medium text-(--color-text-primary) outline-none transition-colors focus-visible:outline-2 focus-visible:outline-(--color-focus-primary) disabled:pointer-events-none disabled:opacity-40";
 
 function Month({ at, outside, lo, hi, now, first, onPick, onHover }: { at: number; /** Show the days around the month too. */ outside: boolean; lo: number | null; hi: number | null; now: number; first: number; onPick: (monday: number) => void; onHover: (monday: number | null) => void }) {
   const month = new Date(at).getUTCMonth();
@@ -147,7 +147,7 @@ export function WeekPicker({ value, onChange, today, back, most }: Props) {
         aria-haspopup="dialog"
         aria-expanded={open}
         onClick={toggle}
-        className="flex h-8 items-center gap-1.5 rounded-medium border border-(--color-border-default) bg-(--color-background-secondary) px-2.5 text-menu-sm text-(--color-text-primary) outline-none transition-colors hover:bg-(--color-neutral-lightest) focus-visible:outline-2 focus-visible:outline-(--color-focus-primary) aria-expanded:bg-(--color-neutral-lightest)"
+        className="kf-button flex h-8 items-center gap-1.5 rounded-medium px-3 text-body-md text-(--color-text-primary) outline-none transition-colors focus-visible:outline-2 focus-visible:outline-(--color-focus-primary)"
       >
         <CalendarDays aria-hidden className="size-3.5 text-(--color-text-secondary)" />
         {from === current && weeks === 1 ? "This week" : weeks === 1 ? "Week" : `${weeks} weeks`} · {span(from, to + 6 * DAY)}

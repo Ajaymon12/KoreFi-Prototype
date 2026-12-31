@@ -9,7 +9,7 @@ import { CalendarDays, Check, Circle, Loader2, Sparkles, Store as StoreIcon } fr
 import { Button } from "@/components/shadcn/button";
 import { Skeleton } from "@/components/shadcn/skeleton";
 import { PickOne } from "@/components/mvp3/controls";
-import { BarRow, CardTray, LineName, RowsHead, SearchBox, SectionRow, TreeGuide, bad, edgeOf, good, grid, gridTable, headRowOf, nameCellOf, reportCard, rowCls, strongRow, useScrolled } from "@/components/finance/reportParts";
+import { BarRow, CardTray, LineName, RowsHead, SearchBox, SectionRow, TreeGuide, bad, edgeOf, good, grid, dataTable, headRowOf, nameCellOf, reportCard, rowCls, strongRow, useScrolled } from "@/components/finance/reportParts";
 import { NoOutlets, OutletFilters, OutletUniverse, useOutletFilter } from "@/components/mvp2/OutletFilters";
 import { PinButton, ScheduleControl } from "@/components/mvp3/AgentDashboard";
 import { Note } from "@/components/mvp3/pageParts";
@@ -305,7 +305,7 @@ function ScheduleTable({ w, outlets, query, open, setOpen, onShift, scrolled }: 
   const inView = w.shifts.filter((s) => outlets.some((o) => o.name === s.outlet));
 
   return (
-    <table className={cn(gridTable, "min-w-[1090px] table-fixed md:min-w-[1140px]")}>
+    <table className={cn(dataTable, "min-w-[1090px] table-fixed md:min-w-[1140px]")}>
       <thead>
         <tr className={headRowOf("[&>th]:top-0", scrolled)}>
           {/* z-[3]! so the scrolled day headers pass under it */}
@@ -468,6 +468,7 @@ function Building({ d, actions, runId, onBuilt }: Props & { runId: string; onBui
     <>
       <PageHeader
         title={d.title}
+        crumb={{ label: "Dashboards", href: "/dashboards" }}
         actions={<div className="flex items-center gap-1.5">{actions}</div>}
       />
       <div className="flex flex-1 items-center justify-center p-8">
@@ -555,6 +556,7 @@ function Schedule({ d, actions, view }: Props) {
     <>
       <PageHeader
         title={d.title}
+        crumb={{ label: "Dashboards", href: "/dashboards" }}
         actions={
           <div className="flex items-center gap-1.5">
             <ScheduleControl d={d} />

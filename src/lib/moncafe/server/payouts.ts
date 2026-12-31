@@ -10,6 +10,7 @@ import { DAY, DEFAULT_TZ, isoDay, lastWeekMonday, weekLabel, zoned } from "../ti
 import { noise, usd, weekCharges } from "./data";
 import { APPS, cents, deliveryOrders } from "./orders";
 import { demoDataOnly } from "./org";
+import { MONCAFE_STORES } from "../outlets";
 
 type App = (typeof APPS)[number];
 /** An order on an app's payout report. Amounts in cents. `sales`: menu prices before promotions; `paid`: what the app paid for it, before ads and error charges. */
@@ -366,6 +367,7 @@ export function payoutWeeks(ask: PayoutAsk, now = new Date()) {
   const daysOf = (i: number, s: Source) => uploads[i].find((u) => u.source === s)!.days;
 
   const by = apps.map((app) => ({ app, money: NO_MONEY, before: 0, days: 0, checked: 0, toCheck: 0, toCheckValue: 0, waiting: 0 }));
+  const stores = MONCAFE_STORES.map((o) => o.name).filter(at).map((outlet) => ({ outlet, money: NO_MONEY, before: 0 }));
   const problems: Problem[] = [];
   mondays.forEach((monday, i) => {
     const w = weekOf(monday, now);
@@ -375,6 +377,12 @@ export function payoutWeeks(ask: PayoutAsk, now = new Date()) {
     // An order is checked once both sides have its day.
     const ready = (o: { app: App; outlet: string; date: string }) => mine(o) && covered(o.app, o.date) && pos.includes(o.date);
     const [a, p] = [w.apps.filter(ready), w.pos.filter(ready)];
+    for (const s of stores)
+      for (const app of apps) {
+        const [days, was] = [daysOf(i, app), monday - count * 7 * DAY];
+        s.money = plus(s.money, appMoney(w, app, days, (o) => o === s.outlet));
+        s.before += appMoney(weekOf(was, now), app, uploadsOf(was, now).find((u) => u.source === app)!.days, (o) => o === s.outlet).paid;
+      }
     const found = matchOrders({ apps: a, pos: p, hours: w.hours }).problems;
     problems.push(...found);
     for (const row of by) {
@@ -413,7 +421,9 @@ export function payoutWeeks(ask: PayoutAsk, now = new Date()) {
   const trend = Array.from({ length: 12 }, (_, i) => last - (11 - i) * 7 * DAY).flatMap((m) => {
     const ups = uploadsOf(m, now, m === last ? ask.gap : undefined);
     const w = weekOf(m, now);
-    return apps.every((a) => ups.find((u) => u.source === a)!.days.length === 7) ? [{ week: weekLabel(m), paid: dollars(sum(apps.slice(), (a) => appMoney(w, a, ups.find((u) => u.source === a)!.days, at).paid)) }] : [];
+    if (!apps.every((a) => ups.find((u) => u.source === a)!.days.length === 7)) return [];
+    const c = apps.reduce((t, a) => plus(t, appMoney(w, a, ups.find((u) => u.source === a)!.days, at)), NO_MONEY);
+    return [{ week: weekLabel(m), monday: isoDay(m), paid: dollars(c.paid), sales: dollars(c.sales), orders: c.orders, keptPct: keptOf(c) }];
   });
 
   return {
@@ -423,6 +433,10 @@ export function payoutWeeks(ask: PayoutAsk, now = new Date()) {
     going: last >= thisWeek,
     label: count === 1 ? weekLabel(first) : spanLabel(first, last + 6 * DAY),
     byApp,
+    /** The same money store by store, most paid first. `change`: against the weeks before, only when every report is in. */
+    byStore: stores
+      .map((s) => ({ outlet: s.outlet, ...asDollars(s.money), keptPct: keptOf(s.money), change: compare && by.every((x) => x.days === whole) ? dollars(s.money.paid - s.before) : null }))
+      .sort((a, b) => b.paid - a.paid),
     totals: byApp.some((r) => r.money) ? { ...asDollars(total), keptPct: keptOf(total) } : null,
     change: compared.length ? { amount: compared.reduce((s, r) => s + r.change!, 0), apps: compared.length } : null,
     trend,

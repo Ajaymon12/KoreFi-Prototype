@@ -32,7 +32,10 @@ const TOOL_WORK: Record<string, string> = {
   list_flows: "Read your agents",
   draft_flow: "Built a draft flow",
   change_flow_schedule: "Changed the flow's schedule",
+  build_dashboard: "Built the dashboard from your payout reports",
+  change_dashboard: "Worked out the change",
 };
+import { PAYOUT_BOARD, TEMPLATES, TEMPLATE_IDS, boardChanges, fromTemplate, isBuiltBoard, sameBoard, type BoardSpec, type SavedBoard } from "@/lib/moncafe/boards";
 import { DEFAULT_CONFIG, customize, dashStores, shortStore, parseSchedule, scopeSentence, widgetTitle, type Automation, type CardRef, type Dashboard } from "@/lib/mvp3/dashboards";
 
 // MVP 3's state, kept in the layout so chats, edited agents and dashboards survive moving between pages.
@@ -114,6 +117,14 @@ type Ctx = {
   /** Pin (or unpin) a report the agent opened, e.g. the P&L Summary. Pinned reports are dashboards with `report`. */
   pinReport: (report: ReportId, pinned: boolean) => void;
   setAutomation: (id: string, a: Automation | undefined) => void;
+  /** Mon' Cafe's boards (lib/moncafe/boards). `keepBoard` saves the preview, or `spec`, for everyone; both reject if it can't be saved. */
+  keepBoard: (id: string, spec?: BoardSpec) => Promise<void>;
+  undoPreview: (id: string) => void;
+  /** The preview as a dashboard of its own; the one it came from stays as it was. */
+  saveAsNewBoard: (id: string) => Promise<string>;
+  deleteBoard: (id: string) => Promise<void>;
+  /** The saved boards have been read, so one that isn't here is really gone. */
+  boardsReady: boolean;
   /** Outlets whose one-page sheet went to their manager ("Send this to Damen's manager"). */
   sheetsSent: Store[];
   markSheetSent: (s: Store) => void;
@@ -136,6 +147,9 @@ const STEP_MS = 520;
 const now = () => new Date().toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit" });
 
 /** The owner's words, shown back when they set a schedule. */
+/** A saved or just-built board as a dashboard. */
+const boardDashboard = (b: SavedBoard, pinned = false): Dashboard => ({ id: b.id, title: b.spec.title, workflow: "board", agent: "finance", config: DEFAULT_CONFIG, pinned, updated: new Date(b.at).toLocaleDateString("en-US", { month: "short", day: "numeric" }), board: b.spec });
+
 /** A restaurant with no reports yet gets this instead of figures: never another restaurant's numbers. */
 function noReportsYet(agent: AgentReply["agent"], restaurant: string): AgentReply {
   return {
@@ -209,7 +223,7 @@ function seedDashboards(account: Account): Dashboard[] {
     // Its Inventory agent keeps this one (components/moncafe/InventoryDashboard): each outlet's count and order.
     ...(account.id === "moncafe" ? [{ id: "dash-inventory", title: "Stock & orders", workflow: "auto-ordering", agent: "operations" as const, config: DEFAULT_CONFIG, pinned: false, updated: "Daily 7:00 AM", automation: { schedule: "Daily, 7:00 AM", email: false, dashboard: true, telegram: true } }] : []),
     // Its Payout reconciliation agent keeps this one (components/moncafe/PayoutDashboard): the week's money and what to check.
-    ...(account.id === "moncafe" ? [{ id: "dash-payouts", title: "Payout check", workflow: "payout-check", agent: "finance" as const, config: DEFAULT_CONFIG, pinned: false, updated: "Thu 8:00 AM", automation: { schedule: thu, email: false, dashboard: true, telegram: true } }] : []),
+    ...(account.id === "moncafe" ? [{ id: PAYOUT_BOARD, board: fromTemplate("payout-check"), title: "Payout check", workflow: "payout-check", agent: "finance" as const, config: DEFAULT_CONFIG, pinned: false, updated: "Thu 8:00 AM", automation: { schedule: thu, email: false, dashboard: true, telegram: true } }] : []),
     ...(account.id === "moncafe" ? [{ id: "dash-schedule", title: "Staff schedule", workflow: "schedule", agent: "operations" as const, config: DEFAULT_CONFIG, pinned: false, updated: "Thu 8:00 AM", automation: { schedule: thu, email: false, dashboard: true, telegram: true } }] : []),
   ];
 }
@@ -335,6 +349,35 @@ export function AgentsProvider({ children }: { children: React.ReactNode }) {
     const pins = readPins(account.id);
     setDashboards((ds) => ds.map((d) => (d.id in pins ? { ...d, pinned: pins[d.id] } : d)));
   }, [account.id]);
+
+  // Mon' Cafe: the boards built or changed with Kori, saved for everyone in the restaurant.
+  const [boardsFor, setBoardsFor] = useState<string | null>(null);
+  useEffect(() => {
+    if (account.id !== "moncafe") return;
+    let alive = true;
+    const pull = () =>
+      mc
+        .boards()
+        .then((saved) => {
+          if (!alive) return;
+          const pins = readPins(account.id);
+          setDashboards((ds) => [
+            ...ds.map((d) => {
+              const b = saved.find((x) => x.id === d.id);
+              return b ? { ...d, board: b.spec, title: b.spec.title } : d;
+            }),
+            ...saved.filter((b) => isBuiltBoard(b.id) && !ds.some((d) => d.id === b.id)).map((b) => boardDashboard(b, !!pins[b.id])),
+          ]);
+        })
+        .catch(() => {})
+        .finally(() => alive && setBoardsFor(account.id));
+    void pull();
+    window.addEventListener("focus", pull);
+    return () => {
+      alive = false;
+      window.removeEventListener("focus", pull);
+    };
+  }, [account.id, seededFor]);
 
   // Mon' Cafe: dashboards kept by its real flows (korefi → Update Dashboard) follow Supabase. Read on load and
   // whenever the tab comes back into focus, so a Thursday run shows up without a refresh.
@@ -469,6 +512,12 @@ export function AgentsProvider({ children }: { children: React.ReactNode }) {
         const moves = !!(reply.dashboard || reply.outlet || reply.report || reply.canvasId);
         if (moves) setCanvasView(reply.view ?? null);
         if (reply.dashboard) setCanvasState(`dash:${reply.dashboard}`);
+        // The chat a board was built in is where it's changed.
+        if (reply.board?.kind === "built") {
+          const built = reply.board.id;
+          setThreads((ts) => ts.map((t) => (t.id === done ? { ...t, dashboard: built } : t)));
+          setDashboards((ds) => ds.map((d) => (d.id === built ? { ...d, thread: done } : d)));
+        }
         else if (reply.outlet) setCanvasState(`outlet:${reply.outlet}`);
         else if (reply.canvasId) setCanvasState(reply.canvasId as CanvasId);
         else if (reply.report) {
@@ -705,13 +754,83 @@ export function AgentsProvider({ children }: { children: React.ReactNode }) {
     [threads, canvasView, play, dashboards],
   );
 
+  // ── Boards (Mon' Cafe) ──
+
+  const keepBoard = useCallback(
+    async (did: string, spec?: BoardSpec) => {
+      const next = spec ?? dashboards.find((d) => d.id === did)?.preview;
+      if (!next) return;
+      await mc.saveBoard(did, next);
+      setDashboards((ds) => ds.map((d) => (d.id === did ? { ...d, board: next, title: next.title, preview: undefined } : d)));
+    },
+    [dashboards],
+  );
+  const undoPreview = useCallback((did: string) => setDashboards((ds) => ds.map((d) => (d.id === did ? { ...d, preview: undefined } : d))), []);
+  const addBoard = useCallback(async (spec: BoardSpec) => {
+    const b: SavedBoard = { id: `board-${crypto.randomUUID().slice(0, 13)}`, spec, at: new Date().toISOString() };
+    await mc.saveBoard(b.id, spec);
+    setDashboards((ds) => [...ds, boardDashboard(b)]);
+    return b.id;
+  }, []);
+  const saveAsNewBoard = useCallback(
+    async (did: string) => {
+      const d = dashboards.find((x) => x.id === did);
+      if (!d?.board || !d.preview) throw new Error("There's no change to save.");
+      const what = boardChanges(d.board, d.preview)[0];
+      const title = d.preview.title === d.board.title && what ? `${d.board.title}, ${what.to === "Shown" || what.to === "Hidden" ? "my version" : what.to}`.slice(0, 60) : d.preview.title;
+      const made = await addBoard({ ...d.preview, title });
+      undoPreview(did);
+      return made;
+    },
+    [dashboards, addBoard, undoPreview],
+  );
+  const deleteBoard = useCallback(
+    async (did: string) => {
+      await mc.saveBoard(did, null);
+      savePin(account.id, did, false);
+      setDashboards((ds) => ds.filter((d) => d.id !== did));
+      setThreads((ts) => ts.map((t) => (t.dashboard === did ? { ...t, dashboard: undefined } : t)));
+      setCanvas(null);
+    },
+    [account.id, setCanvas],
+  );
+
   /** Mon' Cafe's chat agent: the work log lists the tools it really called, and figures it can't trace are flagged. */
   const askAgent = useCallback(
     (tid: string | null, q: string) => {
       const said = (threads.find((t) => t.id === tid)?.messages ?? []).flatMap((m): Turn[] => (m.role === "user" ? [{ role: "user", text: m.text }] : "reply" in m ? [{ role: "assistant", text: [m.reply.title, ...m.reply.lines, ...(m.reply.followUps?.length ? [`Choices: ${m.reply.followUps.join(" / ")}`] : [])].join(" ") }] : []));
       const base: AgentReply = { agent: "operations", style: "plain", title: "", lines: [], work: ["Read your question"] };
-      const live = mc.chat(q, said.slice(-8), savedModel(), aboutRef.current?.label).then(
-        (r): AgentReply => {
+      // The board "this" means: the page Kori is beside, or the dashboard open next to this chat.
+      const beside = aboutRef.current ? aboutRef.current.key.replace(/^dashboard:/, "") : tid && canvas?.startsWith("dash:") ? canvas.slice(5) : undefined;
+      const opened = dashboards.find((d) => d.id === beside && d.board);
+      // A template picked by name needs no model: it's built as it is.
+      const template = TEMPLATE_IDS.find((t) => TEMPLATES[t].ask === q);
+      if (template) {
+        const spec = fromTemplate(template);
+        const built = addBoard(spec).then(
+          (did): AgentReply => ({ ...base, title: `${spec.title} is ready.`, lines: [`It shows ${TEMPLATES[template].about.charAt(0).toLowerCase()}${TEMPLATES[template].about.slice(1)}. Tell me what to change, like "Only show DoorDash".`], work: ["Built the dashboard from your payout reports"], dashboard: did, board: { id: did, kind: "built" } }),
+          (e: unknown): AgentReply => ({ ...base, title: "I couldn't build that dashboard just now.", lines: [e instanceof Error ? e.message : String(e)] }),
+        );
+        return play(tid, q, { ...base, work: ["Reading your payout reports"] }, undefined, undefined, undefined, built);
+      }
+      const live = mc.chat(q, said.slice(-8), savedModel(), aboutRef.current?.label, opened && (opened.preview ?? opened.board)).then(
+        async (r): Promise<AgentReply> => {
+          const made: Pick<AgentReply, "board" | "dashboard" | "look"> = {};
+          try {
+            if (r.board?.kind === "built") {
+              const did = await addBoard(r.board.spec);
+              Object.assign(made, { dashboard: did, board: { id: did, kind: "built" } });
+            } else if (r.board && opened?.board && !sameBoard(r.board.spec, opened.preview ?? opened.board)) {
+              const to = r.board.spec;
+              // Its own board that nobody pinned changes straight away; any other shows the change first.
+              const kept = isBuiltBoard(opened.id) && !opened.pinned && !opened.preview;
+              if (kept) await keepBoard(opened.id, to);
+              else setDashboards((ds) => ds.map((d) => (d.id === opened.id ? { ...d, preview: to } : d)));
+              Object.assign(made, { dashboard: opened.id, board: { id: opened.id, kind: "change", from: opened.board, to, kept } });
+            }
+          } catch (e) {
+            return { ...base, title: "I worked it out, but couldn't save the dashboard.", lines: [e instanceof Error ? e.message : String(e)] };
+          }
           const [first, ...rest] = r.text.split(/\n+/).map((l) => l.trim()).filter(Boolean);
           const work = r.tools.filter((t) => t.tool !== "ask_owner").map((t) => `${t.ok ? "" : "Couldn't: "}${TOOL_WORK[t.tool] ?? t.tool}${typeof t.args.period === "string" ? ` (${t.args.period.replace(/_/g, " ")})` : typeof t.args.kind === "string" ? ` (${t.args.kind})` : ""}`);
           return {
@@ -725,6 +844,7 @@ export function AgentsProvider({ children }: { children: React.ReactNode }) {
               : r.remembered?.length
                 ? { link: { label: "See your preferences", href: "/settings?section=preferences" } }
                 : r.tools.some((t) => t.tool === "get_payout_check" && t.ok) && { link: { label: "Orders to check (Excel)", href: "/api/moncafe/payouts" } }),
+            ...made,
             ...(r.numbers.unverified.length && { look: { tone: "warning" as const, text: `Not found in KoreFi's numbers: ${r.numbers.unverified.join(", ")}. Treat these as estimates.` } }),
           };
         },
@@ -732,7 +852,7 @@ export function AgentsProvider({ children }: { children: React.ReactNode }) {
       );
       play(tid, q, base, undefined, undefined, undefined, live);
     },
-    [threads, play],
+    [threads, play, canvas, dashboards, addBoard, keepBoard],
   );
 
   /** The chat about the staff schedule, with the dashboard beside it. */
@@ -888,7 +1008,7 @@ export function AgentsProvider({ children }: { children: React.ReactNode }) {
       const beside = account.id !== "moncafe" && aboutRef.current?.key.startsWith("dashboard:") ? aboutRef.current.key.slice(10) : undefined;
       const dashId = ref?.dash ?? thread?.dashboard ?? beside;
       const dash = dashId ? dashboards.find((d) => d.id === dashId) : undefined;
-      const c = dash ? customize(q, dash, ref?.widget) : null;
+      const c = dash && !dash.board ? customize(q, dash, ref?.widget) : null;
       if (dash && c) {
         const title = c.title ?? dash.title;
         if (c.pin !== undefined) savePin(account.id, dash.id, c.pin);
@@ -1014,7 +1134,7 @@ export function AgentsProvider({ children }: { children: React.ReactNode }) {
   const ask = useCallback(
     (question: string) => {
       const asked = threads.find((t) => t.messages[0]?.role === "user" && t.messages[0].text === question);
-      if (asked) return open(asked.id);
+      if (asked && !TEMPLATE_IDS.some((t) => TEMPLATES[t].ask === question)) return open(asked.id); // A template builds a new dashboard each time.
       if (account.id === "moncafe" && !sample && !isScheduleAsk(question)) return askAgent(null, question);
       const scripted = account.teamPinned ? masaReply(question, undefined) : null;
       play(null, question, scripted ?? (isLaborAsk(question) ? laborNeedsData() : answer(question)), isLaborAsk(question) ? { title: LABOR_AGENT } : undefined);
@@ -1025,8 +1145,8 @@ export function AgentsProvider({ children }: { children: React.ReactNode }) {
   const active = threads.find((t) => t.id === activeId) ?? null;
   const busy = !!active?.messages.some((m) => "pending" in m);
   const value = useMemo<Ctx>(
-    () => ({ kori, openKori, closeKori, about, setAbout, threads, active, open, newChat, send, upload, ask, busy, canvas, setCanvas, canvasOutlets, canvasView, setCanvasView, expanded, setExpanded, pointed, setPointed, hiddenCards, getWorkflow, saveWorkflow, created, newAgent, duplicateAgent, runAgent, openRun, dashboards, pinDashboard, openDashboard, openScheduleChat, askForFile, sendAgentFile, pinReport, setAutomation, sheetsSent, markSheetSent, sample }),
-    [kori, openKori, closeKori, about, setAbout, threads, active, open, newChat, send, upload, ask, busy, canvas, setCanvas, canvasOutlets, canvasView, expanded, pointed, hiddenCards, getWorkflow, saveWorkflow, created, newAgent, duplicateAgent, runAgent, openRun, dashboards, pinDashboard, openDashboard, openScheduleChat, askForFile, sendAgentFile, pinReport, setAutomation, sheetsSent, markSheetSent, sample],
+    () => ({ kori, openKori, closeKori, about, setAbout, threads, active, open, newChat, send, upload, ask, busy, canvas, setCanvas, canvasOutlets, canvasView, setCanvasView, expanded, setExpanded, pointed, setPointed, hiddenCards, getWorkflow, saveWorkflow, created, newAgent, duplicateAgent, runAgent, openRun, dashboards, pinDashboard, openDashboard, openScheduleChat, askForFile, sendAgentFile, pinReport, setAutomation, keepBoard, undoPreview, saveAsNewBoard, deleteBoard, boardsReady: account.id !== "moncafe" || boardsFor === account.id, sheetsSent, markSheetSent, sample }),
+    [kori, openKori, closeKori, about, setAbout, threads, active, open, newChat, send, upload, ask, busy, canvas, setCanvas, canvasOutlets, canvasView, expanded, pointed, hiddenCards, getWorkflow, saveWorkflow, created, newAgent, duplicateAgent, runAgent, openRun, dashboards, pinDashboard, openDashboard, openScheduleChat, askForFile, sendAgentFile, pinReport, setAutomation, keepBoard, undoPreview, saveAsNewBoard, deleteBoard, boardsFor, account.id, sheetsSent, markSheetSent, sample],
   );
   return <AgentsContext.Provider value={value}>{children}</AgentsContext.Provider>;
 }
