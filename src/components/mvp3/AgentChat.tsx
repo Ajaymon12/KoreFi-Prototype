@@ -32,7 +32,7 @@ import { OrderAction } from "./OrderAction";
 import { OrderDraft } from "./OrderDraft";
 import { activityLog } from "@/lib/mvp3/activity";
 import { PointLayer } from "./PointLayer";
-import { PlusButton, PlusMenu } from "./ModelPicker";
+import { ModelPicker, PlusButton } from "./ModelPicker";
 import { KoriMark } from "./KoriMark";
 import { FileAskZone } from "./FileAskZone";
 import { Welcome, useOnboarding } from "./Onboarding";
@@ -180,8 +180,9 @@ export function Composer({ placeholder, onSend, intercept }: { placeholder?: str
     );
   }
   const addFile = () => fileRef.current?.click();
-  // Only Mon' Cafe's chat is answered by a real model, so only its + has one to choose; the others' answers are scripted.
-  const attach = account.id === "moncafe" && !intercept ? <PlusMenu onFile={addFile} onDone={() => ref.current?.focus()} /> : <PlusButton onFile={addFile} />;
+  // Only Mon' Cafe's chat is answered by a real model, so only its box has one to choose; the others' answers are scripted.
+  const model = account.id === "moncafe" && !intercept && <ModelPicker onDone={() => ref.current?.focus()} />;
+  const attach = <PlusButton onFile={addFile} />;
   const submit = (
     // While an agent works the button holds a thinking orb (light dots on the dark fill).
     <button
@@ -259,13 +260,17 @@ export function Composer({ placeholder, onSend, intercept }: { placeholder?: str
           {field}
           <div className="flex items-center justify-between pt-1">
             {attach}
-            {submit}
+            <span className="flex items-center gap-1">
+              {model}
+              {submit}
+            </span>
           </div>
         </>
       ) : (
         <div className="flex items-center gap-1">
           {attach}
           {field}
+          {model}
           {submit}
         </div>
       )}
