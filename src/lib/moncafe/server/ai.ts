@@ -9,13 +9,16 @@ const base = () => (env("BASE_URL") || "https://opencode.ai/zen/v1").replace(/\/
 export const aiModel = () => env("MODEL") || "big-pickle";
 const provider = () => (base().includes("googleapis.com") ? "Gemini" : base().includes("opencode.ai") ? "OpenCode" : "AI");
 
+export const isGemini = () => aiConfigured() && provider() === "Gemini";
+
 export class AiError extends Error {}
 
-export async function ask({ prompt, instructions, model }: { prompt: string; instructions?: string; model?: string }): Promise<{ text: string; model: string }> {
+export async function ask({ prompt, instructions, model, timeoutMs }: { prompt: string; instructions?: string; model?: string; timeoutMs?: number }): Promise<{ text: string; model: string }> {
   if (!aiConfigured()) throw new AiError("The AI step needs AI_API_KEY (and AI_BASE_URL, AI_MODEL) in .env.local.");
   const m = model || aiModel();
   const res = await fetch(`${base()}/chat/completions`, {
     method: "POST",
+    signal: timeoutMs ? AbortSignal.timeout(timeoutMs) : undefined,
     cache: "no-store",
     headers: { "Content-Type": "application/json", Authorization: `Bearer ${env("API_KEY")}` },
     body: JSON.stringify({
@@ -51,11 +54,12 @@ export type ToolCall = { id: string; type: "function"; function: { name: string;
 export type ToolSpec = { name: string; description: string; parameters: Record<string, unknown> };
 
 /** One round: the model answers or asks for tools. The caller runs the tools and calls again (server/agent.ts). */
-export async function chatWithTools({ messages, tools, model }: { messages: ChatMessage[]; tools: ToolSpec[]; model?: string }): Promise<{ content: string; toolCalls: ToolCall[]; model: string }> {
+export async function chatWithTools({ messages, tools, model, timeoutMs }: { messages: ChatMessage[]; tools: ToolSpec[]; model?: string; timeoutMs?: number }): Promise<{ content: string; toolCalls: ToolCall[]; model: string }> {
   if (!aiConfigured()) throw new AiError("The AI agent needs AI_API_KEY (and AI_BASE_URL, AI_MODEL) in .env.local.");
   const m = model || aiModel();
   const res = await fetch(`${base()}/chat/completions`, {
     method: "POST",
+    signal: timeoutMs ? AbortSignal.timeout(timeoutMs) : undefined,
     cache: "no-store",
     headers: { "Content-Type": "application/json", Authorization: `Bearer ${env("API_KEY")}` },
     body: JSON.stringify({ model: m, messages, ...(tools.length ? { tools: tools.map((t) => ({ type: "function", function: { name: t.name, description: t.description, parameters: t.parameters } })), tool_choice: "auto" } : {}) }),

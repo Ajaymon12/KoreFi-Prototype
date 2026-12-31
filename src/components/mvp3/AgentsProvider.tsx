@@ -14,6 +14,7 @@ import { LABOR_AGENT, filesIn, isLaborAsk, isLaborThread, laborAfterUpload, labo
 import { FLOWS_CHANGED, mc, type AgentFileKind, type CostsView } from "@/lib/moncafe/client";
 import { SCHEDULING_APPS, appName } from "@/lib/moncafe/knowledge";
 import type { Turn } from "@/lib/moncafe/server/assistant";
+import { savedModel } from "@/lib/moncafe/chatModel";
 import { isScheduleAsk, parseRunTimeLabel, runTimeAsk, runTimeLabel, SCHEDULE_DASH, scheduleFilter } from "@/lib/moncafe/scheduleAsk";
 import { TYPICAL, saveCostSettings, useCostSettings } from "@/lib/finance/costSettings";
 import { setTimeShift } from "@/lib/mvp3/timeShift";
@@ -671,9 +672,9 @@ export function AgentsProvider({ children }: { children: React.ReactNode }) {
       }
       const said = (threads.find((t) => t.id === tid)?.messages ?? []).flatMap((m): Turn[] => (m.role === "user" ? [{ role: "user", text: m.text }] : "reply" in m ? [{ role: "assistant", text: [m.reply.title, ...m.reply.lines].join(" ") }] : []));
       const base: AgentReply = { agent: "operations", style: "opening", title: "", lines: [], work: ["Read the staff schedule"] };
-      const live = mc.askSchedule(q, said.slice(-6), scheduleFilter(canvasView)).then(
+      const live = mc.askSchedule(q, said.slice(-6), scheduleFilter(canvasView), savedModel()).then(
         (r): AgentReply => ({ ...base, title: r.text, scheduleButtons: r.buttons, ...((r.view || !tid) && { dashboard: SCHEDULE_DASH, view: r.view ? JSON.stringify(r.view) : undefined }) }),
-        (): AgentReply => ({ ...base, title: "I couldn't read the schedule just now. Please ask again in a minute." }),
+        (e: unknown): AgentReply => (savedModel() && e instanceof Error ? { ...base, title: "I couldn't answer just now.", lines: [e.message] } : { ...base, title: "I couldn't read the schedule just now. Please ask again in a minute." }),
       );
       play(tid, q, base, { dashboard: SCHEDULE_DASH }, undefined, undefined, live);
     },
@@ -685,7 +686,7 @@ export function AgentsProvider({ children }: { children: React.ReactNode }) {
     (tid: string | null, q: string) => {
       const said = (threads.find((t) => t.id === tid)?.messages ?? []).flatMap((m): Turn[] => (m.role === "user" ? [{ role: "user", text: m.text }] : "reply" in m ? [{ role: "assistant", text: [m.reply.title, ...m.reply.lines, ...(m.reply.followUps?.length ? [`Choices: ${m.reply.followUps.join(" / ")}`] : [])].join(" ") }] : []));
       const base: AgentReply = { agent: "operations", style: "opening", title: "", lines: [], work: ["Read your question"] };
-      const live = mc.chat(q, said.slice(-8)).then(
+      const live = mc.chat(q, said.slice(-8), savedModel()).then(
         (r): AgentReply => {
           const [first, ...rest] = r.text.split(/\n+/).map((l) => l.trim()).filter(Boolean);
           const work = r.tools.filter((t) => t.tool !== "ask_owner").map((t) => `${t.ok ? "" : "Couldn't: "}${TOOL_WORK[t.tool] ?? t.tool}${typeof t.args.period === "string" ? ` (${t.args.period.replace(/_/g, " ")})` : typeof t.args.kind === "string" ? ` (${t.args.kind})` : ""}`);

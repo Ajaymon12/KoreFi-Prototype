@@ -6,6 +6,7 @@ import { ROLES, timeText } from "../knowledge";
 import { ask } from "./ai";
 import type { ShiftRef } from "./cover";
 import type { Turn } from "./assistant";
+import { PICKED_TIMEOUT, withPicked } from "./chatModels";
 import { whoCanTake, type ScheduleAction } from "./invites";
 import { withKnowledge } from "./knowledge";
 import { localDay } from "./phrases";
@@ -92,7 +93,7 @@ export function weekNamed(question: string, weeks: { start: string }[]): string 
   return weeks.find((w) => Array.from({ length: 7 }, (_, i) => dayOf(w.start, i)).includes(day))?.start;
 }
 
-export async function askSchedule(question: string, history: Turn[], seen: ScheduleFilter = {}, now = new Date()): Promise<ScheduleAnswer> {
+export async function askSchedule(question: string, history: Turn[], seen: ScheduleFilter = {}, now = new Date(), model?: string): Promise<ScheduleAnswer> {
   let v = await scheduleView(seen.week, now);
   if (!v.week) return { text: "There's no schedule yet. Run the Schedule generation agent to build one." };
   const instructions = await withKnowledge(INSTRUCTIONS);
@@ -107,6 +108,7 @@ export async function askSchedule(question: string, history: Turn[], seen: Sched
       instructions,
       prompt: `Today is ${now.toDateString()} (${localDay(now)}).\nWeeks you can look at: ${v.weeks.map((w) => `${w.label} (${w.start})`).join(", ")}\n\n${weekText(v.week!)}\n\n${history.length ? `Conversation so far:\n${history.slice(-6).map((t) => `${t.role === "user" ? "Owner" : "KoreFi"}: ${t.text}`).join("\n")}\n\n` : ""}Owner: ${question}`,
     };
+    if (model) return parseSaid((await withPicked(model, () => ask({ ...input, model, timeoutMs: PICKED_TIMEOUT }))).text);
     // The AI service is sometimes busy for a moment.
     const { text } = await ask(input).catch(async () => {
       await new Promise((r) => setTimeout(r, 1500));
