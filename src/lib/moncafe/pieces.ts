@@ -1018,7 +1018,7 @@ export type Template = { id: string; name: string; blurb: string; skillId?: stri
  * draft until the owner publishes it: both sides are sample data until the apps and the POS are connected.
  */
 /** Puts the week's check on the Payout check dashboard (components/moncafe/PayoutDashboard). Added 2026-12-18. */
-export const PAYOUT_DASHBOARD_STEP: Step = { name: "step_5", displayName: "Update the Payout check dashboard", description: "The week's money, by app, and the orders that need a look.", piece: "korefi", op: "update_dashboard", input: { dashboard: "payouts", pin: "yes", note: "{{step_3['fmt']['match']}}", data: "{{step_3}}" } };
+export const PAYOUT_DASHBOARD_STEP: Step = { name: "step_4", displayName: "Update the Payout check dashboard", description: "The week's money, by app, and the orders that need a look.", piece: "korefi", op: "update_dashboard", input: { dashboard: "payouts", pin: "yes", note: "{{step_3['fmt']['match']}}", data: "{{step_3}}" } };
 
 const PAYOUTS: Template = {
   id: "payouts",
@@ -1031,8 +1031,10 @@ const PAYOUTS: Template = {
     { name: "step_1", displayName: "Get the apps' payouts", description: "DoorDash, Uber Eats and Grubhub: last week's orders, what each app took and what it paid.", piece: "korefi", op: "get_app_payouts", input: { stands_in_for: "payout reports" } },
     { name: "step_2", displayName: "Get the POS orders", description: "The same week's delivery orders, as your POS recorded them.", piece: "korefi", op: "get_pos_orders", input: { stands_in_for: "POS orders" } },
     { name: "step_3", displayName: "Match every order", description: "Pairs them by order ID, explains the money, and keeps only what needs a look.", piece: "korefi", op: "match_orders", input: { apps: "{{step_1}}", pos: "{{step_2}}" } },
+    // Before the message, so the dashboard is up to date even when the message can't be sent.
+    PAYOUT_DASHBOARD_STEP,
     {
-      name: "step_4",
+      name: "step_5",
       displayName: "Send to WhatsApp",
       description: "One message with the week's result.",
       piece: "whatsapp",
@@ -1042,7 +1044,6 @@ const PAYOUTS: Template = {
         text: "🧾 <b>Payout check</b> · Week of {{step_3['fmt']['week']}}\n{{step_3['fmt']['match']}}\n💵 Sales {{step_3['fmt']['sales']}} → the apps paid {{step_3['fmt']['paid']}}\nYou kept {{step_3['fmt']['kept']}}{{step_3['fmt']['problems']}}\n\nAsk about the week in KoreFi",
       },
     },
-    PAYOUT_DASHBOARD_STEP,
   ],
 };
 

@@ -85,7 +85,11 @@ async function withSheets(f: FlowRow): Promise<FlowRow> {
   if (f.state?.skillId === "payouts") {
     const withDash = (def?: FlowDefinition) => {
       const s = def && toSteps(def);
-      if (!s || !s.some((x) => x.op === "match_orders") || s.some((x) => x.op === "update_dashboard")) return def;
+      if (!s || !s.some((x) => x.op === "match_orders")) return def;
+      const [dash, message] = [s.findIndex((x) => x.op === "update_dashboard"), s.findIndex((x) => x.op === "send_message")];
+      // Since 2026-12-31 the dashboard comes before the message, so it's updated even when the message can't be sent.
+      if (dash === 5 && message === 4 && s.length === 6) return fromSteps([...s.slice(0, 4), s[5], s[4]]);
+      if (dash >= 0) return def;
       const name = s.some((x) => x.name === PAYOUT_DASHBOARD_STEP.name) ? `step_${s.length + 1}` : PAYOUT_DASHBOARD_STEP.name;
       return fromSteps([...s, { ...PAYOUT_DASHBOARD_STEP, name }]);
     };

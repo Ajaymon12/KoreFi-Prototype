@@ -161,6 +161,14 @@ function sampleWeekRows(back: number, monday: number) {
   });
 }
 
+/** One week's error charges, a row each: the same rows chargebackReport adds up. `back`: weeks before last week. */
+export function weekCharges(back: number, monday: number) {
+  demoDataOnly("chargebacks");
+  // Charges name some outlets by one street ("Damen" for "Damen & Chicago").
+  const outletOf = (store: string) => MONCAFE_OUTLETS.find((o) => o === store) ?? MONCAFE_OUTLETS.find((o) => o.split(" & ").includes(store)) ?? store;
+  return sampleWeekRows(back, monday).map((c) => ({ app: appLabel(c.app), outlet: outletOf(short(c.store)), date: c.date, amount: c.amount }));
+}
+
 export function chargebackReport(period: Period, now = new Date()) {
   demoDataOnly("chargebacks");
   const r = range(period === "today" || period === "yesterday" || period === "last_7_days" ? "last_week" : period, now);

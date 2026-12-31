@@ -183,7 +183,8 @@ function seedDashboards(account: Account): Dashboard[] {
   const by = account.teamPinned ? { pinnedBy: "team" as const } : {};
   return [
     { ...by, id: "dash-chargebacks", title: "Chargebacks", workflow: "chargebacks", agent: "operations", config: DEFAULT_CONFIG, pinned: false, updated: "Thu 8:00 AM", thread: "cb", automation: { schedule: thu, email: true, dashboard: true } },
-    { ...by, id: "report-payouts", title: REPORTS.payouts.title, workflow: "payouts", agent: "finance", config: DEFAULT_CONFIG, pinned: false, updated: "Thu 8:00 AM", thread: "payout", report: "payouts", automation: { schedule: thu, email: true, dashboard: true } },
+    // Mon' Cafe has Payout check instead (below).
+    ...(account.id === "moncafe" ? [] : [{ ...by, id: "report-payouts", title: REPORTS.payouts.title, workflow: "payouts", agent: "finance" as const, config: DEFAULT_CONFIG, pinned: false, updated: "Thu 8:00 AM", thread: "payout", report: "payouts" as const, automation: { schedule: thu, email: true, dashboard: true } }]),
     // Mon' Cafe's Daily P&L flow keeps this one (pinned by its first run), drawn from the run's own figures.
     ...(account.id === "moncafe" ? [{ id: "dash-pnl", title: "Daily P&L", workflow: "channel-pnl", agent: "finance" as const, config: DEFAULT_CONFIG, pinned: false, updated: "Daily 8:00 AM", automation: { schedule: "Daily, 8:00 AM", email: false, dashboard: true, telegram: true } }] : []),
     // Its Schedule generation flow keeps this one, with staff replies (components/moncafe/ScheduleDashboard).

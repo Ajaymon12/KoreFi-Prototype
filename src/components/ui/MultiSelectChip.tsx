@@ -1,5 +1,5 @@
 "use client";
-import { useCallback, useRef, useState } from "react";
+import { Fragment, useCallback, useRef, useState } from "react";
 import { ChevronDown, Search, type LucideIcon } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { useDismiss } from "@/components/dashboard/useDismiss";
@@ -11,7 +11,7 @@ import { Checkbox } from "./Checkbox";
 // right, then Reset and "Show n …" to apply. Ticks are a draft until applied; a click outside drops them.
 // `value` [] means all. The chip names one choice, counts several, and turns solid while filtered.
 
-export type MultiOption = { value: string; label: string; /** Shorter name for the chip. */ short?: string; /** Right-hand figure, e.g. sales. */ meta?: string };
+export type MultiOption = { value: string; label: string; /** Shorter name for the chip. */ short?: string; /** Right-hand figure, e.g. sales. */ meta?: string; /** A logo before the name, and on the chip. */ mark?: React.ReactNode };
 
 type Props = {
   label: string;
@@ -67,6 +67,7 @@ export function MultiSelectChip({ label, noun, options, value, onChange, icon: I
         )}
       >
         {Icon && <Icon aria-hidden className="size-3.5" />}
+        {options.some((o) => o.mark) && <span aria-hidden className="flex items-center gap-0.5">{(filtered ? chosen : options).map((o) => <Fragment key={o.value}>{o.mark}</Fragment>)}</span>}
         <span className="sr-only">{label}: </span>
         {text}
         {filtered && chosen.length > 1 && <span className="sr-only">: {chosen.map((o) => o.label).join(", ")}</span>}
@@ -104,6 +105,7 @@ export function MultiSelectChip({ label, noun, options, value, onChange, icon: I
                 <li key={o.value}>
                   <label className={cn("flex h-10 cursor-pointer items-center gap-2.5 rounded-medium px-2 text-body-md hover:bg-(--color-neutral-lightest)", on ? "text-(--color-text-primary)" : "text-(--color-text-secondary)")}>
                     <Checkbox checked={on} onChange={() => flip(o.value)} />
+                    {o.mark}
                     <span className="min-w-0 flex-1 truncate">{o.label}</span>
                     {o.meta && <span className="shrink-0 text-body-sm text-(--color-text-tertiary) tabular-nums">{o.meta}</span>}
                   </label>

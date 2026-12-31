@@ -6,8 +6,8 @@
 // Server only.
 
 import * as XLSX from "xlsx";
-import { DAY, isoDay, lastWeekMonday, weekLabel } from "../time";
-import { chargebackReport, noise, usd } from "./data";
+import { DAY, DEFAULT_TZ, isoDay, lastWeekMonday, weekLabel, zoned } from "../time";
+import { noise, usd, weekCharges } from "./data";
 import { APPS, cents, deliveryOrders } from "./orders";
 import { demoDataOnly } from "./org";
 
@@ -17,7 +17,7 @@ export type AppOrder = { id: string; app: App; outlet: string; date: string; min
 /** The same order in the POS. A voided order counts as no sale. */
 export type PosOrder = { id: string; app: App; outlet: string; date: string; minute: number; sales: number; status: "completed" | "voided" };
 type Hours = { outlet: string; app: App; appCloses: number; storeCloses: number };
-export type Week = { monday: number; apps: AppOrder[]; pos: PosOrder[]; ads: Record<App, number>; errorCharges: Record<App, number>; hours: Hours[] };
+export type Week = { monday: number; apps: AppOrder[]; pos: PosOrder[]; ads: Record<App, number>; errorCharges: Record<App, number>; charges: { app: App; outlet: string; date: string; amount: number }[]; hours: Hours[] };
 
 const dollars = (c: number) => c / 100;
 /** "$18.50": one order's amount, with cents. */
@@ -31,9 +31,23 @@ const short = (outlet: string) => (outlet === "Damen & Chicago" ? "Damen" : outl
 // ───────── The stand-in reports ─────────
 
 /** Last week's two sides. Stand-ins until the apps' payout reports and the POS are connected. */
-export function weekOrders(now = new Date()): Week {
+export const weekOrders = (now = new Date()): Week => weekOf(lastWeekMonday(now), now);
+
+/** Any week's two sides, by its Monday. Always the same for the same week, so the last few are remembered. */
+const weeksKept = new Map<string, Week>();
+export function weekOf(monday: number, now = new Date()): Week {
   demoDataOnly("payout reports");
-  const monday = lastWeekMonday(now);
+  const back = Math.round((lastWeekMonday(now) - monday) / (7 * DAY));
+  const key = `${monday}|${back}`;
+  const kept = weeksKept.get(key);
+  if (kept) return kept;
+  const week = makeWeek(monday, back);
+  weeksKept.set(key, week);
+  if (weeksKept.size > 40) weeksKept.delete(weeksKept.keys().next().value!);
+  return week;
+}
+
+function makeWeek(monday: number, back: number): Week {
   const day = (n: number) => isoDay(monday + n * DAY);
   const apps: AppOrder[] = deliveryOrders(Array.from({ length: 7 }, (_, i) => day(i))).map((o) => ({ id: o.id, app: o.app as App, outlet: o.outlet, date: o.date, minute: o.minute, sales: o.itemsC, promo: o.promo, commission: o.commission, paid: o.net - o.commission }));
   const pos: PosOrder[] = apps.map((o) => ({ id: o.id, app: o.app, outlet: o.outlet, date: o.date, minute: o.minute, sales: o.sales, status: "completed" }));
@@ -57,14 +71,15 @@ export function weekOrders(now = new Date()): Week {
   const lost = new Set(apps.filter((o) => o.outlet === "Gurnee" && o.date === day(5) && o.minute >= 15 * 60).sort(byTime).slice(0, 9).map((o) => o.id));
 
   // Error charges are the Chargeback agent's, so both agents name the same figure.
-  const cb = chargebackReport("last_week", now).byApp;
+  const charges = weekCharges(back, monday);
   const each = (f: (a: App) => number) => Object.fromEntries(APPS.map((a) => [a, f(a)])) as Record<App, number>;
   return {
     monday,
     apps: apps.sort(byTime),
     pos: pos.filter((o) => !lost.has(o.id)).sort(byTime),
     ads: each((a) => Math.round(sum(apps.filter((o) => o.app === a), (o) => o.sales) * { DoorDash: 0.018, "Uber Eats": 0.014, Grubhub: 0 }[a])),
-    errorCharges: each((a) => cents(cb.find((x) => x.name === a)?.charged ?? 0)),
+    errorCharges: each((a) => sum(charges.filter((c) => c.app === a), (c) => cents(c.amount))),
+    charges: charges.map((c) => ({ app: c.app as App, outlet: c.outlet, date: c.date, amount: cents(c.amount) })),
     hours: [{ outlet: "Oak Park", app: "DoorDash", appCloses: 20 * 60, storeCloses: 19 * 60 }],
   };
 }
@@ -264,7 +279,10 @@ export type OrderRow = { id: string; app: App; outlet: string; date: string; tim
 export function orderRows(week: string): OrderRow[] {
   demoDataOnly("payout reports");
   // Any day in the week after makes `week` "last week".
-  const { problems } = matchOrders(weekOrders(new Date(Date.parse(`${week}T12:00:00Z`) + 10 * DAY)));
+  return toRows(matchOrders(weekOrders(new Date(Date.parse(`${week}T12:00:00Z`) + 10 * DAY))).problems);
+}
+
+function toRows(problems: Problem[]): OrderRow[] {
   return problems
     .flatMap((p) => p.orders.map((o) => ({ p, o })))
     .sort((a, b) => byTime(b.o, a.o))
@@ -281,4 +299,141 @@ export function orderRows(week: string): OrderRow[] {
       posSales: o.posSales ? dollars(o.posSales) : null,
       paid: p.kind === "pos_only" ? null : dollars(o.paid),
     }));
+}
+
+// ───────── The dashboard: any weeks, apps and outlets ─────────
+
+/** How far back the week calendar goes, and the most weeks shown together. */
+export const WEEKS_BACK = 26;
+export const MOST_WEEKS = 12;
+type Source = App | "POS";
+/** Which days of a week a report covers. KoreFi's team uploads the reports by hand; until uploads are recorded, sample
+ *  weeks follow the days the reports really come: DoorDash on Tuesday, Uber Eats on Thursday, Grubhub and the POS daily. */
+export type Upload = { source: Source; days: string[]; /** The day of its last upload. */ uploaded: string | null };
+/** Sample weeks with something missing, to look at those states: the last week shown has it. */
+export const GAPS = ["doordash", "grubhub-days", "apps", "pos"] as const;
+export type Gap = (typeof GAPS)[number];
+
+export function uploadsOf(monday: number, now = new Date(), gap?: Gap): Upload[] {
+  const z = zoned(now, DEFAULT_TZ);
+  const today = Date.UTC(z.year, z.month - 1, z.day);
+  const week = Array.from({ length: 7 }, (_, i) => monday + i * DAY);
+  const weekly = (source: Source, after: number, hour: number): Upload => {
+    const due = monday + after * DAY;
+    const here = today > due || (today === due && z.hour >= hour);
+    return { source, days: here ? week.map(isoDay) : [], uploaded: here ? isoDay(due) : null };
+  };
+  const daily = (source: Source): Upload => {
+    const days = week.filter((d) => d < today);
+    return { source, days: days.map(isoDay), uploaded: days.length ? isoDay(days[days.length - 1] + DAY) : null };
+  };
+  const none = (u: Upload): Upload => ({ ...u, days: [], uploaded: null });
+  return [weekly("DoorDash", 8, 8), weekly("Uber Eats", 10, 6), daily("Grubhub"), daily("POS")].map((u) => {
+    if (gap === "pos" && u.source === "POS") return none(u);
+    if ((gap === "apps" && u.source !== "POS") || (gap === "doordash" && u.source === "DoorDash")) return none(u);
+    if (gap === "grubhub-days" && u.source === "Grubhub") return { ...u, days: u.days.filter((d) => d !== isoDay(week[3]) && d !== isoDay(week[4])) };
+    return u;
+  });
+}
+
+type Money = { orders: number; sales: number; commission: number; promotions: number; ads: number; errorCharges: number; paid: number };
+const NO_MONEY: Money = { orders: 0, sales: 0, commission: 0, promotions: 0, ads: 0, errorCharges: 0, paid: 0 };
+const plus = (a: Money, b: Money) => Object.fromEntries(Object.entries(a).map(([k, v]) => [k, v + b[k as keyof Money]])) as Money;
+/** Cents. One app's week at these outlets, on the days its report covers. */
+function appMoney(w: Week, app: App, days: string[], at: (outlet: string) => boolean): Money {
+  const all = w.apps.filter((o) => o.app === app);
+  const mine = all.filter((o) => days.includes(o.date) && at(o.outlet));
+  const os = mine.filter((o) => o.paid > 0 || !o.cancelled);
+  // The app bills ads for the whole account: an outlet's part follows its sales.
+  const ads = Math.round((w.ads[app] * sum(mine, (o) => o.sales)) / (sum(all, (o) => o.sales) || 1));
+  const m = { orders: os.length, sales: sum(os, (o) => o.sales), commission: sum(os, (o) => o.commission), promotions: sum(os, (o) => o.promo), ads, errorCharges: sum(w.charges.filter((c) => c.app === app && days.includes(c.date) && at(c.outlet)), (c) => c.amount) };
+  return { ...m, paid: m.sales - m.commission - m.promotions - m.ads - m.errorCharges };
+}
+const asDollars = (m: Money): Money => Object.fromEntries(Object.entries(m).map(([k, v]) => [k, k === "orders" ? v : dollars(v)])) as Money;
+
+export type PayoutAsk = { from: string; to: string; apps?: string[]; outlets?: string[]; gap?: Gap };
+
+/** The Payout check dashboard for the weeks from `from` to `to` (Mondays). Empty `apps` or `outlets` means all. Dollars. */
+export function payoutWeeks(ask: PayoutAsk, now = new Date()) {
+  demoDataOnly("payout reports");
+  const [first, last] = [ask.from, ask.to].map((d) => Date.parse(`${d}T00:00:00Z`));
+  const count = Math.round((last - first) / (7 * DAY)) + 1;
+  const mondays = Array.from({ length: count }, (_, i) => first + i * 7 * DAY);
+  const apps = APPS.filter((a) => !ask.apps?.length || ask.apps.includes(a));
+  const at = (outlet: string) => !ask.outlets?.length || ask.outlets.includes(outlet);
+  const thisWeek = lastWeekMonday(now) + 7 * DAY;
+  const uploads = mondays.map((m) => uploadsOf(m, now, m === last ? ask.gap : undefined));
+  const daysOf = (i: number, s: Source) => uploads[i].find((u) => u.source === s)!.days;
+
+  const by = apps.map((app) => ({ app, money: NO_MONEY, before: 0, days: 0, checked: 0, toCheck: 0, toCheckValue: 0, waiting: 0 }));
+  const problems: Problem[] = [];
+  mondays.forEach((monday, i) => {
+    const w = weekOf(monday, now);
+    const pos = daysOf(i, "POS");
+    const covered = (app: App, date: string) => daysOf(i, app).includes(date);
+    const mine = (o: { app: App; outlet: string }) => apps.includes(o.app) && at(o.outlet);
+    // An order is checked once both sides have its day.
+    const ready = (o: { app: App; outlet: string; date: string }) => mine(o) && covered(o.app, o.date) && pos.includes(o.date);
+    const [a, p] = [w.apps.filter(ready), w.pos.filter(ready)];
+    const found = matchOrders({ apps: a, pos: p, hours: w.hours }).problems;
+    problems.push(...found);
+    for (const row of by) {
+      const days = daysOf(i, row.app);
+      row.days += days.length;
+      row.money = plus(row.money, appMoney(w, row.app, days, at));
+      if (days.length === 7) row.before += appMoney(weekOf(monday - count * 7 * DAY, now), row.app, uploadsOf(monday - count * 7 * DAY, now).find((u) => u.source === row.app)!.days, at).paid;
+      row.checked += new Set([...a, ...p].filter((o) => o.app === row.app).map((o) => o.id)).size;
+      const mineToCheck = found.flatMap((x) => x.orders).filter((o) => o.app === row.app);
+      row.toCheck += mineToCheck.length;
+      row.toCheckValue += sum(mineToCheck, (o) => o.value);
+      // In on one side only: the orders the other side is still needed for.
+      const one = (o: { app: App; outlet: string; date: string }) => o.app === row.app && mine(o) && covered(o.app, o.date) !== pos.includes(o.date);
+      row.waiting += new Set([...w.apps.filter((o) => one(o) && covered(o.app, o.date)), ...w.pos.filter((o) => one(o) && pos.includes(o.date))].map((o) => o.id)).size;
+    }
+  });
+
+  const whole = count * 7;
+  /** Weeks still going aren't compared: a few days against a full week says nothing. */
+  const compare = last < thisWeek;
+  const keptOf = (m: Money) => (m.sales ? ((m.sales - m.paid) / m.sales) * 100 : 0);
+  const byApp = by.map((r) => ({
+    app: r.app,
+    /** Null: none of its reports are uploaded. */
+    money: r.days ? { ...asDollars(r.money), keptPct: keptOf(r.money) } : null,
+    change: compare && r.days === whole ? dollars(r.money.paid - r.before) : null,
+    checked: r.checked,
+    toCheck: r.toCheck,
+    toCheckValue: dollars(r.toCheckValue),
+    waiting: r.waiting,
+  }));
+  const total = by.reduce((t, r) => plus(t, r.money), NO_MONEY);
+  const compared = byApp.filter((r) => r.change !== null);
+
+  // The twelve weeks up to the last one picked, for the line. Weeks without every report are left out.
+  const trend = Array.from({ length: 12 }, (_, i) => last - (11 - i) * 7 * DAY).flatMap((m) => {
+    const ups = uploadsOf(m, now, m === last ? ask.gap : undefined);
+    const w = weekOf(m, now);
+    return apps.every((a) => ups.find((u) => u.source === a)!.days.length === 7) ? [{ week: weekLabel(m), paid: dollars(sum(apps.slice(), (a) => appMoney(w, a, ups.find((u) => u.source === a)!.days, at).paid)) }] : [];
+  });
+
+  return {
+    from: ask.from,
+    to: ask.to,
+    weeks: count,
+    going: last >= thisWeek,
+    label: count === 1 ? weekLabel(first) : spanLabel(first, last + 6 * DAY),
+    byApp,
+    totals: byApp.some((r) => r.money) ? { ...asDollars(total), keptPct: keptOf(total) } : null,
+    change: compared.length ? { amount: compared.reduce((s, r) => s + r.change!, 0), apps: compared.length } : null,
+    trend,
+    /** Reports that don't cover all of their week, and when each came. */
+    uploads: mondays.flatMap((m, i) => uploads[i].filter((u) => u.source === "POS" || apps.includes(u.source)).map((u) => ({ ...u, week: isoDay(m), label: weekLabel(m), missing: Array.from({ length: 7 }, (_, d) => isoDay(m + d * DAY)).filter((d) => !u.days.includes(d)) }))),
+    orders: toRows(problems),
+  };
+}
+export type PayoutWeeks = ReturnType<typeof payoutWeeks>;
+
+function spanLabel(from: number, to: number) {
+  const day = (ms: number) => new Date(ms).toLocaleDateString("en-US", { month: "short", day: "numeric", timeZone: "UTC" });
+  return `${day(from)}–${day(to)}`;
 }

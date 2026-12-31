@@ -9,7 +9,7 @@ import type { ChatReply } from "./server/agent";
 import type { Insight } from "./server/insights";
 import type { ScheduleAction } from "./server/invites";
 import type { ScheduleAnswer, ScheduleFilter } from "./server/scheduleChat";
-import type { OrderRow } from "./server/payouts";
+import type { OrderRow, PayoutWeeks } from "./server/payouts";
 import type { ScheduleView } from "./server/weeks";
 import { runTimeLabel, SCHEDULE_DASH, type RunTime } from "./scheduleAsk";
 import type { Access, InviteView, LinkSent, LogEntry, Me, PersonView } from "./people";
@@ -155,6 +155,8 @@ export const mc = {
   claudeLinks: () => api<{ id: string; connectedAt: string }[]>("/claude"),
   removeClaudeLink: (id: string) => api<void>(`/claude/${id}`, { method: "DELETE" }),
   status: () => api<StatusView>("/status"),
+  /** The Payout check dashboard's figures; `query`: from, to, app, outlet (each may repeat). */
+  payoutWeeks: (query: string) => api<PayoutWeeks>(`/payouts/weeks?${query}`),
   /** The payout check's orders to look at, for the week starting on this Monday. */
   payoutOrders: (week: string) => api<OrderRow[]>(`/payouts/orders?week=${week}`),
   whatsapp: () => api<PhoneView>("/whatsapp"),
