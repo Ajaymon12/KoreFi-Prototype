@@ -116,7 +116,7 @@ const CUSTOMER_TEMPLATES: Template[] = [
       { ...telegram("step_3", "{{step_1['heard']}}{{step_2['text']}}", "{{trigger['message']['chat']['id']}}"), displayName: "Reply in the chat" },
     ],
   },
-  { ...TEMPLATES.find((t) => t.id === "blank")!, blurb: "An empty workflow. Add steps yourself, or tell KoreFi what you want in “Edit with chat”." },
+  { ...TEMPLATES.find((t) => t.id === "blank")!, blurb: "An empty workflow. Add steps yourself, or tell Kori what you want in “Change with Kori”." },
 ];
 /** Ready-made workflows for a restaurant other than the demo: ones that work with what setup asks for. */
 export const customerTemplates = () => CUSTOMER_TEMPLATES;

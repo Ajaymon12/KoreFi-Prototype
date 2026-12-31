@@ -3,7 +3,7 @@
 // workflow and Flows canvas (Mobbin), built from KoreFi's components:
 //  header  — Agents / name ▾ (rename, delete), status, Saved; "Runs on its own", Test run, Publish.
 //  canvas  — the steps as nodes showing what each last made, each with its own Run (Canvas.tsx).
-//  panel   — the selected step's settings on the right (StepPanel.tsx), or "Edit with chat" (EditChat.tsx).
+//  panel   — the selected step's settings on the right (StepPanel.tsx), or "Change with Kori" (EditChat.tsx).
 // Edits save to the draft automatically; only Publish changes what runs on its own. ?run=<id> shows that run
 // on the canvas (from the Runs tab).
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
@@ -11,6 +11,7 @@ import { useRouter } from "next/navigation";
 import { ChevronDown, Info, MessageSquare, Pencil, Trash2, X } from "lucide-react";
 import { Button } from "@/components/shadcn/button";
 import { Toast } from "@/components/ui/Toast";
+import { useAgentsIfAny } from "@/components/mvp3/AgentsProvider";
 import { mc, stillGoing, useMc, useMe } from "@/lib/moncafe/client";
 import { allows } from "@/lib/moncafe/people";
 import { defaultsFor, fromSteps, sameFlow, withTemplateNotes, toSteps, type FlowDefinition, type FlowView, type Op, type Piece, type RunView, type Step } from "@/lib/moncafe/pieces";
@@ -67,6 +68,9 @@ function Builder({ initial, remember, canEdit, agentId, title, runId }: { initia
   const [sel, setSel] = useState<number | null>(null);
   const [panel, setPanel] = useState(false);
   const [chat, setChat] = useState(false);
+  // One side panel at a time: Kori's covers this page's own, which wait until it's closed.
+  const agents = useAgentsIfAny();
+  const kori = !!agents?.kori;
   const [picker, setPicker] = useState<Picker>(null);
   const [saving, setSaving] = useState(false);
   const [testing, setTesting] = useState<number | null>(null);
@@ -162,6 +166,7 @@ function Builder({ initial, remember, canEdit, agentId, title, runId }: { initia
   const select = (i: number | null) => {
     setSel(i);
     setPanel(i !== null);
+    if (i !== null) agents?.closeKori();
   };
   const insert = (after: number, piece: Piece, op: Op) => {
     const step: Step = { name: `new_${Date.now()}`, displayName: op.title, piece: piece.name, op: op.name, input: defaultsFor(op) };
@@ -339,7 +344,7 @@ function Builder({ initial, remember, canEdit, agentId, title, runId }: { initia
               ) : null
             }
           />
-          {canEdit && (!chat || panel) && (
+          {canEdit && !kori && (!chat || panel) && (
             <Button
               variant="outline"
               onClick={() => {
@@ -349,14 +354,14 @@ function Builder({ initial, remember, canEdit, agentId, title, runId }: { initia
               className="absolute top-3 left-3 z-10 bg-(--color-background-secondary)"
             >
               <MessageSquare className="size-4" aria-hidden />
-              Edit with chat
+              Change with Kori
             </Button>
           )}
           {picker && <PiecePicker anchor={picker.anchor} trigger={picker.replace ? picker.after === 0 : false} onPick={pick} onClose={() => setPicker(null)} />}
         </div>
 
-        {canEdit && chat && <EditChat flowId={id} steps={steps} hidden={panel && stepIndex !== null} onApply={(next) => edit(() => next)} onClose={() => setChat(false)} />}
-        {panel && stepIndex !== null && (
+        {canEdit && chat && !kori && <EditChat flowId={id} steps={steps} hidden={panel && stepIndex !== null} onApply={(next) => edit(() => next)} onClose={() => setChat(false)} />}
+        {panel && !kori && stepIndex !== null && (
           <StepPanel
             key={`${stepIndex}-${steps[stepIndex].piece}-${steps[stepIndex].op}-${viewing?.id ?? ""}`}
             flowId={initial.id}

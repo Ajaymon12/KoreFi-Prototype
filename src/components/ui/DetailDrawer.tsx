@@ -90,7 +90,11 @@ function DockedPanel({ open, onClose, eyebrow, title, meta, onPrev, onNext, foot
   const dock = useDock()!;
   const id = useId();
   const closeBtn = useRef<HTMLButtonElement>(null);
-  const { claim, release, owner } = dock;
+  const { claim, release, owner, setLabel, covered } = dock;
+  const label = typeof title === "string" ? title : null;
+  useEffect(() => {
+    if (open && owner === id) setLabel(label);
+  }, [open, owner, id, label, setLabel]);
 
   // Opening takes the dock; closing gives it back. Another panel taking it closes this one.
   useEffect(() => {
@@ -114,7 +118,7 @@ function DockedPanel({ open, onClose, eyebrow, title, meta, onPrev, onNext, foot
 
   // Escape closes; J / K step through rows, as in Mercury's tables (not while typing).
   useEffect(() => {
-    if (!open) return;
+    if (!open || covered) return;
     const onKey = (e: KeyboardEvent) => {
       const t = e.target as HTMLElement | null;
       if (t && (t.isContentEditable || ["INPUT", "TEXTAREA", "SELECT"].includes(t.tagName))) return;
@@ -124,7 +128,7 @@ function DockedPanel({ open, onClose, eyebrow, title, meta, onPrev, onNext, foot
     };
     document.addEventListener("keydown", onKey);
     return () => document.removeEventListener("keydown", onKey);
-  }, [open, onClose, onNext, onPrev]);
+  }, [open, covered, onClose, onNext, onPrev]);
 
   if (!open || !dock.slot || dock.owner !== id) return null;
   const expanded = dock.expanded;

@@ -204,8 +204,8 @@ export const mc = {
     return `Done. The schedule agent now runs ${when.replace(/^Every/, "every").replace(/^Daily/, "every day")} at ${at}, and sends the summary on Telegram and WhatsApp then.`;
   },
   /** The KoreFi chat agent: answers from the data tools and drafts flows (api/moncafe/chat). */
-  chat: async (text: string, history: Turn[], model?: string) => {
-    const r = await api<ChatReply>("/chat", { method: "POST", json: { text, history, model } });
+  chat: async (text: string, history: Turn[], model?: string, about?: string) => {
+    const r = await api<ChatReply>("/chat", { method: "POST", json: { text, history, model, about } });
     if (r.flow) window.dispatchEvent(new Event(FLOWS_CHANGED));
     return r;
   },

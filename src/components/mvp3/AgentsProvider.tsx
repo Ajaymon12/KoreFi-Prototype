@@ -55,7 +55,16 @@ const CARD_ASKS: Record<NonNullable<CardRef["widget"]>, string> = {
   recent: "Only Grubhub",
 };
 
+/** The page Kori is open beside: `key` finds its last chat again, `label` is the "About:" tag and goes with each question. */
+export type KoriPage = { key: string; label: string };
+
 type Ctx = {
+  /** Kori's panel, beside any page but the full-page chat. Opening it carries on that page's last chat, or starts one. */
+  kori: boolean;
+  openKori: (pageKey: string) => void;
+  closeKori: () => void;
+  about: KoriPage | null;
+  setAbout: (p: KoriPage | null) => void;
   threads: Thread[];
   active: Thread | null;
   open: (id: string) => void;
@@ -420,6 +429,15 @@ export function AgentsProvider({ children }: { children: React.ReactNode }) {
     setCanvas(null);
   }, [setCanvas]);
 
+  const [kori, setKori] = useState(false);
+  const [about, setAboutState] = useState<KoriPage | null>(null);
+  const aboutRef = useRef<KoriPage | null>(null);
+  const setAbout = useCallback((p: KoriPage | null) => {
+    aboutRef.current = p;
+    setAboutState(p);
+  }, []);
+  const closeKori = useCallback(() => setKori(false), []);
+
   const patch = (tid: string, f: (m: Message[]) => Message[]) => setThreads((ts) => ts.map((t) => (t.id === tid ? { ...t, messages: f(t.messages) } : t)));
 
   /** Post the user's message and a pending reply, fill the work log a step at a time, then swap in the answer. */
@@ -432,7 +450,7 @@ export function AgentsProvider({ children }: { children: React.ReactNode }) {
     if (!target) {
       target = id();
       const label = q || files?.[0] || "New chat";
-      const t: Thread = { id: target, title: label.length > 42 ? label.slice(0, 40) + "…" : label, agent: scripted.agent, at: "Now", unread: false, messages: [ask, pending], ...extra };
+      const t: Thread = { id: target, title: label.length > 42 ? label.slice(0, 40) + "…" : label, agent: scripted.agent, at: "Now", unread: false, messages: [ask, pending], ...(aboutRef.current && { page: aboutRef.current.key }), ...extra };
       setThreads((ts) => [t, ...ts]);
       setActiveId(target);
       setCanvasState(null);
@@ -667,7 +685,7 @@ export function AgentsProvider({ children }: { children: React.ReactNode }) {
         const same = current === label;
         return play(tid, q, {
           agent: "operations",
-          style: "opening",
+          style: "plain",
           title: same ? `It already runs ${said(label)}.` : `Run the schedule agent ${said(label)}?`,
           lines: same
             ? []
@@ -691,8 +709,8 @@ export function AgentsProvider({ children }: { children: React.ReactNode }) {
   const askAgent = useCallback(
     (tid: string | null, q: string) => {
       const said = (threads.find((t) => t.id === tid)?.messages ?? []).flatMap((m): Turn[] => (m.role === "user" ? [{ role: "user", text: m.text }] : "reply" in m ? [{ role: "assistant", text: [m.reply.title, ...m.reply.lines, ...(m.reply.followUps?.length ? [`Choices: ${m.reply.followUps.join(" / ")}`] : [])].join(" ") }] : []));
-      const base: AgentReply = { agent: "operations", style: "opening", title: "", lines: [], work: ["Read your question"] };
-      const live = mc.chat(q, said.slice(-8), savedModel()).then(
+      const base: AgentReply = { agent: "operations", style: "plain", title: "", lines: [], work: ["Read your question"] };
+      const live = mc.chat(q, said.slice(-8), savedModel(), aboutRef.current?.label).then(
         (r): AgentReply => {
           const [first, ...rest] = r.text.split(/\n+/).map((l) => l.trim()).filter(Boolean);
           const work = r.tools.filter((t) => t.tool !== "ask_owner").map((t) => `${t.ok ? "" : "Couldn't: "}${TOOL_WORK[t.tool] ?? t.tool}${typeof t.args.period === "string" ? ` (${t.args.period.replace(/_/g, " ")})` : typeof t.args.kind === "string" ? ` (${t.args.kind})` : ""}`);
@@ -729,6 +747,19 @@ export function AgentsProvider({ children }: { children: React.ReactNode }) {
     setCanvasView(null);
     setCanvasState(`dash:${SCHEDULE_DASH}`);
   }, [threads]);
+
+  const openKori = useCallback(
+    (key: string) => {
+      setKori(true);
+      const did = key.startsWith("dashboard:") ? key.slice(10) : null;
+      if (did === SCHEDULE_DASH) return openScheduleChat();
+      const built = did ? dashboards.find((d) => d.id === did)?.thread : undefined;
+      const last = threads.find((t) => t.page === key || t.id === built);
+      if (last) open(last.id);
+      else newChat();
+    },
+    [threads, dashboards, open, newChat, openScheduleChat],
+  );
 
   const askForFile = useCallback(
     ({ kind, runUrl, app }: { kind: AgentFileKind; runUrl: string; app?: string }) => {
@@ -853,7 +884,9 @@ export function AgentsProvider({ children }: { children: React.ReactNode }) {
         }
         return;
       }
-      const dashId = ref?.dash ?? thread?.dashboard;
+      // Asked beside a dashboard: it's that one. Not Mon' Cafe's, whose layouts are fixed: its chat says so instead.
+      const beside = account.id !== "moncafe" && aboutRef.current?.key.startsWith("dashboard:") ? aboutRef.current.key.slice(10) : undefined;
+      const dashId = ref?.dash ?? thread?.dashboard ?? beside;
       const dash = dashId ? dashboards.find((d) => d.id === dashId) : undefined;
       const c = dash ? customize(q, dash, ref?.widget) : null;
       if (dash && c) {
@@ -920,6 +953,9 @@ export function AgentsProvider({ children }: { children: React.ReactNode }) {
         const name = q.replace(/^(run|start)\s+(the\s+)?/i, "").toLowerCase();
         const skill = name && FOLDERS.flatMap((f) => f.skills).find((s) => (name.includes(s.name.toLowerCase()) || s.name.toLowerCase().includes(name.replace(/ agent$/, ""))));
         const w = skill && getWorkflow(skill.id);
+        // Mon' Cafe's agents are real, and a run can message staff: it's started from the agent's page, never made up here.
+        if (w && account.id === "moncafe")
+          return play(activeId, q, { agent: "operations", style: "plain", title: `You can run ${w.title} from its page.`, lines: ["A run can send real messages, so I don't start one from here."], work: [`Found ${w.title}`], link: { label: `Open ${w.title}`, href: `/agent?id=${w.id}` } });
         if (w) return runAgent(w);
       }
 
@@ -989,8 +1025,8 @@ export function AgentsProvider({ children }: { children: React.ReactNode }) {
   const active = threads.find((t) => t.id === activeId) ?? null;
   const busy = !!active?.messages.some((m) => "pending" in m);
   const value = useMemo<Ctx>(
-    () => ({ threads, active, open, newChat, send, upload, ask, busy, canvas, setCanvas, canvasOutlets, canvasView, setCanvasView, expanded, setExpanded, pointed, setPointed, hiddenCards, getWorkflow, saveWorkflow, created, newAgent, duplicateAgent, runAgent, openRun, dashboards, pinDashboard, openDashboard, openScheduleChat, askForFile, sendAgentFile, pinReport, setAutomation, sheetsSent, markSheetSent, sample }),
-    [threads, active, open, newChat, send, upload, ask, busy, canvas, setCanvas, canvasOutlets, canvasView, expanded, pointed, hiddenCards, getWorkflow, saveWorkflow, created, newAgent, duplicateAgent, runAgent, openRun, dashboards, pinDashboard, openDashboard, openScheduleChat, askForFile, sendAgentFile, pinReport, setAutomation, sheetsSent, markSheetSent, sample],
+    () => ({ kori, openKori, closeKori, about, setAbout, threads, active, open, newChat, send, upload, ask, busy, canvas, setCanvas, canvasOutlets, canvasView, setCanvasView, expanded, setExpanded, pointed, setPointed, hiddenCards, getWorkflow, saveWorkflow, created, newAgent, duplicateAgent, runAgent, openRun, dashboards, pinDashboard, openDashboard, openScheduleChat, askForFile, sendAgentFile, pinReport, setAutomation, sheetsSent, markSheetSent, sample }),
+    [kori, openKori, closeKori, about, setAbout, threads, active, open, newChat, send, upload, ask, busy, canvas, setCanvas, canvasOutlets, canvasView, expanded, pointed, hiddenCards, getWorkflow, saveWorkflow, created, newAgent, duplicateAgent, runAgent, openRun, dashboards, pinDashboard, openDashboard, openScheduleChat, askForFile, sendAgentFile, pinReport, setAutomation, sheetsSent, markSheetSent, sample],
   );
   return <AgentsContext.Provider value={value}>{children}</AgentsContext.Provider>;
 }

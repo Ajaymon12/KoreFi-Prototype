@@ -116,7 +116,8 @@ export type AgentReply = {
   /** How the reply reads (leadership flows, 2026-11-20). "opening": the agent's first message, one plain sentence with
    *  the headline number, then `looks` and `cover`. "answer": a reply to a prompt, a bold one-line answer, one or two
    *  sentences, then a grey `source` line. Left out: the older headline style. */
-  style?: "opening" | "answer";
+  /** "plain": sentences with no headline (Mon' Cafe's real answers): title and lines as one text. */
+  style?: "opening" | "answer" | "plain";
   /** Up to two "needs a look" lines, each with a coloured dot. */
   looks?: { tone: "danger" | "warning"; text: string }[];
   /** What the dashboard beside the chat switches to with this reply ("todo", "denied", "unmatched", "uber"). */
@@ -460,7 +461,7 @@ export type Message =
   | { id: string; role: "agent"; pending: true; agent: AgentId; work: string[]; done: number };
 
 /** `hidden`: kept out of Recent chats (Taco Pros' seeded chats back its pinned dashboards); joins the list once the owner replies. */
-export type Thread = { id: string; title: string; agent: AgentId; at: string; unread: boolean; messages: Message[]; workflow?: string; dashboard?: string; hidden?: boolean };
+export type Thread = { id: string; title: string; agent: AgentId; at: string; unread: boolean; messages: Message[]; workflow?: string; dashboard?: string; /** The page Kori was asked from (AgentsProvider KoriPage key). */ page?: string; hidden?: boolean };
 
 export function seedThreads(): Thread[] {
   const pnl = weeklyPnl();

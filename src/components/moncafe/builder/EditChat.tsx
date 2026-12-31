@@ -1,11 +1,12 @@
 "use client";
-// "Edit with chat", beside the canvas: the owner says what to change in plain words, and KoreFi comes back with the
+// "Change with Kori", beside the canvas: the owner says what to change in plain words, and KoreFi comes back with the
 // changed steps (server/flowChat). The list of changes is worked out from the steps themselves (lib/moncafe/flowEdit).
 // Nothing is saved until Apply, which goes through the builder's own save; Undo puts the steps back.
 import { useEffect, useRef, useState } from "react";
-import { ArrowUp, Loader, MessageSquare, Undo2, X } from "lucide-react";
+import { ArrowUp, Loader, Undo2, X } from "lucide-react";
 import { Badge } from "@/components/shadcn/badge";
 import { Button } from "@/components/shadcn/button";
+import { KoriMark } from "@/components/mvp3/KoriMark";
 import { mc } from "@/lib/moncafe/client";
 import { stepChanges, type FieldChange, type StepChange } from "@/lib/moncafe/flowEdit";
 import type { Step } from "@/lib/moncafe/pieces";
@@ -62,10 +63,13 @@ export function EditChat({ flowId, steps, hidden, onApply, onClose }: { flowId: 
   };
 
   return (
-    <aside aria-label="Edit with chat" hidden={hidden} className="flex h-full w-[400px] max-w-full shrink-0 flex-col border-l border-(--color-border-default) bg-(--color-background-secondary) [&[hidden]]:hidden">
+    <aside aria-label="Change this agent with Kori" hidden={hidden} className="flex h-full w-[400px] max-w-full shrink-0 flex-col border-l border-(--color-border-default) bg-(--color-background-secondary) [&[hidden]]:hidden">
       <header className="flex items-center gap-2 border-b border-(--color-border-default) py-3 pr-3 pl-4">
-        <MessageSquare className="size-4 text-(--color-text-secondary)" aria-hidden />
-        <h2 className="flex-1 text-body-md font-medium text-(--color-text-primary)">Edit with chat</h2>
+        <KoriMark size={28} />
+        <div className="min-w-0 flex-1">
+          <h2 className="text-body-md leading-tight font-medium text-(--color-text-primary)">Kori</h2>
+          <p className="text-body-sm leading-tight text-(--color-text-secondary)">Changes to this agent</p>
+        </div>
         <Button variant="ghost" size="icon-sm" aria-label="Close chat" onClick={onClose}>
           <X className="size-4" aria-hidden />
         </Button>

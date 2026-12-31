@@ -19,16 +19,26 @@ type Dock = {
   release: (id: string) => void;
   expanded: boolean;
   setExpanded: (v: boolean) => void;
+  /** What the open panel shows ("Gurnee"), for "Back to …". */
+  label: string | null;
+  setLabel: (v: string | null) => void;
+  /** Another side panel (Kori) is on top: the docked one waits, hidden, until that closes. */
+  covered: boolean;
+  setCovered: (v: boolean) => void;
 };
 
 const DockContext = createContext<Dock | null>(null);
 export const useDock = () => useContext(DockContext);
 
 /** The page area: the page on the left, the dock on the right. Replaces a bare <main>. */
-export function DockArea({ children }: { children: React.ReactNode }) {
+/** `side`: a panel of its own to the right of the dock (Kori), which can read and cover the dock. */
+export function DockArea({ children, side }: { children: React.ReactNode; side?: React.ReactNode }) {
   const [slot, setSlot] = useState<HTMLElement | null>(null);
   const [owner, setOwner] = useState<string | null>(null);
   const [expanded, setExpanded] = useState(false);
+  const [label, setLabel] = useState<string | null>(null);
+  const [covered, setCovered] = useState(false);
+  const full = expanded && !!owner && !covered;
   const claim = useCallback((id: string) => setOwner(id), []);
   const release = useCallback((id: string) => {
     setOwner((o) => {
@@ -37,12 +47,13 @@ export function DockArea({ children }: { children: React.ReactNode }) {
       return null;
     });
   }, []);
-  const value = useMemo(() => ({ slot, owner, claim, release, expanded, setExpanded }), [slot, owner, claim, release, expanded]);
+  const value = useMemo(() => ({ slot, owner, claim, release, expanded, setExpanded, label, setLabel, covered, setCovered }), [slot, owner, claim, release, expanded, label, covered]);
   return (
     <DockContext.Provider value={value}>
       {/* While the panel is expanded the page is hidden, not unmounted, so its scroll and state survive. */}
-      <main className={cn("min-w-0 flex-1 flex-col", expanded && owner ? "hidden" : "flex")}>{children}</main>
-      <div ref={setSlot} className={cn("contents", expanded && owner && "[&>aside]:flex-1 [&>aside]:max-w-none [&>aside]:border-l-0")} />
+      <main className={cn("min-w-0 flex-1 flex-col", full ? "hidden" : "flex")}>{children}</main>
+      <div ref={setSlot} className={cn("contents", full && "[&>aside]:flex-1 [&>aside]:max-w-none [&>aside]:border-l-0", covered && "[&>aside]:hidden")} />
+      {side}
     </DockContext.Provider>
   );
 }

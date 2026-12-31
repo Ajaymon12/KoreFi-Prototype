@@ -1,6 +1,6 @@
 "use client";
 import { createContext, useCallback, useContext, useMemo, useRef, useState, useSyncExternalStore } from "react";
-import { Check, ChevronDown } from "lucide-react";
+import { Check, ChevronsUpDown } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { useDismiss } from "@/components/dashboard/useDismiss";
 import { BrandMark } from "@/components/onboarding/marks";
@@ -74,11 +74,11 @@ export function AccountSwitcher() {
         aria-haspopup="dialog"
         aria-expanded={open}
         onClick={() => setOpen((o) => !o)}
-        className="flex h-7 max-w-[48vw] items-center gap-1.5 rounded-medium border border-(--color-border-default) bg-(--color-neutral-lightest) pr-2 pl-1.5 text-body-md text-(--color-text-primary) hover:bg-(--color-neutral-light) sm:max-w-[280px]"
+        className="flex h-7 max-w-[48vw] items-center gap-1.5 rounded-medium pr-1.5 pl-1 text-body-md text-(--color-text-primary) hover:bg-(--color-neutral-light) sm:max-w-[280px]"
       >
         <BrandMark brand={asBrand(account)} brands={BRANDS} size="sm" />
         <span className="min-w-0 flex-1 truncate text-left">{account.name}</span>
-        <ChevronDown className="size-3.5 shrink-0 text-(--color-text-secondary)" />
+        <ChevronsUpDown className="size-3.5 shrink-0 text-(--color-text-secondary)" />
       </button>
 
       {open && (
