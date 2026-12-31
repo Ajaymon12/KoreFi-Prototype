@@ -5,7 +5,7 @@ import { BLOCK_IDS, BOARD_APPS, BOARD_OUTLETS, BOARD_WEEKS, TEMPLATES, TEMPLATE_
 import { DAY, isoDay, lastWeekMonday } from "../time";
 import { db } from "./db";
 import type { ConnectionRow } from "./engine";
-import { payoutWeeks } from "./payouts";
+import { payoutCheck, payoutWeeks } from "./payouts";
 import type { ChatTool } from "./agent";
 
 export const BOARD_PIECE = "dashboard";
@@ -48,6 +48,36 @@ export async function saveBoard(id: string, raw: unknown): Promise<void> {
 export function storePayouts(now = new Date()) {
   const week = isoDay(lastWeekMonday(now));
   return payoutWeeks({ from: week, to: week }, now).byStore.map((s) => ({ store: s.outlet, paid: usd(s.paid), sales: usd(s.sales), appsKept: `${s.keptPct.toFixed(1)}%`, change: s.change === null ? null : usd(s.change) }));
+}
+
+/** Last week's payout check for Kori. While a report isn't in, only what the Payout check page counts: the same orders to
+ *  check and the same money, so the chat and the page never disagree. */
+export function payoutAnswer(now = new Date()) {
+  const full = payoutCheck(now);
+  const page = payoutWeeks({ from: full.week, to: full.week }, now);
+  const late = page.uploads.filter((u) => u.missing.length).map((u) => u.source);
+  const byStore = storePayouts(now);
+  if (!late.length) return { ...full, byStore };
+  const problems = new Map<string, { outlet: string; app: string; title: string; detail: string; orders: number; orderIds: string[] }>();
+  for (const o of page.orders) {
+    const key = [o.outlet, o.app, o.title, o.detail].join("|");
+    const p = problems.get(key) ?? { outlet: o.outlet, app: o.app, title: o.title, detail: o.detail, orders: 0, orderIds: [] };
+    problems.set(key, { ...p, orders: p.orders + 1, orderIds: [...p.orderIds, o.id] });
+  }
+  const checked = page.byApp.reduce((n, a) => n + a.checked, 0);
+  return {
+    week: full.week,
+    label: full.label,
+    notUploadedYet: late,
+    orders: { checked, checkOut: checked - page.orders.length, toCheck: page.orders.length },
+    totals: page.totals,
+    byApp: page.byApp,
+    byStore,
+    problems: [...problems.values()].sort((a, b) => b.orders - a.orders),
+    differences: late.includes("POS") ? [] : full.differences.filter((d) => !late.includes(d.app)),
+    bank: full.bank,
+    note: `${full.note} These reports aren't all in yet: ${late.join(", ")}. Every figure here leaves out what's missing, as the Payout check page does. Say so in a few words.`,
+  };
 }
 
 const usd = (n: number) => `${n < 0 ? "−" : ""}$${Math.abs(Math.round(n)).toLocaleString("en-US")}`;
@@ -109,8 +139,10 @@ export function buildTool(onBuilt: (s: BoardSpec) => void): ChatTool {
   };
 }
 
-export function changeTool(now: BoardSpec, onChanged: (s: BoardSpec) => void): ChatTool {
+export function changeTool(now: BoardSpec, asked: string, onChanged: (s: BoardSpec) => void): ChatTool {
   let spec = now;
+  // Other people use the same dashboard: it keeps its name unless the owner's own words are about the name.
+  const rename = /\b(re)?nam(e|ed|ing)\b|\btitled?\b|\bcall(ed)?\b/i.test(asked);
   return {
     name: "change_dashboard",
     description: `Change the dashboard open beside the chat: which apps, outlets and weeks it covers, its name, and which parts it shows. Give only what changes. It has: ${JSON.stringify(now)}. Parts it can show: ${BLOCK_IDS.join(", ")}. Returns the new figures.`,
@@ -118,7 +150,7 @@ export function changeTool(now: BoardSpec, onChanged: (s: BoardSpec) => void): C
       type: "object",
       properties: {
         ...FILTERS,
-        title: { type: "string", description: "A new name." },
+        title: { type: "string", description: "A new name, only when the owner asked to rename it." },
         show: { type: "array", items: { type: "string", enum: BLOCK_IDS } },
         hide: { type: "array", items: { type: "string", enum: BLOCK_IDS } },
         first: { type: "string", enum: BLOCK_IDS, description: "The part to move to the top." },
@@ -129,10 +161,10 @@ export function changeTool(now: BoardSpec, onChanged: (s: BoardSpec) => void): C
       let blocks = [...new Set([...spec.blocks, ...((Array.isArray(a.show) ? a.show : []) as BlockId[])])].filter((b) => !hide.includes(b));
       if (a.first) blocks = [a.first as BlockId, ...blocks.filter((b) => b !== a.first)];
       if (!blocks.length) throw new Error("A dashboard needs at least one part.");
-      spec = cleanBoard({ ...spec, blocks, ...(a.title ? { title: a.title } : {}), ...(a.weeks ? { weeks: a.weeks } : {}), ...(a.apps ? { apps: pick(a.apps, BOARD_APPS, "app") } : {}), ...(a.outlets ? { outlets: pick(a.outlets, BOARD_OUTLETS, "outlet") } : {}) })!;
+      spec = cleanBoard({ ...spec, blocks, ...(a.title && rename ? { title: a.title } : {}), ...(a.weeks ? { weeks: a.weeks } : {}), ...(a.apps ? { apps: pick(a.apps, BOARD_APPS, "app") } : {}), ...(a.outlets ? { outlets: pick(a.outlets, BOARD_OUTLETS, "outlet") } : {}) })!;
       const figures = boardFigures(spec);
       onChanged(spec);
-      return { changed: true, ...figures };
+      return { showing: true, saved: false, ...figures };
     },
   };
 }

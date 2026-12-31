@@ -3,6 +3,8 @@
 import { APPS } from "../src/lib/moncafe/server/orders";
 import { MONCAFE_OUTLETS, weekCharges } from "../src/lib/moncafe/server/data";
 import { payoutCheck, payoutWeeks, uploadsOf } from "../src/lib/moncafe/server/payouts";
+import { fromTemplate, type BoardSpec } from "../src/lib/moncafe/boards";
+import { changeTool, payoutAnswer } from "../src/lib/moncafe/server/boards";
 import { DAY, isoDay, lastWeekMonday } from "../src/lib/moncafe/time";
 
 let failed = 0;
@@ -56,5 +58,27 @@ const pos = payoutWeeks({ from: w(0), to: w(0), gap: "pos" }, now);
 ok("no POS: money shows, nothing checked", near(pos.totals!.paid, one.totals!.paid) && pos.byApp.every((a) => a.checked === 0 && a.waiting > 0) && pos.orders.length === 0);
 
 console.log(`\nLast week: paid $${Math.round(one.totals!.paid)} of $${Math.round(one.totals!.sales)}, apps kept ${one.totals!.keptPct.toFixed(1)}%, ${one.orders.length} to check`);
-console.log(failed ? `${failed} failed` : "All passed");
-process.exit(failed ? 1 : 0);
+
+// Kori says what the page says, with and without the Uber Eats report (it comes on Thursday).
+async function kori() {
+  for (const at of [new Date("2026-12-30T16:00:00Z"), now]) {
+    const day = isoDay(lastWeekMonday(at));
+    const page = payoutWeeks({ from: day, to: day }, at);
+    const said = payoutAnswer(at);
+    ok(`Kori: ${page.orders.length} orders to check, as on the page`, said.orders.toCheck === page.orders.length && sum(said.problems.map((p) => p.orders)) === page.orders.length, said.orders);
+    ok("Kori: the same money as the page", near(said.totals!.paid, page.totals!.paid), said.totals);
+  }
+  const early = payoutAnswer(new Date("2026-12-30T16:00:00Z"));
+  ok("Kori: nothing about Uber Eats before its report", "notUploadedYet" in early && !!early.notUploadedYet?.includes("Uber Eats") && !early.problems.some((p) => "app" in p && p.app === "Uber Eats"), early.problems);
+  let spec: BoardSpec = fromTemplate("payout-check");
+  const name = spec.title;
+  await changeTool(spec, "Only show DoorDash", (s) => (spec = s)).run({ apps: ["DoorDash"], title: "DoorDash Payout Check" });
+  ok("Kori: a filter keeps the name", spec.title === name && spec.apps.join() === "DoorDash", spec);
+  await changeTool(spec, "Rename this to DoorDash payouts", (s) => (spec = s)).run({ title: "DoorDash payouts" });
+  ok("Kori: renames when asked", spec.title === "DoorDash payouts", spec);
+}
+
+kori().then(() => {
+  console.log(failed ? `${failed} failed` : "All passed");
+  process.exit(failed ? 1 : 0);
+});
