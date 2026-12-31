@@ -11,7 +11,7 @@ import { chargebackReport, periodOf } from "./data";
 import { salesFor } from "./uploadedSales";
 import { hasDemoData, isDemoOrg, messagesPlace } from "./org";
 import { storePayouts } from "./storePayouts";
-import { weeklyErrors, weeklyPayouts } from "../storeReports";
+import { dailyAlerts, weeklyErrors, weeklyPayouts, weeklyPromos } from "../storeReports";
 import { publicRequest } from "./website";
 import { downloadFile, escapeHtml, sendChatAction, sendMessage, type TgMessage } from "./telegram";
 import { fetchSheetRows, yesterdayVsLastWeek } from "./sheets";
@@ -193,10 +193,14 @@ async function runAction(piece: string, op: string, input: Record<string, unknow
     case "korefi/get_chargebacks":
       return chargebackReport(periodOf(input, "last_week"));
     case "korefi/get_store_payouts":
-    case "korefi/get_store_errors": {
+    case "korefi/get_store_errors":
+    case "korefi/get_store_promos":
+    case "korefi/get_store_alerts": {
       const data = isDemoOrg() ? null : await storePayouts();
       if (!data) throw new Error("There are no delivery payout reports yet.");
-      return op === "get_store_payouts" ? weeklyPayouts(data) : weeklyErrors(data);
+      if (op === "get_store_errors") return weeklyErrors(data);
+      if (op === "get_store_promos") return weeklyPromos(data);
+      return op === "get_store_alerts" ? dailyAlerts(data) : weeklyPayouts(data);
     }
     case "korefi/get_app_payouts":
       return appPayouts();

@@ -77,7 +77,7 @@ function Overview({ flow, setFlow, agentId, w, tab }: { flow: FlowView; setFlow:
   const template = TEMPLATES.find((t) => t.skillId === (flow.state?.skillId ?? flow.state?.copyOf?.skillId)) ?? TEMPLATES.find((t) => t.name === flow.name);
   // KoreFi's agents say what they do. A customer's own workflow is theirs to change, so a ready-made description would soon be wrong.
   const theirs = place.customer ? customerAgent(flow.state?.skillId) : undefined;
-  const intro = place.customer ? theirs && { art: theirs.skillId, line: theirs.blurb } : INTRO[template?.skillId ?? ""];
+  const intro = place.customer ? theirs && { art: theirs.art, line: theirs.blurb } : INTRO[template?.skillId ?? ""];
   const about = place.customer ? (intro?.line ?? "") : (intro?.line ?? w?.overview ?? (template ? plainBlurb(template.blurb) : "A Mon' Cafe agent."));
   const list = runs.data ?? [];
   // A run waiting on people: refresh every few seconds so it moves on as they answer.
@@ -192,7 +192,7 @@ function Overview({ flow, setFlow, agentId, w, tab }: { flow: FlowView; setFlow:
                     </Link>
                   )}
                 </div>
-                <p className="pt-4 text-body-lg text-(--color-text-primary)">{dash ? dash.note || `Updated ${ago(dash.updatedAt)}.` : "It fills in after the first run."}</p>
+                <p className="whitespace-pre-line pt-4 text-body-lg text-(--color-text-primary)">{dash ? dash.note || `Updated ${ago(dash.updatedAt)}.` : "It fills in after the first run."}</p>
               </section>
             )}
             <section aria-labelledby="runs-h" className={cn(glass, "overflow-hidden pt-5")}>

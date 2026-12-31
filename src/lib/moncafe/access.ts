@@ -63,6 +63,8 @@ export function accessOf(s: Pick<Step, "piece" | "op" | "input">): Access {
       return { reads: ["Chargebacks"] };
     case "korefi/get_store_payouts":
     case "korefi/get_store_errors":
+    case "korefi/get_store_promos":
+    case "korefi/get_store_alerts":
       return { reads: ["Your delivery apps' payout reports"] };
     case "korefi/get_app_payouts":
       return { reads: ["Delivery apps' payout reports (sample data for now)"] };

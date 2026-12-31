@@ -6,7 +6,7 @@
 // and DoorDash's Marketing report ("promotion" and "sponsored listing") into a line per day, store and kind of offer.
 import { FileError } from "./files";
 import { parseCsv } from "./sheets";
-import { MONEY, noOffer, noSums, OFFER_SUMS, type OfferKind, type OfferLine, type PayoutApp, type PayoutLine, type PayoutSums } from "../storePayouts";
+import { MONEY, noOffer, noSums, OFFER_SUMS, type Extras, type OfferKind, type OfferLine, type PayoutApp, type PayoutLine, type PayoutSums } from "../storePayouts";
 
 type Row = Record<string, string>;
 /** One row of a report, with the store named as the app names it. */
@@ -25,7 +25,8 @@ const starts = (r: Row, name: string) => r[Object.keys(r).find((k) => k.startsWi
 
 function doordash(r: Row): RawLine {
   const sales = c(r["Subtotal"]);
-  return line("DoorDash", r["Timestamp local date"], r["Store name"], r["Transaction type"] === "Order" && sales > 0 ? 1 : 0, {
+  // DoorDash corrects an order by taking it back (a negative row) and listing it again, so the one taken back is uncounted.
+  return line("DoorDash", r["Timestamp local date"], r["Store name"], r["Transaction type"] === "Order" ? Math.sign(sales) : 0, {
     sales,
     commission: c(r["Commission"]),
     promos: c(starts(r, "Customer discounts from marketing | (funded by you")),
@@ -100,6 +101,28 @@ const checked = <L extends { date: string; store: string }>(l: L, file: string):
 
 export const readPayoutFiles = (files: { name: string; text: string }[]): RawLine[] => rowsOf(files, READERS, "payout report").map(({ file, reader, row }) => checked(reader.read(row), file));
 
+/** What the payout reports say besides each day's sums: money still owed, orders with an offer, and commission rates. */
+export function readExtras(files: { name: string; text: string }[], nameOf: (store: string) => string, from: string, to: string): Extras {
+  const unpaid = new Map<string, Extras["unpaid"][number]>();
+  const offers = new Map<string, Extras["uberOffers"][number]>();
+  const rates = new Map<string, Extras["uberRates"][number]>();
+  const into = <T extends object>(m: Map<string, T>, key: string, start: T, add: (x: T) => void) => add(m.get(key) ?? (m.set(key, start), start));
+  for (const { file, reader, row } of rowsOf(files, READERS, "payout report")) {
+    const l = checked(reader.read(row), file);
+    if (l.date < from || l.date > to) continue;
+    const store = nameOf(l.store);
+    if (l.app === "DoorDash" && ["", "NULL"].includes(row["Payout date"] ?? "") && "Payout date" in row) into(unpaid, `${l.date}|${store}`, { store, date: l.date, amount: 0 }, (x) => (x.amount += l.paid));
+    if (l.app !== "Uber Eats" || l.sales <= 0) continue;
+    const offer = l.promos < 0;
+    into(offers, `${l.date}|${store}|${offer}`, { date: l.date, store, offer, orders: 0, sales: 0, paid: 0 }, (x) => ((x.orders += 1), (x.sales += l.sales), (x.paid += l.paid)));
+    const rate = Number(row["Marketplace fee %"]);
+    if (!rate || !row["Dining mode"]?.startsWith("Delivery")) continue;
+    const member = row["Customer Uber Membership Status"] === "Uber One member";
+    into(rates, `${store}|${member}|${rate}`, { store, member, rate, base: 0 }, (x) => (x.base += Math.round((-l.commission * 100) / rate)));
+  }
+  return { unpaid: [...unpaid.values()].filter((x) => x.amount), uberOffers: [...offers.values()], uberRates: [...rates.values()] };
+}
+
 // ───────── DoorDash's marketing report ─────────
 
 const KIND: Record<string, OfferKind> = {
@@ -127,6 +150,7 @@ const offer = (r: Row, kind: OfferKind): OfferLine => ({
   cost: c(starts(r, "Customer discounts from marketing | (Funded by you")) + c(starts(r, "Marketing fees")),
   newCustomers: count(r["New customers acquired"]),
   customers: count(r["New customers acquired"]) + count(r["Existing customers acquired"]),
+  fees: c(starts(r, "Marketing fees")),
 });
 const OFFER_READERS: { has: string[]; read: (r: Row) => OfferLine }[] = [
   { has: ["Type of promotion", "Campaign name", "New customers acquired", "Existing customers acquired"], read: (r) => offer(r, offerKind(r)) },

@@ -12,7 +12,15 @@ export type PayoutSums = { orders: number } & Record<MoneyKey, number>;
 /** One day, store and app. */
 export type PayoutLine = { date: string; store: string; app: PayoutApp } & PayoutSums;
 export type PayoutStore = { name: string; /** Null: the reports don't say. */ franchise: boolean | null };
-export type StorePayouts = { lines: PayoutLine[]; stores: PayoutStore[]; /** Empty: no marketing report has been added. */ offers: OfferLine[]; from: string; to: string };
+export type StorePayouts = { lines: PayoutLine[]; stores: PayoutStore[]; /** Empty: no marketing report has been added. */ offers: OfferLine[]; /** Missing: the reports were added before KoreFi kept these. */ extras?: Extras; from: string; to: string };
+/** What the reports say besides each day's sums. Money in cents.
+ *  `unpaid`: DoorDash orders with no payout date yet. `uberOffers`: Uber Eats orders with an offer the store funded, and without.
+ *  `uberRates`: the commission % on Uber Eats delivery orders, with the sales it was charged on. */
+export type Extras = {
+  unpaid: { store: string; date: string; amount: number }[];
+  uberOffers: { date: string; store: string; offer: boolean; orders: number; sales: number; paid: number }[];
+  uberRates: { store: string; member: boolean; rate: number; base: number }[];
+};
 
 /** A payout worth a closer look: less than this share of sales reached the store (an app cut over 40%). */
 export const PAYOUT_LIMIT = 0.6;
@@ -30,13 +38,13 @@ export const OFFER_KINDS = {
   ads: "Sponsored listings",
 } as const;
 export type OfferKind = keyof typeof OFFER_KINDS;
-/** Money in cents. `cost`: what the store paid, discounts and marketing fees together (positive). `customers`: the new
+/** Money in cents. `cost`: what the store paid, discounts and marketing fees together (positive); `fees` is the fees alone. `customers`: the new
  *  and returning ones. DoorDash leaves some without either label, and those aren't counted. */
-export type OfferSums = { orders: number; sales: number; cost: number; newCustomers: number; customers: number };
-export const OFFER_SUMS = ["orders", "sales", "cost", "newCustomers", "customers"] as const;
+export type OfferSums = { orders: number; sales: number; cost: number; newCustomers: number; customers: number; fees: number };
+export const OFFER_SUMS = ["orders", "sales", "cost", "newCustomers", "customers", "fees"] as const;
 /** One day, store and kind of offer. */
 export type OfferLine = { date: string; store: string; kind: OfferKind } & OfferSums;
-export const noOffer = (): OfferSums => ({ orders: 0, sales: 0, cost: 0, newCustomers: 0, customers: 0 });
+export const noOffer = (): OfferSums => ({ orders: 0, sales: 0, cost: 0, newCustomers: 0, customers: 0, fees: 0 });
 export function addOffers(lines: OfferSums[]): OfferSums {
   const t = noOffer();
   for (const l of lines) for (const k of OFFER_SUMS) t[k] += l[k];

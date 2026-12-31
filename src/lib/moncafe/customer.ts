@@ -43,6 +43,8 @@ function reworded(p: Piece, o: Op): Op {
 const OWN_STEPS: Op[] = [
   { name: "get_store_payouts", title: "Get Store Payouts", blurb: "The last full week in your delivery payout reports: the share of sales each store was paid, the stores under 60% and the biggest drop.", props: [] },
   { name: "get_store_errors", title: "Get Error Charges", blurb: "The last full week's error charges and refunds in your delivery payout reports, less anything won back, by store and app.", props: [] },
+  { name: "get_store_promos", title: "Get Offers and Ads", blurb: "What offers and ads cost in the last full week of your delivery reports, by store, how DoorDash's offers compare, and Uber Eats orders with an offer and without.", props: [] },
+  { name: "get_store_alerts", title: "Find Unusual Days", blurb: "Checks the newest seven days in your delivery payout reports for stores with far lower sales, far higher ad spend or a far lower payout than usual.", props: [] },
   {
     name: "update_dashboard",
     title: "Update Dashboard",
@@ -133,13 +135,16 @@ const CUSTOMER_TEMPLATES: Template[] = [
   { ...TEMPLATES.find((t) => t.id === "blank")!, blurb: "An empty workflow. Add steps yourself, or tell Kori what you want in “Change with Kori”." },
 ];
 const thursday: Step = { name: "trigger", displayName: "Every Thursday at 8 AM", piece: "schedule", op: "every_week", input: { day_of_the_week: "4", hour: 8, minute: 0 } };
-const ownAgent = (skillId: string, name: string, blurb: string, step: string, op: string): Template & { skillId: string } => ({
+const daily: Step = { name: "trigger", displayName: "Every day at 8 AM", piece: "schedule", op: "every_day", input: { hour: 8, minute: 0 } };
+const ownAgent = (skillId: string, name: string, blurb: string, step: string, op: string, when = thursday): Template & { skillId: string; /** Its character in public/agents. */ art: string } => ({
   id: skillId,
+  // The Promo character is only drawn at the small size (it's a vector, so it scales). Alerts has none of its own.
+  art: skillId === "alerts" ? "korefi" : skillId === "promo" ? "small/promo" : skillId,
   skillId,
   name,
   blurb,
   steps: [
-    thursday,
+    when,
     { name: "step_1", displayName: step, piece: "korefi", op, input: {} },
     { name: "step_2", displayName: "Update the Store payouts dashboard", piece: "korefi", op: "update_dashboard", input: { dashboard: "stores", pin: "no", note: "{{step_1['summary']}}" } },
   ],
@@ -149,8 +154,10 @@ const ownAgent = (skillId: string, name: string, blurb: string, step: string, op
  * so its Agents page never lists one it doesn't need. They send nothing: the result is on the agent and the dashboard.
  */
 export const CUSTOMER_AGENTS = [
-  ownAgent("payouts", "Payout agent", "Every week, shows how much of your delivery sales each store was paid, which are under 60% and where it dropped.", "Read what the apps paid each store", "get_store_payouts"),
+  ownAgent("payouts", "Payout agent", "Every week, shows how much of your delivery sales each store was paid, which are under 60%, where it dropped and what you're still owed.", "Read what the apps paid each store", "get_store_payouts"),
   ownAgent("chargebacks", "Chargeback agent", "Every week, adds up what the delivery apps charged you for order errors, and shows which stores and apps cost the most.", "Read the apps' error charges", "get_store_errors"),
+  ownAgent("promo", "Promo agent", "Every week, shows what offers and ads cost each store, and which offers cost the least for the sales they came with.", "Read what offers and ads cost", "get_store_promos"),
+  ownAgent("alerts", "Alerts agent", "Every day, checks each store for low sales, high ad spend or a low payout compared with what's usual there.", "Look for unusual days", "get_store_alerts", daily),
 ];
 export const customerAgent = (skillId: string | undefined) => CUSTOMER_AGENTS.find((t) => t.skillId === skillId);
 /** Ready-made workflows for a restaurant other than the demo: ones that work with what setup asks for. */

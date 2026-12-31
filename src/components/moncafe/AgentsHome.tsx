@@ -27,6 +27,9 @@ const DEPARTMENTS = [
   { id: "growth", name: "Growth", note: "Menu prices and how you compare with nearby restaurants." },
 ] as const;
 
+/** A customer's agents read only their delivery reports. */
+const OWN_NOTES = { operations: "Order errors and unusual days at your stores.", finance: "What the delivery apps paid you.", growth: "What offers and ads cost you." };
+
 const SKILLS = new Map(FOLDERS.flatMap((f) => f.skills.map((s) => [s.id, s] as const)));
 
 /** The character in public/agents/small: the agent's own, its original's for a copy, else KoreFi. */
@@ -185,7 +188,7 @@ export function MonCafeAgents() {
   // Catalog agents are KoreFi's; anything else (a copy, or one written in the builder) is the team's.
   const team = shownDrafts.filter((c) => !SKILLS.has(c.id));
   const ready = shownDrafts.filter((c) => SKILLS.has(c.id));
-  const departments = DEPARTMENTS.map((d) => ({ ...d, cards: published.filter((c) => (c.agent ?? "operations") === d.id && found(c)) })).filter((d) => d.cards.length);
+  const departments = DEPARTMENTS.map((d) => ({ ...d, note: account.own ? OWN_NOTES[d.id] : d.note, cards: published.filter((c) => (c.agent ?? "operations") === d.id && found(c)) })).filter((d) => d.cards.length);
   // The All tab previews three drafts, KoreFi's first; a search shows every match.
   const preview = needle ? shownDrafts : [...ready, ...team].slice(0, 3);
   const empty = tab === "all" ? !departments.length && !shownDrafts.length : !shownDrafts.length;

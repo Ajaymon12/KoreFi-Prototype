@@ -252,7 +252,7 @@ export function useAgentCards(): Card[] {
     // A customer: KoreFi's agents, the ones switched on for them.
     if (account.own)
       for (const x of flows ?? []) {
-        const [t, f] = [customerAgent(x.state?.skillId), FOLDERS.find((g) => g.skills.some((k) => k.id === x.state?.skillId))];
+        const [t, f] = [customerAgent(x.state?.skillId), FOLDERS.find((g) => g.skills.some((k) => k.id === x.state?.skillId)) ?? FOLDERS.find((g) => g.agent === "operations")];
         if (t) skills.push({ id: t.skillId, title: x.name, blurb: t.blurb, kind: flowKind(x), agent: f?.agent, team: f?.label, hue: f?.hue, meta: flowMeta(x) });
       }
     // Mon' Cafe: the flows it made from templates are agents too.

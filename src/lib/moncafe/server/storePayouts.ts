@@ -1,26 +1,27 @@
 // Each store's payouts from the delivery apps, kept as mc_connections rows of the org (piece "store-payouts"): one per
-// month, "stores" with the names the reports use, and "offers" with DoorDash's marketing results. So no new table is needed. Server only.
+// month, "stores" with the names the reports use, "offers" with DoorDash's marketing results, and "extras" (see Extras). So no new table is needed. Server only.
 import { db } from "./db";
 import { FileError } from "./files";
 import { currentOrg, isDemoOrg } from "./org";
 import { PAYOUTS_PIECE } from "./people";
-import { byDay, readOfferFiles, readPayoutFiles } from "./storePayoutFiles";
-import { MONEY, OFFER_SUMS, PAYOUT_APPS, type OfferKind, type OfferLine, type OfferSums, type PayoutApp, type PayoutLine, type PayoutStore, type StorePayouts } from "../storePayouts";
+import { byDay, readExtras, readOfferFiles, readPayoutFiles } from "./storePayoutFiles";
+import { MONEY, OFFER_SUMS, PAYOUT_APPS, type Extras, type OfferKind, type OfferLine, type OfferSums, type PayoutApp, type PayoutLine, type PayoutStore, type StorePayouts } from "../storePayouts";
 
 /** date, store, app, orders, then MONEY in order. Short, because there is a line per day, store and app. */
 type Packed = [string, string, PayoutApp, number, ...number[]];
 /** date, store, kind, then OFFER_SUMS in order. */
 type PackedOffer = [string, string, OfferKind, ...number[]];
 type StoresMeta = { stores: PayoutStore[]; /** The app's name for a store → ours. */ names: Record<string, string> };
-type Saved = { id: string; name: string; meta: { lines?: Packed[]; offers?: PackedOffer[] } & Partial<StoresMeta> };
+type Saved = { id: string; name: string; meta: { lines?: Packed[]; offers?: PackedOffer[]; extras?: Extras } & Partial<StoresMeta> };
 
 const STORES = "stores";
 const OFFERS = "offers";
+const EXTRAS = "extras";
 const saved = () => db.select<Saved>("mc_connections", { piece: `eq.${PAYOUTS_PIECE}`, order: "name.asc" });
 const pack = (l: PayoutLine): Packed => [l.date, l.store, l.app, l.orders, ...MONEY.map((k) => l[k])];
 const unpack = ([date, store, app, orders, ...m]: Packed): PayoutLine => ({ date, store, app, orders, ...(Object.fromEntries(MONEY.map((k, i) => [k, m[i]])) as Record<(typeof MONEY)[number], number>) });
 const packOffer = (l: OfferLine): PackedOffer => [l.date, l.store, l.kind, ...OFFER_SUMS.map((k) => l[k])];
-const unpackOffer = ([date, store, kind, ...n]: PackedOffer): OfferLine => ({ date, store, kind, ...(Object.fromEntries(OFFER_SUMS.map((k, i) => [k, n[i]])) as OfferSums) });
+const unpackOffer = ([date, store, kind, ...n]: PackedOffer): OfferLine => ({ date, store, kind, ...(Object.fromEntries(OFFER_SUMS.map((k, i) => [k, n[i] ?? 0])) as OfferSums) });
 
 /** Null when no reports have been added. */
 export async function storePayouts(): Promise<StorePayouts | null> {
@@ -32,7 +33,15 @@ export async function storePayouts(): Promise<StorePayouts | null> {
   const [from, to] = [lines[0].date, lines.at(-1)!.date];
   // Only the days the payouts cover, so a period means the same in both parts of the page.
   const offers = (rows.find((r) => r.name === OFFERS)?.meta.offers ?? []).map(unpackOffer).filter((l) => l.date >= from && l.date <= to);
-  return { lines, stores, offers, from, to };
+  // The payout report puts DoorDash's fee for running an offer with its ad fees. It's a cost of the offer, so it moves there.
+  const fees = new Map<string, number>();
+  for (const o of offers) if (o.kind !== "ads" && o.fees) fees.set(`${o.date}|${o.store}`, (fees.get(`${o.date}|${o.store}`) ?? 0) + o.fees);
+  for (const l of lines) {
+    const fee = l.app === "DoorDash" ? Math.min(fees.get(`${l.date}|${l.store}`) ?? 0, Math.max(0, -l.ads)) : 0;
+    l.ads += fee;
+    l.promos -= fee;
+  }
+  return { lines, stores, offers, extras: rows.find((r) => r.name === EXTRAS)?.meta.extras, from, to };
 }
 
 /** A report's store name → ours. One nobody has matched stops the import, so no store's money goes missing. */
@@ -69,8 +78,10 @@ export async function keepPayouts(files: { name: string; text: string }[], given
   if (!lines.length || !lines.every((l) => PAYOUT_APPS.includes(l.app))) throw new FileError("There are no payouts in those files for those days.");
   const old = await saved();
   const months = Map.groupBy(lines, (l) => l.date.slice(0, 7));
+  const extras = readExtras(files, namer(given), from, to);
   await put(old, STORES, given);
+  await put(old, EXTRAS, { extras });
   for (const [m, ls] of months) await put(old, m, { lines: ls.map(pack) });
-  for (const r of old) if (r.name !== STORES && r.name !== OFFERS && !months.has(r.name)) await db.remove("mc_connections", r.id);
+  for (const r of old) if (![STORES, OFFERS, EXTRAS].includes(r.name) && !months.has(r.name)) await db.remove("mc_connections", r.id);
   return { lines: lines.length, days: new Set(lines.map((l) => l.date)).size };
 }
