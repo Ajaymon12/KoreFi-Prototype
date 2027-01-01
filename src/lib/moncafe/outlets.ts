@@ -1,4 +1,4 @@
-// Mon' Cafe's ten outlets: the one list behind its sales data, the account's stores and Settings.
+// Mon' Cafe's ten outlets: the one list behind its sales data, the account's stores and My restaurant.
 // It includes the five outlets in the sample chargebacks (lib/mvp3/sampleWeek), so every report names the same stores.
 import { OUTLETS } from "@/lib/finance/outlets";
 

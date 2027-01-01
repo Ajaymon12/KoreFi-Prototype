@@ -1,5 +1,7 @@
 # Using Astryx components in MVP3
 
+> **Retired 2026-12-15.** Astryx was replaced by shadcn/ui. See `.claude/skills/shadcn-mvp3/SKILL.md`. Kept as a record of the earlier decision.
+
 2026-11-19 · Source: [github.com/meta/astryx](https://github.com/meta/astryx) (MIT, public, ~30k stars) · `@astryxdesign/core` 0.7.x, **beta**.
 
 ## Can we use it?

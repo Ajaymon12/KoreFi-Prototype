@@ -1,5 +1,6 @@
 // Site gate for the shared demo (Vercel). One login per manager, set in the DEMO_USERS env var:
 //   DEMO_USERS="anna@x.com:password1,ben@x.com:password2"
+// Those logins are admins; they add everyone else in Settings → Users and access (lib/moncafe/server/people).
 // GATE_SECRET signs the session cookie. With DEMO_USERS unset the gate is off, so `npm run dev` stays open.
 // Uses Web Crypto only, so it runs in proxy.api.ts and in route handlers.
 
@@ -40,14 +41,16 @@ export async function makeSession(email: string): Promise<string> {
   return `${payload}|${await sign(payload)}`;
 }
 
-export async function validSession(token: string | undefined): Promise<boolean> {
-  if (!token || !process.env.GATE_SECRET) return false;
+/** The signed-in email and when they signed in (ms), if the cookie is ours and hasn't expired. Whether that person still
+ *  has access is server/people personOf's to say. */
+export async function readSession(token: string | undefined): Promise<{ email: string; issued: number } | null> {
+  if (!token || !process.env.GATE_SECRET) return null;
   const i = token.lastIndexOf("|");
-  if (i < 0) return false;
+  if (i < 0) return null;
   const payload = token.slice(0, i);
   const [email, exp] = payload.split("|");
-  if (!same(token.slice(i + 1), await sign(payload))) return false;
-  return Number(exp) > Date.now() / 1000 && gateUsers().has(email);
+  if (!same(token.slice(i + 1), await sign(payload)) || !(Number(exp) > Date.now() / 1000)) return null;
+  return { email, issued: (Number(exp) - GATE_MAX_AGE) * 1000 };
 }
 
 /** Only same-site paths, so the ?next= parameter can't send anyone elsewhere. */

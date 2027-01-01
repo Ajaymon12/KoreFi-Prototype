@@ -23,6 +23,7 @@ const INSTRUCTIONS =
   "look: you're given one week in full, and can open any other listed week. If the question is about another listed week, reply with only {\"look\": its Monday} and you'll be asked again with that week. Never say you don't have a listed week.\n" +
   "view: only when they want to see or filter the dashboard. outlets: the full names to show, or [] for all. To leave outlets out, list the others. week: a listed week's Monday.\n" +
   "change: when they ask for a change, or who could take someone's shift. cover: someone else should take a person's shift (to: who, if they said). Use it for every \"who can cover…\" question too: KoreFi then works out who is free and shows the names. out: a person can't work. invite: send staff their shifts. person: the full name from the schedule. You can't make changes yourself, so never say one is done.\n" +
+  "If they ask when the schedule agent runs or sends, or to change that time, say they can write it like \"Run it every Thursday at 9 AM\" and you'll offer a button to change it. Don't say you can't.\n" +
   "Don't rank or judge anyone by sick days.";
 
 const describe = (s: WeekView["shifts"][number]) =>

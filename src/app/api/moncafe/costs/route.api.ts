@@ -1,4 +1,5 @@
 import { handler } from "@/lib/moncafe/server/http";
+import { record } from "@/lib/moncafe/server/people";
 import { getCosts, rerunPnl, setCosts, type Costs } from "@/lib/moncafe/server/costs";
 
 export const dynamic = "force-dynamic";
@@ -22,6 +23,7 @@ export const PUT = handler(async (req: Request) => {
   }
   const { before, after } = await setCosts(patch);
   // Changed on the P&L page: rebuild the Daily P&L with it too (it also messages Telegram, like a Telegram change).
+  if (JSON.stringify(before) !== JSON.stringify(after)) await record(req, { action: "restaurant", text: "Changed the food and staff costs" });
   if (JSON.stringify(before) !== JSON.stringify(after)) await rerunPnl();
   return Response.json(after);
 });

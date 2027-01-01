@@ -10,6 +10,7 @@
 import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { MONCAFE_OUTLETS, dayFor, noise, salesReport } from "../src/lib/moncafe/server/data";
+import { MENU, type MenuItem } from "../src/lib/moncafe/menu";
 
 const now = new Date(`${process.argv[2] ?? "2026-12-03"}T12:00:00Z`);
 const month = salesReport("last_month", now);
@@ -18,37 +19,7 @@ for (let t = Date.parse(`${month.from}T00:00:00Z`); t <= Date.parse(`${month.to}
 
 // ───────── Menu ─────────
 
-type Item = { name: string; category: string; price: number; pop: number };
-const MENU: Item[] = [
-  ["Espresso", "Coffee", 3.25, 4],
-  ["Americano", "Coffee", 3.75, 8],
-  ["Latte", "Coffee", 4.75, 14],
-  ["Oat latte", "Coffee", 5.25, 9],
-  ["Cappuccino", "Coffee", 4.5, 8],
-  ["Mocha", "Coffee", 5.25, 5],
-  ["Chai latte", "Tea", 4.95, 5],
-  ["Matcha latte", "Tea", 5.5, 5],
-  ["Earl Grey", "Tea", 3.25, 2],
-  ["Iced latte", "Cold drinks", 5.25, 8],
-  ["Cold brew", "Cold drinks", 4.75, 6],
-  ["Fresh orange juice", "Cold drinks", 4.5, 3],
-  ["Sparkling water", "Cold drinks", 2.75, 2],
-  ["Butter croissant", "Bakery", 3.75, 9],
-  ["Almond croissant", "Bakery", 4.5, 6],
-  ["Pain au chocolat", "Bakery", 4.25, 5],
-  ["Blueberry muffin", "Bakery", 3.75, 4],
-  ["Cinnamon roll", "Bakery", 4.25, 4],
-  ["Chocolate chip cookie", "Bakery", 2.95, 4],
-  ["Avocado toast", "Breakfast", 9.5, 6],
-  ["Breakfast burrito", "Breakfast", 9.95, 6],
-  ["Egg & cheese croissant", "Breakfast", 7.95, 6],
-  ["Yogurt parfait", "Breakfast", 6.5, 3],
-  ["Turkey pesto panini", "Sandwiches", 11.5, 5],
-  ["Caprese sandwich", "Sandwiches", 10.5, 4],
-  ["Chicken club", "Sandwiches", 12.25, 4],
-  ["Kale Caesar", "Salads", 10.95, 3],
-  ["Quinoa bowl", "Salads", 11.95, 3],
-].map(([name, category, price, pop]) => ({ name, category, price, pop }) as Item);
+type Item = MenuItem;
 
 /** Delivery menus run about 15% above in store, rounded to the nickel. */
 const appPrice = (i: Item) => Math.round(i.price * 1.15 * 20) / 20;

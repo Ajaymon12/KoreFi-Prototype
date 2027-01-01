@@ -1,5 +1,5 @@
-import "./astryx.css";
-import { AstryxProvider } from "@/components/mvp3/AstryxProvider";
+import "./workspace.css";
+import { TooltipProvider } from "@/components/shadcn/tooltip";
 import { TopBar } from "@/components/shell/TopBar";
 import { ThemeShell } from "@/components/shell/ThemeShell";
 import { DockArea } from "@/components/ui/Dock";
@@ -13,8 +13,8 @@ import { AccountProvider, AccountSwitcher } from "@/components/mvp3/AccountSwitc
 // Settings at the bottom) and the page. Phones get the sidebar as a drawer from the top bar's menu button.
 export default function Mvp3Layout({ children }: { children: React.ReactNode }) {
   return (
-    <ThemeShell className="flex h-screen flex-col overflow-clip bg-(--color-background-secondary) text-(--color-text-primary)">
-      <AstryxProvider>
+    <ThemeShell workspace className="flex h-screen flex-col overflow-clip bg-(--color-background-secondary) text-(--color-text-primary)">
+      <TooltipProvider>
       <AccountProvider>
       <AgentsProvider>
         <OnboardingProvider>
@@ -30,7 +30,7 @@ export default function Mvp3Layout({ children }: { children: React.ReactNode }) 
         </OnboardingProvider>
       </AgentsProvider>
       </AccountProvider>
-      </AstryxProvider>
+      </TooltipProvider>
     </ThemeShell>
   );
 }

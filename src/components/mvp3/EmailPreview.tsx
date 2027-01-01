@@ -5,6 +5,7 @@ import { Mail, Paperclip } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { user } from "@/lib/mockData";
 import { emailKindOf, emailOf, type Email, type EmailKind } from "@/lib/mvp3/emails";
+import { useChargebackLimit } from "@/lib/mvp3/chargebackLimit";
 import { useAccount } from "./AccountSwitcher";
 import { useOnboarding } from "./Onboarding";
 import { Modal } from "./Modal";
@@ -42,7 +43,8 @@ export function EmailModal({ kind, onClose }: { kind: EmailKind; onClose: () => 
   const { account } = useAccount();
   const { profile, isNew } = useOnboarding();
   const to = isNew && profile.email ? profile.email : user.email;
-  const mail = useMemo<Email>(() => emailOf(kind, account.stores, account.name), [kind, account.stores, account.name]);
+  const [limit] = useChargebackLimit(account.id);
+  const mail = useMemo<Email>(() => emailOf(kind, account.stores, account.name, limit), [kind, account.stores, account.name, limit]);
   const openPinned = useOpenPinned();
   const router = useRouter();
   const go = () => {

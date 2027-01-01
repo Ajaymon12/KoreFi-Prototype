@@ -1,8 +1,6 @@
-/* Layer order for Astryx (used under /mvp3, see docs/mvp3-astryx-components.md). Must stay ABOVE the Tailwind import,
-   otherwise Astryx layers land after "utilities" and the cascade inverts. */
-@layer reset, theme, base, astryx-base, astryx-theme, components, utilities;
-
 @import "tailwindcss";
+/* Enter/exit animations shadcn/ui uses (animate-in, fade-in-0, zoom-in-95…). */
+@import "tw-animate-css";
 /* KoreFi Foundation tokens (generated from Figma — see design-system/FOUNDATION.md). */
 @import "./foundation.css";
 @import "./module-themes.css";
@@ -36,6 +34,30 @@
     }
   }
 }
+
+/* shadcn/ui (src/components/shadcn) → Foundation. `inline` writes the Foundation token straight into each utility, so
+   these follow light/dark and never change the Foundation variables of the same name: `bg-primary` is the dark
+   primary button, while var(--color-primary) is still the brand orange. */
+@theme inline {
+  --color-background: var(--color-background-secondary);
+  --color-foreground: var(--color-text-primary);
+  --color-popover: var(--color-background-secondary);
+  --color-popover-foreground: var(--color-text-primary);
+  --color-primary: var(--gray-1200);
+  --color-primary-foreground: var(--color-text-inverse-primary);
+  --color-secondary: var(--color-neutral-light);
+  --color-secondary-foreground: var(--color-text-primary);
+  --color-muted: var(--color-neutral-light);
+  --color-muted-foreground: var(--color-text-secondary);
+  --color-accent: var(--color-neutral-light);
+  --color-accent-foreground: var(--color-text-primary);
+  --color-destructive: var(--color-danger-default);
+  --color-border: var(--color-border-default);
+  --color-input: var(--color-border-darker);
+  --color-ring: var(--color-focus-primary);
+}
+/* Outside Tailwind's own `dark:` (which follows the computer), our theme is the .dark class. */
+@custom-variant dark (&:where(.dark, .dark *));
 
 @layer base {
   /* Scrollbars: thin, only present when content overflows, and the thumb is visible only

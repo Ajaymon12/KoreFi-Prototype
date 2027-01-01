@@ -38,7 +38,7 @@ export async function setCosts(patch: Partial<Costs>): Promise<{ before: Costs; 
   if (!f) throw new Error("The Daily P&L agent isn't set up.");
   const before = readFrom(f.state?.published ?? f.definition) ?? TYPICAL_COSTS;
   const after = { ...before, ...patch };
-  await db.update<FlowRow>("mc_flows", f.id, { definition: writeTo(f.definition, after), state: { ...f.state, ...(f.state?.published ? { published: writeTo(f.state.published, after) } : {}) } });
+  await db.update<FlowRow>("mc_flows", f.id, { updated_at: new Date().toISOString(), definition: writeTo(f.definition, after), state: { ...f.state, ...(f.state?.published ? { published: writeTo(f.state.published, after) } : {}) } });
   return { before, after };
 }
 

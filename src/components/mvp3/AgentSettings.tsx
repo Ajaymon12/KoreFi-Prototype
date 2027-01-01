@@ -7,7 +7,7 @@ import { Button } from "@/components/ui/Button";
 import { Toast } from "@/components/ui/Toast";
 import { user } from "@/lib/mockData";
 import { AGENTS, type AgentId } from "@/lib/mvp3/agents";
-import { MonCafeSettings } from "@/components/moncafe/KnowledgeBase";
+import { AccountSettings } from "@/components/moncafe/AccountSettings";
 import { AgentAvatar } from "./AgentAvatar";
 import { StatusDot } from "./Mvp3Sidebar";
 import { formatPhone, useOnboarding } from "./Onboarding";
@@ -54,8 +54,8 @@ export function AgentSettings() {
   const { account } = useAccount();
   const limited = !!account.limited;
 
-  // Mon' Cafe runs the real engine: its settings are what the agents know, saved on the server.
-  if (account.id === "moncafe") return <MonCafeSettings />;
+  // Mon' Cafe runs the real engine: its settings are saved on the server.
+  if (account.id === "moncafe") return <AccountSettings />;
 
   // A `limited` account (Masa Kitchen) sees only the email its updates go to.
   if (limited)

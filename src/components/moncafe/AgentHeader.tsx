@@ -4,7 +4,7 @@
 // Overview (what it does and how it's going), Workflow (the canvas) and Runs.
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { TabList, Tab } from "@astryxdesign/core/TabList";
+import { Tabs, TabsList, TabsTrigger } from "@/components/shadcn/tabs";
 
 export type AgentTab = "overview" | "workflow" | "runs";
 
@@ -26,11 +26,21 @@ export function AgentHeader({ agentId, title, status, tab, runs, actions }: { ag
         <div className="ml-auto flex flex-wrap items-center gap-2">{actions}</div>
       </div>
       <div className="px-2">
-        <TabList role="tablist" value={tab} onChange={(v) => router.replace(`/agent?id=${agentId}${v === "overview" ? "" : `&tab=${v}`}`)}>
-          <Tab value="overview" label="Overview" panelId="agent-panel" />
-          <Tab value="workflow" label="Workflow" panelId="agent-panel" />
-          <Tab value="runs" label="Runs" panelId="agent-panel" endContent={runs != null ? <span className="tabular-nums text-(--color-text-secondary)">{runs}</span> : undefined} />
-        </TabList>
+        {/* Each tab is its own page, so arrow keys only move between them; Enter or Space opens one. */}
+        <Tabs activationMode="manual" value={tab} onValueChange={(v) => router.replace(`/agent?id=${agentId}${v === "overview" ? "" : `&tab=${v}`}`)}>
+          <TabsList variant="line">
+            <TabsTrigger value="overview" aria-controls="agent-panel">
+              Overview
+            </TabsTrigger>
+            <TabsTrigger value="workflow" aria-controls="agent-panel">
+              Workflow
+            </TabsTrigger>
+            <TabsTrigger value="runs" aria-controls="agent-panel">
+              Runs
+              {runs != null && <span className="tabular-nums text-(--color-text-secondary)">{runs}</span>}
+            </TabsTrigger>
+          </TabsList>
+        </Tabs>
       </div>
     </header>
   );

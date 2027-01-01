@@ -8,6 +8,7 @@ import { DateRangeFilter } from "@/components/finance/DateRangeFilter";
 import type { Preset } from "@/components/finance/TimelineRange";
 import { appLabel, type AppKey } from "@/lib/finance/chargebacks";
 import * as FX from "@/lib/mvp3/masaFixture";
+import { useChargebackLimit } from "@/lib/mvp3/chargebackLimit";
 import { homeData, periodsFor } from "@/lib/mvp3/home";
 import { useAccount } from "./AccountSwitcher";
 import { FilterBar, NoOutlets } from "./masaParts";
@@ -17,7 +18,7 @@ import { ByApp, HeadlineCards, OutletRanks, OutletTabs, Problems, ReasonGrid, bi
 // lib/mvp3/masaFixture), laid out like Figma "Korefi – Agents" › Pinned dashboard (chargebackOverview.tsx):
 // cost / where / won back → biggest problems → chargebacks by outlet → what went wrong → one outlet at a time → by app.
 // Every section follows the outlet filter, counted from the week's 33 charges. Report-only: "Edit in chat" points a
-// card at the chat, "See N orders" opens Transactions.
+// card at the chat, "See N orders" opens Transactions. The one setting is the owner's limit (Chargebacks by outlet).
 
 export const usd = (n: number) => `$${n.toLocaleString("en-US", { maximumFractionDigits: 0 })}`;
 /** The period chip opens on "Last week" (the sample week). Its calendar uses the shared report weeks, which end Sep 30. */
@@ -36,6 +37,7 @@ export function MasaChargebacks({ edit = {}, onSeeOrders, download, toolbarTo }:
 
 function Body({ edit, onSeeOrders, download, toolbarTo }: { edit: EditCard; onSeeOrders?: (outlet: string) => void; download?: React.ReactNode; toolbarTo?: HTMLElement | null }) {
   const { account } = useAccount();
+  const [limit, setLimit] = useChargebackLimit(account.id);
   // Dated like Home: the sample week is Nov 1–7, 2026.
   const weeks = useMemo(() => homeData(account.stores).weeks, [account.stores]);
   const [range, setRange] = useState<[number, number]>(PERIODS[0].range);
@@ -77,10 +79,10 @@ function Body({ edit, onSeeOrders, download, toolbarTo }: { edit: EditCard; onSe
       ) : (
         <>
           <HeadlineCards rows={rows} ranked={ranked} all={all} />
-          <Problems items={biggestProblems(rows)} onOpen={open} edit={edit} />
-          <OutletRanks rows={rows} ranked={ranked} all={all} onOpen={open} edit={edit} />
+          <Problems items={biggestProblems(rows, limit)} onOpen={open} edit={edit} />
+          <OutletRanks rows={rows} ranked={ranked} all={all} limit={limit} onLimit={setLimit} onOpen={open} edit={edit} />
           <ReasonGrid ranked={ranked} edit={edit} />
-          <OutletTabs ranked={ranked} rows={rows} sel={sel} onSelect={setPick} sectionRef={detail} onSeeOrders={onSeeOrders} edit={edit} />
+          <OutletTabs ranked={ranked} rows={rows} limit={limit} sel={sel} onSelect={setPick} sectionRef={detail} onSeeOrders={onSeeOrders} edit={edit} />
           <ByApp rows={apps} edit={edit} />
         </>
       )}
