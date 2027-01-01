@@ -1,0 +1,173 @@
+"use client";
+// Calls in the staff phone app: KoreFi ringing, and talking to KoreFi about shifts and deliveries. The stock count has its
+// own screen (StockCall). The voice itself is countVoice. Design: Figma "Staff" 2.4 (887:42641) and 4.3 (884:30501).
+
+import { useEffect, useRef, useState } from "react";
+import { ChevronLeft, Keyboard, Mic, MicOff, Phone, X } from "lucide-react";
+import { asset } from "@/lib/asset";
+import { screenWord } from "@/lib/moncafe/languages";
+import { CountVoice, type Line, type Said, type VoicePhase } from "./countVoice";
+import { keptHearing, keptLang, keptVoice } from "./countSheets";
+import { LiveVoice } from "./liveVoice";
+import { css, RoundButton, Wave } from "./phoneParts";
+import { Art, length, staff, type ArtName } from "./staffParts";
+
+/** `ended`: they hung up, KoreFi finished, the microphone is off, or it dropped. */
+type Ended = (why: "you" | "end" | "mic" | "lost", seconds: number, message?: string) => void;
+
+/** A call in progress. `start` has to run inside a tap: phones only let a page speak or listen after one. */
+export function useCall() {
+  const [on, setOn] = useState(false);
+  const [phase, setPhase] = useState<VoicePhase>("thinking");
+  const [muted, setMuted] = useState(false);
+  const [hearing, setHearing] = useState("");
+  const [spoken, setSpoken] = useState("");
+  const [signal, setSignal] = useState(true);
+  const [missed, setMissed] = useState(false);
+  const [seconds, setSeconds] = useState(0);
+  const voice = useRef<CountVoice | LiveVoice | null>(null);
+  const over = useRef<(why: Parameters<Ended>[0], message?: string) => void>(() => {});
+  useEffect(() => () => voice.current?.stop(), []);
+  useEffect(() => {
+    if (!on) return;
+    const t = setInterval(() => setSeconds((s) => s + 1), 1000);
+    return () => clearInterval(t);
+  }, [on]);
+  const start = (first: () => Promise<Line>, say: (said: Said) => Promise<Line>, ended: Ended, outlet = "") => {
+    voice.current?.stop();
+    setMuted(false);
+    setHearing("");
+    setSpoken("");
+    setSeconds(0);
+    setSignal(true);
+    setMissed(false);
+    setPhase("thinking");
+    setOn(true);
+    const began = Date.now();
+    const events: ConstructorParameters<typeof CountVoice>[0] = {
+      phase: (p) => {
+        setPhase(p);
+        if (p === "listening") setHearing("");
+      },
+      hearing: (t) => {
+        setHearing(t);
+        setSpoken(""); // Their turn: KoreFi's last answer goes.
+      },
+      saying: setSpoken,
+      signal: setSignal,
+      missed: setMissed,
+      voice: () => {},
+      waited: () => {},
+      stopped: (why, message) => over.current(why, message),
+    };
+    const model = keptHearing();
+    const recorded = (m: typeof model) => new CountVoice(events, say, keptVoice(), m, keptLang());
+    const v: CountVoice | LiveVoice = model === "live" ? new LiveVoice(events, say, () => recorded("free"), outlet) : recorded(model);
+    voice.current = v;
+    over.current = (why, message) => {
+      if (voice.current !== v) return;
+      voice.current = null;
+      v.stop();
+      setOn(false);
+      ended(why, Math.round((Date.now() - began) / 1000), message);
+    };
+    void v.start(first);
+  };
+  const mute = () => {
+    voice.current?.setMuted(!muted);
+    setMuted(!muted);
+  };
+  return {
+    on,
+    phase,
+    muted,
+    hearing,
+    spoken,
+    signal,
+    /** The last thing they said got no answer, so it isn't counted. */
+    missed,
+    seconds,
+    start,
+    mute,
+    hangUp: () => over.current("you"),
+    interrupt: () => voice.current?.interrupt(),
+    /** `shown`: the button's own words, in their language. */
+    say: (t: string, shown = t) => (setHearing(shown), void voice.current?.say(t)),
+    turn: (ask: () => Promise<Line>) => void voice.current?.turn(ask),
+    /** While a pop-up is open. */
+    hold: (held: boolean) => voice.current?.setMuted(held || muted),
+  };
+}
+type Live = ReturnType<typeof useCall>;
+
+export function CallScreen({ call, title, art, line, choices = [] }: { call: Live; title: string; art: ArtName; line: string; choices?: string[] }) {
+  const shown = call.spoken || line;
+  const now = call.muted && call.phase === "listening" ? "off" : call.phase;
+  const status = { off: "Microphone off", listening: "Listening", thinking: line ? "One moment" : "Connecting", speaking: "" }[now];
+  const answers = !!choices.length && call.phase !== "thinking" && (
+    <div className={`${staff.choices} mx-auto`}>
+      {choices.map((c) => (
+        <button key={c} type="button" className={staff.choice} onClick={() => call.say(c)}><span>{c}</span></button>
+      ))}
+    </div>
+  );
+  return (
+    <div className={`${staff.screen} ${staff.chat} ${staff.rise}`} style={{ backgroundImage: `url(${asset("/phone/chat-background.svg")})`, paddingTop: "env(safe-area-inset-top)" }}>
+      <header className="grid grid-cols-[44px_1fr_44px] items-center px-4 pt-2">
+        <RoundButton aria-label="End the call and go to the chat" onClick={call.hangUp}>
+          <ChevronLeft size={22} />
+        </RoundButton>
+        <div className="text-center">
+          <h1 className="text-[17px] leading-[22px] font-medium">{title}</h1>
+          <p className="text-[13px] leading-[18px] text-[#6f6f6f]">{length(call.seconds)}</p>
+        </div>
+      </header>
+      <div className={`${staff.scroll} flex flex-col gap-3 px-4 pt-2 pb-3`}>
+        <div className="flex shrink-0 flex-col items-center gap-2 px-2 text-center">
+          <button type="button" data-art aria-label="Skip to my turn" disabled={call.phase !== "speaking"} onClick={call.interrupt}>
+            <Art name={art} size={164} />
+          </button>
+          <Wave phase={now} />
+          {!call.signal && <p role="status" className="rounded-[12px] bg-[#fff3d6] px-3 py-1.5 text-[14px] leading-5 text-[#6b4a00]">{screenWord("offline", "en")}</p>}
+          <p aria-live="polite" data-line className="min-h-8 text-[26px] leading-8 font-medium text-balance whitespace-pre-line">{shown}</p>
+          <div className="flex min-h-10 items-center">{call.hearing ? <p className="rounded-[18px_18px_4px_18px] border border-[#ffd6b8] bg-[#ffe8d6] px-3.5 py-[9px] text-[16px] leading-5">{call.hearing}</p> : <p role="status" className="text-[14px] text-[#6f6f6f]">{status}</p>}</div>
+        </div>
+        {answers}
+      </div>
+      <div className="flex flex-col gap-2 pt-2" style={{ paddingBottom: "max(env(safe-area-inset-bottom), 24px)" }}>
+        <div className={css.dock}>
+          <RoundButton aria-label="Type instead" className={css.big} onClick={call.hangUp}><Keyboard size={24} strokeWidth={1.75} /></RoundButton>
+          <RoundButton aria-label={call.muted ? "Turn the microphone on" : "Turn the microphone off"} aria-pressed={call.muted} className={`${css.big} ${call.muted ? css.off : ""}`} onClick={call.mute}>
+            {call.muted ? <MicOff size={24} strokeWidth={1.75} /> : <Mic size={24} strokeWidth={1.75} />}
+          </RoundButton>
+          <RoundButton aria-label="End the call" className={`${css.big} ${css.end}`} onClick={call.hangUp}><X size={24} /></RoundButton>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+export function Ringing({ outlet, onDecline, onAccept }: { outlet: string; onDecline: () => void; onAccept: () => void }) {
+  useEffect(() => {
+    const buzz = () => void navigator.vibrate?.([400, 200, 400]);
+    buzz();
+    const t = setInterval(buzz, 2500);
+    // Rings out like a phone does.
+    const stop = setTimeout(onDecline, 40_000);
+    return () => (clearInterval(t), clearTimeout(stop), void navigator.vibrate?.(0));
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- rings once
+  }, []);
+  return (
+    <div role="dialog" aria-label="KoreFi is calling" className={`${staff.screen} ${staff.ringing} ${staff.rise} z-10 items-center justify-between`} style={{ paddingTop: "max(env(safe-area-inset-top), 40px)", paddingBottom: "max(env(safe-area-inset-bottom), 60px)" }}>
+      <div className="pt-14 text-center">
+        <h1 className="text-[36px] leading-[44px] font-medium">KoreFi</h1>
+        <p className="mt-1.5 text-[18px] leading-6">Mon’ Cafe, {outlet}</p>
+      </div>
+      <Art name="shifts-full" size={200} />
+      <div className="flex w-full justify-between px-[62px]">
+        <button type="button" autoFocus className={staff.answer} onClick={onDecline}><span className="bg-[#d92d2d]"><X size={32} aria-hidden /></span>Decline</button>
+        <button type="button" className={staff.answer} onClick={onAccept}><span className="bg-[#2fa84f]"><Phone size={30} strokeWidth={1.75} aria-hidden /></span>Accept</button>
+      </div>
+    </div>
+  );
+}

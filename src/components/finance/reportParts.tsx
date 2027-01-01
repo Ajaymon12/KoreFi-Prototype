@@ -29,17 +29,20 @@ export function SearchBox({ value, onChange, label, placeholder = "Search..." }:
 // ───────────────────────── Cards ─────────────────────────
 
 export const reportCard = {
-  card: "flex min-w-0 flex-col gap-4 rounded-medium bg-(--color-background-secondary) p-5 @4xl/cards:flex-1 @4xl/cards:basis-0",
-  title: "text-body-md font-medium text-(--color-text-primary)",
+  /* Each card draws its top and left line; the tray hides the outer ones, so cards divide whether they stack or sit in a row. */
+  card: "-mt-px -ml-px flex min-w-0 flex-col gap-4 border-t border-l border-(--color-border-default) p-5 @4xl/cards:flex-1 @4xl/cards:basis-0",
+  title: "text-body-md text-(--color-text-secondary)",
   sub: "text-body-sm text-(--color-text-secondary)",
-  big: "text-[28px] leading-9 font-medium tabular-nums",
+  big: "text-[26px] leading-8 font-normal tabular-nums",
 };
 
-/** The grey tray the cards sit in. Laid out by its own width, not the window's, so it holds up beside a docked drawer. */
+/** One box the cards sit in, divided by thin lines (Master file › Figure group). Laid out by its own width, not the window's, so it holds up beside a docked drawer. */
 export function CardTray({ label, className, children }: { label: string; className?: string; children: React.ReactNode }) {
   return (
     <section aria-label={label} className="@container/cards">
-      <div className={cn("flex flex-col gap-1.5 rounded-large bg-(--gray-300) p-1.5 @4xl/cards:flex-row", className)}>{children}</div>
+      <div className="kf-surface overflow-hidden">
+        <div className={cn("flex flex-col @4xl/cards:flex-row", className)}>{children}</div>
+      </div>
     </section>
   );
 }
@@ -63,6 +66,8 @@ type Scrolled = { x: boolean; y: boolean };
 
 /** The table draws the top and left line; every cell draws its right and bottom one. */
 export const gridTable = "w-full border-separate border-spacing-0 border-t border-l border-(--gray-400) text-body-md";
+/** The same table as the Master file draws it: every report but the P&L, which keeps its own look. */
+export const dataTable = "kf-table text-body-md";
 export const grid = "border-r border-b border-(--gray-400)";
 export const rowCls = "group/row transition-colors hover:bg-(--gray-200)";
 /** Subtotals sit on a faint grey row. */

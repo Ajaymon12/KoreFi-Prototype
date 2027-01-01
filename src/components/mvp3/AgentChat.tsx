@@ -3,10 +3,11 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { createPortal } from "react-dom";
 import { useRouter, useSearchParams } from "next/navigation";
-import { ArrowLeft, ArrowUp, Bike, Circle, CircleCheck, Upload, Users, Bot, History, MoreHorizontal, Pencil, Check, ChevronDown, Copy, FileText, Landmark, Maximize2, Minimize2, Pin, Plus, ShieldCheck, Sparkles, TrendingUp, X } from "lucide-react";
+import { ArrowLeft, ArrowUp, Bike, Circle, CircleCheck, Upload, Users, Bot, History, MoreHorizontal, Pencil, RotateCcw, Check, ChevronDown, Copy, FileText, Landmark, Maximize2, Minimize2, Pin, ShieldCheck, Sparkles, TrendingUp, X, LayoutDashboard } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { user } from "@/lib/mockData";
-import { FOLDERS, REPORTS, SUGGESTIONS, agentOf, seedThreads, type AgentId, type AgentReply, type Message, type ReportId } from "@/lib/mvp3/agents";
+import { useMe } from "@/lib/moncafe/client";
+import { FOLDERS, REPORTS, SUGGESTIONS, agentOf, seedThreads, type AgentId, type AgentReply, type Message, type ReportId, type Thread } from "@/lib/mvp3/agents";
 import { useAgents, type CanvasId } from "./AgentsProvider";
 import type { Store } from "@/lib/finance/outlets";
 import { outletsLabel } from "@/lib/mvp3/outletScope";
@@ -22,6 +23,10 @@ import { ReportView } from "./reportViews";
 import { ActivityLog } from "./ActivityLog";
 import { PinnedSummary } from "./PinnedSummary";
 import { OutletCard, OutletPanel, SheetCard } from "./OutletDive";
+import { isReal } from "@/lib/mvp3/accounts";
+import { BoardCard } from "@/components/moncafe/board/BoardCards";
+import { BoardDashboard } from "@/components/moncafe/board/BoardDashboard";
+import { TEMPLATES } from "@/lib/moncafe/boards";
 import { SCHEDULE_DASH } from "@/lib/moncafe/scheduleAsk";
 import { ScheduleButtons } from "@/components/moncafe/ScheduleButtons";
 import { ScheduleDashboard } from "@/components/moncafe/ScheduleDashboard";
@@ -29,11 +34,14 @@ import { OrderAction } from "./OrderAction";
 import { OrderDraft } from "./OrderDraft";
 import { activityLog } from "@/lib/mvp3/activity";
 import { PointLayer } from "./PointLayer";
+import { ModelPicker, PlusButton } from "./ModelPicker";
+import { KoriMark } from "./KoriMark";
+import { FileAskZone } from "./FileAskZone";
 import { Welcome, useOnboarding } from "./Onboarding";
 import { iconButton, pill } from "@/components/mvp3/styles";
 
 // MVP 3's main area. With no chat open it's the home: a greeting, the composer, and the agents with
-// what each posted last. A chat is the conversation on the left; an agent's report opens on the right
+// what each posted last. A chat is the conversation; an agent's report opens on its left
 // as a canvas (the real /mvp2 report, so the numbers are the same), and can take the full width.
 
 const iconBtn = cn(iconButton, "size-8 [&_svg]:size-4");
@@ -41,6 +49,11 @@ const iconBtn = cn(iconButton, "size-8 [&_svg]:size-4");
 const suggestion = cn(pill, "inline-flex items-center gap-2 px-3.5 py-2 text-body-md");
 const SUGGESTION_ICONS = [ShieldCheck, TrendingUp, Landmark, Bike, Users];
 /** A restaurant whose dashboards KoreFi pinned (Masa Kitchen): asks about those dashboards. */
+const OWN_SUGGESTIONS = [
+  { text: "Which stores were paid the least last month?", Icon: Landmark },
+  { text: "Which delivery app pays me more?", Icon: Bike },
+  { text: "How much did promos and ads cost me?", Icon: TrendingUp },
+];
 const PINNED_SUGGESTIONS = [
   { text: "What changed on chargebacks this week?", Icon: ShieldCheck },
   { text: "Which outlets get the most chargebacks?", Icon: Bike },
@@ -63,6 +76,7 @@ const MAX_FIELD = 200;
 /** `intercept` sees the text first; returning true means it was handled (the onboarding chat answers its own questions). */
 export function Composer({ placeholder, onSend, intercept }: { placeholder?: string; onSend?: () => void; intercept?: (text: string) => boolean }) {
   const { send, upload, busy: mainBusy, pointed, setPointed, active } = useAgents();
+  const { account } = useAccount();
   // A composer with its own handler (the agent editor, onboarding) isn't held up by the main chat working.
   const busy = mainBusy && !intercept;
   const [text, setText] = useState("");
@@ -82,7 +96,9 @@ export function Composer({ placeholder, onSend, intercept }: { placeholder?: str
     if (!el) return;
     el.style.height = "auto";
     el.style.height = `${Math.min(el.scrollHeight, MAX_FIELD)}px`;
-    setTall(text.includes("\n") || el.scrollHeight > 40);
+    // Once stacked it stays stacked until it's emptied: the stacked field is wider, so the same text could fit one row
+    // again there and the layout would jump on every key.
+    setTall((was) => !!text && (was || text.includes("\n") || el.scrollHeight > 40));
   }, [text]);
   // Keep the caret in the field when it moves between the one-row and stacked layouts.
   useEffect(() => {
@@ -118,6 +134,9 @@ export function Composer({ placeholder, onSend, intercept }: { placeholder?: str
   const docs = !intercept && last?.role === "agent" && "reply" in last ? last.reply.docs : undefined;
   const [typingFor, setTypingFor] = useState<string | null>(null);
   const [dragging, setDragging] = useState(false);
+  // A Mon' Cafe run is paused for a real file (Auto ordering): the drop zone sends it to the engine.
+  const fileAsk = !intercept && last?.role === "agent" && "reply" in last ? last.reply.fileAsk : undefined;
+  if (fileAsk && !fileAsk.askApp && last && typingFor !== last.id) return <FileAskZone ask={fileAsk} busy={busy} onType={() => setTypingFor(last.id)} />;
   if (docs && docs.some((d) => !d.file) && last && typingFor !== last.id) {
     const take = (list: FileList | null) => {
       const names = Array.from(list ?? [], (f) => f.name);
@@ -137,7 +156,7 @@ export function Composer({ placeholder, onSend, intercept }: { placeholder?: str
         }}
         className={cn(
           "flex flex-col items-center gap-3 rounded-[20px] border border-dashed px-4 py-5 text-center transition-colors",
-          dragging ? "border-(--color-text-primary) bg-(--color-neutral-lightest)" : "border-(--color-border-emphasized) bg-(--color-background-secondary)",
+          dragging ? "border-(--color-text-primary) bg-(--color-neutral-lightest)" : "border-(--color-border-darker) bg-(--color-background-secondary)",
         )}
       >
         <input ref={fileRef} type="file" accept=".csv,.xlsx,.xls,.pdf" multiple hidden onChange={(e) => { take(e.target.files); e.target.value = ""; }} />
@@ -167,16 +186,15 @@ export function Composer({ placeholder, onSend, intercept }: { placeholder?: str
       </div>
     );
   }
-  const attach = (
-    <button type="button" aria-label="Add a file" title="Add a file" onClick={() => fileRef.current?.click()} className="grid size-8 shrink-0 place-items-center rounded-circle text-(--color-text-primary) outline-none hover:bg-(--color-neutral-lightest) focus-visible:outline-2 focus-visible:outline-(--color-focus-primary)">
-      <Plus className="size-4" strokeWidth={2} aria-hidden />
-    </button>
-  );
+  const addFile = () => fileRef.current?.click();
+  // Mon' Cafe's and customers' chats are answered by a real model, so their box has one to choose; the others' answers are scripted.
+  const model = isReal(account) && !intercept && <ModelPicker onDone={() => ref.current?.focus()} />;
+  const attach = <PlusButton onFile={addFile} />;
   const submit = (
     // While an agent works the button holds a thinking orb (light dots on the dark fill).
     <button
       type="submit"
-      aria-label={busy ? "Agent is working" : "Send"}
+      aria-label={busy ? "Kori is working" : "Send"}
       disabled={!ready}
       className={cn(
         "grid size-8 shrink-0 place-items-center rounded-circle outline-none transition-colors focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-(--color-focus-primary)",
@@ -198,8 +216,8 @@ export function Composer({ placeholder, onSend, intercept }: { placeholder?: str
           go();
         }
       }}
-      placeholder={pointed && !intercept ? "What should change on this card?" : (placeholder ?? "Ask your agents anything")}
-      aria-label="Message your agents"
+      placeholder={pointed && !intercept ? "What should change on this card?" : (placeholder ?? "Ask Kori anything")}
+      aria-label="Message Kori"
       className={cn("block min-w-0 resize-none bg-transparent py-1.5 text-body-md text-(--color-text-primary) outline-none placeholder:text-(--color-text-secondary)", tall ? "w-full px-2" : "flex-1 px-1")}
     />
   );
@@ -249,13 +267,17 @@ export function Composer({ placeholder, onSend, intercept }: { placeholder?: str
           {field}
           <div className="flex items-center justify-between pt-1">
             {attach}
-            {submit}
+            <span className="flex items-center gap-1">
+              {model}
+              {submit}
+            </span>
           </div>
         </>
       ) : (
         <div className="flex items-center gap-1">
           {attach}
           {field}
+          {model}
           {submit}
         </div>
       )}
@@ -267,7 +289,7 @@ export function Composer({ placeholder, onSend, intercept }: { placeholder?: str
 export function ComposerNote() {
   const { active } = useAgents();
   // The staff schedule can be changed from its chat, by pressing a button under a reply.
-  return <p className="pt-1.5 text-center text-body-sm text-(--color-text-tertiary)">{active?.dashboard === SCHEDULE_DASH ? "Nothing changes until you press a button." : "Agents are read-only and never change your data."}</p>;
+  return <p className="pt-1.5 text-center text-body-sm text-(--color-text-tertiary)">{active?.dashboard === SCHEDULE_DASH ? "Nothing changes until you press a button. Kori is AI and can make mistakes." : "Kori is AI and can make mistakes."}</p>;
 }
 
 // ───────── Messages ─────────
@@ -277,13 +299,15 @@ function WorkLog({ steps, done, live = false }: { steps: string[]; done: number;
   const shown = live ? steps.slice(0, done + 1) : steps;
   return (
     <div className="text-body-sm text-(--color-text-secondary)">
-      {!live && (
+      {/* One step is said outright; more open from "What Kori did". */}
+      {!live && steps.length === 1 && <p className="py-0.5 text-body-sm text-(--color-text-secondary)">{steps[0]}</p>}
+      {!live && steps.length > 1 && (
         <button type="button" aria-expanded={open} onClick={() => setOpen((v) => !v)} className="-ml-1 inline-flex items-center gap-1 rounded-small px-1 py-0.5 outline-none hover:text-(--color-text-primary) focus-visible:outline-2 focus-visible:outline-(--color-focus-primary)">
-          Worked through {steps.length} {steps.length === 1 ? "step" : "steps"}
+          What Kori did
           <ChevronDown className={cn("size-3.5 transition-transform", !open && "-rotate-90")} aria-hidden />
         </button>
       )}
-      {(open || live) && (
+      {(live || (open && steps.length > 1)) && (
         <ol className={cn("mt-1 space-y-1 border-l border-(--color-border-default) pl-3", live && "mt-0")}>
           {shown.map((s, i) => {
             const finished = !live || i < done;
@@ -393,8 +417,44 @@ function boldFigures(text: string) {
   return text.split(/(\$[\d,.]+)/).map((part, i) => (/^\$[\d,.]+$/.test(part) ? <b key={i} className="font-medium">{part}</b> : part));
 }
 
+const BULLET = /^[-•*]\s+/;
+/** Kori's own words. Lines it lists ("- 9 at Gurnee: not paid") read as rows: the thing, then the reason in grey. */
+function PlainText({ lines }: { lines: string[] }) {
+  const clean = lines.map((l) => l.replace(/\*\*/g, ""));
+  const groups: { rows: boolean; lines: string[] }[] = [];
+  for (const l of clean) {
+    const rows = BULLET.test(l);
+    const at = groups.at(-1);
+    if (at?.rows === rows) at.lines.push(l);
+    else groups.push({ rows, lines: [l] });
+  }
+  return groups.map((g, i) =>
+    g.rows ? (
+      <ul key={i} className="divide-y divide-(--color-border-default) border-y border-(--color-border-default)">
+        {g.lines.map((l, j) => {
+          const [, name, why] = /^(.{1,60}?)(?::| – | — )\s*(.+)$/.exec(l.replace(BULLET, "")) ?? [];
+          return (
+            <li key={j} className="py-2 break-words">
+              {name ? (
+                <>
+                  <span className="block font-medium">{name}</span>
+                  <span className="block text-(--color-text-secondary)">{why}</span>
+                </>
+              ) : (
+                l.replace(BULLET, "")
+              )}
+            </li>
+          );
+        })}
+      </ul>
+    ) : (
+      g.lines.map((l, j) => <p key={`${i}-${j}`} className="break-words">{l}</p>)
+    ),
+  );
+}
+
 /** `last`: the newest agent message. Only it shows prompt chips, so they move on with each reply. */
-function Reply({ reply, at, last = true }: { reply: AgentReply; at?: string; last?: boolean }) {
+function Reply({ reply, at, last = true, retry }: { reply: AgentReply; at?: string; last?: boolean; /** The question it answers, to ask again. */ retry?: string }) {
   const { send, busy, dashboards } = useAgents();
   const dash = reply.dashboard ? dashboards.find((d) => d.id === reply.dashboard) : undefined;
   const [copied, setCopied] = useState(false);
@@ -403,19 +463,25 @@ function Reply({ reply, at, last = true }: { reply: AgentReply; at?: string; las
   return (
     <div className="group/reply flex gap-3 motion-safe:animate-page-in @max-[560px]/chat:block">
       <span className="shrink-0 @max-[560px]/chat:hidden">
-        <AgentMark agent={reply.agent} size={32} />
+        <KoriMark size={32} />
       </span>
       <div className="min-w-0 flex-1 space-y-3 @max-[560px]/chat:space-y-3">
         {/* In the narrow chat card the face shares a line with the work log, so the reply starts right under it. */}
         <div className="flex items-start gap-2">
           <span className="mt-0.5 hidden shrink-0 @max-[560px]/chat:inline-flex">
-            <AgentMark agent={reply.agent} size={20} />
+            <KoriMark size={20} />
           </span>
           <div className="min-w-0 flex-1">
             <WorkLog steps={reply.work} done={reply.work.length} />
           </div>
         </div>
-        {reply.style === "opening" ? (
+        {reply.style === "plain" ? (
+          // Kori's own words: sentences, no headline.
+          <div className="space-y-1.5 text-body-md text-(--color-text-primary)">
+            <PlainText lines={[reply.title, ...reply.lines].filter(Boolean)} />
+            {reply.look && <p className="text-body-sm text-(--color-warning-darkest)">{reply.look.text}</p>}
+          </div>
+        ) : reply.style === "opening" ? (
           // Leadership flows: one plain sentence with the headline number, the "needs a look" lines, then coverage.
           <div className="space-y-2 text-body-md text-(--color-text-primary)">
             <p>{boldFigures(reply.title)}</p>
@@ -431,7 +497,7 @@ function Reply({ reply, at, last = true }: { reply: AgentReply; at?: string; las
         ) : reply.style === "answer" ? (
           // A reply to a prompt: the answer in bold, a sentence or two, the source in grey.
           <div className="space-y-1.5 text-body-md">
-            <p className="font-semibold text-(--color-text-primary)">{reply.title}</p>
+            <p className="font-medium text-(--color-text-primary)">{reply.title}</p>
             {reply.lines.map((l) => (
               <p key={l} className="text-(--color-text-primary)">{l}</p>
             ))}
@@ -448,7 +514,7 @@ function Reply({ reply, at, last = true }: { reply: AgentReply; at?: string; las
           </div>
         ) : (
         <div className="space-y-1.5">
-          <p className="text-subtitle-md font-medium text-(--color-text-primary) @max-[560px]/chat:text-[15px] @max-[560px]/chat:leading-snug">{reply.title}</p>
+          <p className="text-subtitle-lg font-medium text-(--color-text-primary) @max-[560px]/chat:text-body-md">{reply.title}</p>
           {reply.lines.map((l) => (
             <p key={l} className="text-body-md text-(--color-text-secondary)">
               {l}
@@ -496,7 +562,8 @@ function Reply({ reply, at, last = true }: { reply: AgentReply; at?: string; las
           </p>
         )}
         {reply.automation && (reply.report ? <AutomationCard a={reply.automation} title={REPORTS[reply.report].title} runs={a.name} kind="report" /> : <AutomationCard a={reply.automation} title={dash?.title ?? "Chargebacks"} />)}
-        {dash && <DashboardCard d={dash} />}
+        {dash && reply.board?.kind !== "change" && <DashboardCard d={dash} />}
+        {reply.board && <BoardCard made={reply.board} last={last} />}
         {reply.action && <OrderAction />}
         {reply.scheduleButtons && <ScheduleButtons buttons={reply.scheduleButtons} />}
         {reply.outlet && (reply.sheet ? <SheetCard store={reply.outlet} autoOpen={last && reply.autoOpen} /> : <OutletCard store={reply.outlet} />)}
@@ -516,9 +583,26 @@ function Reply({ reply, at, last = true }: { reply: AgentReply; at?: string; las
           >
             {copied ? <Check /> : <Copy />}
           </button>
+          {/* Not after an answer that made or offered something: asking again would do it twice. */}
+          {last && retry && !reply.link && !reply.board && !reply.scheduleButtons && !reply.docs && !reply.fileAsk && (
+            <button type="button" aria-label="Try again" title="Try again" disabled={busy} onClick={() => send(retry)} className={cn(iconBtn, "disabled:opacity-50")}>
+              <RotateCcw />
+            </button>
+          )}
           {/* When it was sent, shown on hover (of the reply) or focus, beside Copy. */}
           {at && <span className="text-body-sm text-(--color-text-tertiary) opacity-0 transition-opacity group-hover/reply:opacity-100 group-focus-within/acts:opacity-100">{at}</span>}
         </div>
+        {reply.link &&
+          (reply.link.href.startsWith("/api/") ? (
+            // A file to download, not a page.
+            <a href={reply.link.href} download className={cn(chip, "self-start")}>
+              {reply.link.label}
+            </a>
+          ) : (
+            <Link href={reply.link.href} className={cn(chip, "self-start")}>
+              {reply.link.label}
+            </Link>
+          ))}
         {last && reply.followUps && reply.followUps.length > 0 && (
           <div className="flex flex-wrap gap-1.5">
             {reply.followUps.map((f) => (
@@ -533,7 +617,29 @@ function Reply({ reply, at, last = true }: { reply: AgentReply; at?: string; las
   );
 }
 
-function Bubble({ m, last = true }: { m: Message; last?: boolean }) {
+/** A conversation's messages, scrolled to the newest: the full-page chat's and Kori's panel's. */
+export function ChatMessages({ thread }: { thread: Thread }) {
+  const end = useRef<HTMLDivElement>(null);
+  const count = thread.messages.length;
+  const newest = thread.messages[count - 1];
+  const progress = newest && "pending" in newest ? newest.done : -1;
+  useEffect(() => {
+    end.current?.scrollIntoView({ block: "end", behavior: "smooth" });
+  }, [thread.id, count, progress]);
+  const lastAgent = thread.messages.findLast((m) => m.role === "agent")?.id;
+  const asked = thread.messages.findLast((m) => m.role === "user");
+  const retry = asked?.role === "user" && !asked.files && !asked.ref ? asked.text : undefined;
+  return (
+    <div className="flex flex-col gap-6">
+      {thread.messages.map((m) => (
+        <Bubble key={m.id} m={m} last={m.id === lastAgent} retry={retry} />
+      ))}
+      <div ref={end} />
+    </div>
+  );
+}
+
+function Bubble({ m, last = true, retry }: { m: Message; last?: boolean; retry?: string }) {
   if (m.role === "user")
     return (
       <div className="flex flex-col items-end gap-1.5">
@@ -549,18 +655,18 @@ function Bubble({ m, last = true }: { m: Message; last?: boolean }) {
     );
   if ("pending" in m)
     return (
-      <div className="flex gap-3" role="status" aria-label={`${agentOf(m.agent).name} is working`}>
-        <AgentMark agent={m.agent} size={32} mood="working" />
+      <div className="flex gap-3" role="status" aria-label="Kori is working">
+        <KoriMark size={32} className="@max-[560px]/chat:size-5!" />
         {/* A warm beam breathes round the reply while the agent works (border-beam). */}
         <BorderBeam size="pulse-inner" colorVariant="sunset" theme="auto" strength={0.8}>
           <div className="min-w-0 flex-1 space-y-2 rounded-large border border-(--color-border-default) bg-(--color-background-secondary) px-3.5 py-3">
-            <p className="text-body-sm font-medium text-(--color-text-primary)">{agentOf(m.agent).name} is working…</p>
+            <p className="text-body-sm font-medium text-(--color-text-primary)">Kori is working…</p>
             <WorkLog steps={m.work} done={m.done} live />
           </div>
         </BorderBeam>
       </div>
     );
-  return <Reply reply={m.reply} at={m.at} last={last} />;
+  return <Reply reply={m.reply} at={m.at} last={last} retry={retry} />;
 }
 
 // ───────── Canvas ─────────
@@ -568,7 +674,10 @@ function Bubble({ m, last = true }: { m: Message; last?: boolean }) {
 /** `slot`: the right half of the chat page's header; the canvas's title bar goes there instead of its own row.
  *  Left out (full width) the canvas keeps its own bar; null while the slot mounts. */
 function Canvas({ id, slot, chatTitle }: { id: CanvasId; slot?: HTMLElement | null; chatTitle?: string }) {
-  const { setCanvas, canvasOutlets, canvasView, expanded, setExpanded, dashboards, pinReport, sample } = useAgents();
+  const { setCanvas, canvasOutlets, canvasView, expanded, setExpanded, dashboards, pinReport, sample, active } = useAgents();
+  // A chat that asked for a staff list (Schedule agent 2): its run builds the schedule shown beside it.
+  const staffAsk = active?.messages.flatMap((m) => (m.role === "agent" && "reply" in m && m.reply.fileAsk?.kind === "staff" ? [m.reply.fileAsk] : [])).at(-1);
+  const building = staffAsk ? (new URLSearchParams(staffAsk.runUrl.split("?")[1]).get("run") ?? undefined) : undefined;
   const tools = (
     <>
       <button type="button" aria-label={expanded ? "Show chat" : "Full width"} title={expanded ? "Show chat" : "Full width"} onClick={() => setExpanded(!expanded)} className={iconBtn}>
@@ -589,7 +698,7 @@ function Canvas({ id, slot, chatTitle }: { id: CanvasId; slot?: HTMLElement | nu
     if (!d) return null;
     return (
       <aside aria-label={d.title} className={sheet} data-canvas-sheet>
-        {d.id === "dash-schedule" ? <ScheduleDashboard d={d} actions={tools} view={canvasView} /> : <AgentDashboard d={d} actions={tools} padRight headerTo={slot} chatTitle={chatTitle} />}
+        {d.id === "dash-schedule" ? <ScheduleDashboard key={building ?? "schedule"} d={d} actions={tools} view={canvasView} building={building} /> : d.board ? <BoardDashboard key={d.id} d={{ ...d, board: d.board }} actions={tools} /> : <AgentDashboard d={d} actions={tools} padRight headerTo={slot} chatTitle={chatTitle} />}
       </aside>
     );
   }
@@ -654,14 +763,16 @@ function Home() {
   const fresh = account.stage === "new";
   // Masa Kitchen: KoreFi pinned its dashboards, so the empty chat opens on their summary.
   const pinnedHome = !!account.teamPinned && !fresh;
-  const suggestions = pinnedHome ? PINNED_SUGGESTIONS : SUGGESTIONS.map((text, i) => ({ text, Icon: SUGGESTION_ICONS[i] ?? Sparkles }));
+  const me = useMe();
+  const first = account.own ? (me?.name.split(" ")[0] ?? "") : user.firstName;
+  const suggestions = account.own ? OWN_SUGGESTIONS : [...(account.id === "moncafe" ? [{ text: TEMPLATES["by-store"].ask as string, Icon: LayoutDashboard }] : []), ...(pinnedHome ? PINNED_SUGGESTIONS : SUGGESTIONS.map((text, i) => ({ text, Icon: SUGGESTION_ICONS[i] ?? Sparkles })))];
   return (
     <div className="min-h-0 flex-1 overflow-y-auto">
       <div className="mx-auto flex min-h-full w-full max-w-[760px] flex-col gap-10 px-4 pb-10 sm:px-6 md:max-lg:gap-[100px]">
         {/* The hero sits in the optical centre of the first screen, like ChatGPT's empty chat. */}
         <div className="flex min-h-[62vh] flex-col justify-end gap-7 pb-2 md:max-lg:min-h-[51.5vh]">
           <h1 className="text-center text-page-title font-normal text-(--color-text-primary) sm:text-[28px]">
-            {fresh ? `Welcome, ${user.firstName}. Your agents are getting to know ${account.name}.` : pinnedHome ? `${greeting()}, ${user.firstName}. Here’s where ${account.name} stands.` : `${greeting()}, ${user.firstName}. What should we look into?`}
+            {fresh ? `Welcome, ${user.firstName}. Your agents are getting to know ${account.name}.` : pinnedHome ? `${greeting()}, ${user.firstName}. Here’s where ${account.name} stands.` : `${greeting()}${first && `, ${first}`}. What should we look into?`}
           </h1>
           {pinnedHome && <PinnedSummary />}
           {fresh && <p className="-mt-4 text-center text-body-lg text-(--color-text-secondary)">Your first reports usually arrive 2 to 3 days after your apps are connected. Your agents will post here when they do.</p>}
@@ -784,26 +895,17 @@ function ActivityButton({ wid, agent, dashboard }: { wid?: string; agent: AgentI
 
 function ThreadView() {
   const { active, canvas, expanded, dashboards, newChat } = useAgents();
-  const end = useRef<HTMLDivElement>(null);
   const box = useRef<HTMLDivElement>(null);
   const [chatWidth, setChatWidth] = useChatWidth();
   const [slot, setSlot] = useState<HTMLElement | null>(null);
-  const count = active?.messages.length ?? 0;
-  const last = active?.messages[count - 1];
-  const progress = last && "pending" in last ? last.done : -1;
-  useEffect(() => {
-    end.current?.scrollIntoView({ block: "end", behavior: "smooth" });
-  }, [count, progress]);
   if (!active) return null;
-  const a = agentOf(active.agent);
   // The agent behind this chat: runs carry it; an agent's seeded chat is matched by its thread id.
   // Free-form questions have none, so they get no agent links.
   const wid = active.workflow ?? FOLDERS.flatMap((f) => f.skills).find((s) => s.thread === active.id)?.id;
-  const lastAgent = [...active.messages].reverse().find((m) => m.role === "agent")?.id;
   // Full width: the report takes the whole page, with its own title bar.
   if (canvas && expanded) return <Canvas id={canvas} />;
   const split = !!canvas;
-  // The chat column's width, shared by the header's left half so both halves line up with the columns below.
+  // The chat column's width, shared by the header's right half so both halves line up with the columns below.
   const colStyle = chatWidth ? { width: chatWidth } : undefined;
   const colClass = !chatWidth && "lg:w-[calc(clamp(380px,34vw,480px)+24px)]";
   // Activity and the agent menu: in the header on their own, inside the chat card beside a report.
@@ -814,17 +916,19 @@ function ThreadView() {
     </>
   );
 
+  const back = (
+    <button type="button" aria-label="Back" title="Back" onClick={newChat} className={cn(iconButton, "size-8")}>
+      <ArrowLeft className="size-4" aria-hidden />
+    </button>
+  );
   const messages = (
-    <div className={cn("flex flex-col gap-6", split ? "gap-6 px-4 pt-1 pb-5" : "mx-auto w-full max-w-[720px] px-6 py-6")}>
-      {active.messages.map((m) => (
-        <Bubble key={m.id} m={m} last={m.id === lastAgent} />
-      ))}
-      <div ref={end} />
+    <div className={cn(split ? "px-4 pt-1 pb-5" : "mx-auto w-full max-w-[720px] px-6 py-6")}>
+      <ChatMessages thread={active} />
     </div>
   );
   const composer = (
     <div className={cn("shrink-0", split ? "px-3 pb-3" : "mx-auto w-full max-w-[720px] px-6 pb-4")}>
-      <Composer placeholder={`Reply to ${a.name}`} />
+      <Composer />
       <ComposerNote />
     </div>
   );
@@ -835,45 +939,50 @@ function ThreadView() {
     return (
       <section aria-label={active.title} className="relative flex min-h-0 min-w-0 flex-1 flex-col bg-(--color-background-secondary)">
         <div ref={box} className="flex min-h-0 flex-1">
+          <Canvas id={canvas} chatTitle={active.title} />
+          <ResizeHandle box={box} width={chatWidth} onWidth={setChatWidth} />
           <aside
             aria-label="Chat"
-            className={cn("@container/chat relative flex min-w-0 flex-1 flex-col border-r border-(--color-border-default) bg-(--color-background-secondary) lg:flex-none lg:shrink-0", !chatWidth && "lg:w-[clamp(360px,28vw,440px)]")}
+            className={cn("@container/chat relative flex min-w-0 flex-1 flex-col border-l border-(--color-border-default) bg-(--color-background-secondary) lg:flex-none lg:shrink-0", !chatWidth && "lg:w-[clamp(360px,28vw,440px)]")}
             style={colStyle}
           >
             <header className="flex h-8 shrink-0 items-center gap-2 px-4 mt-3">
-              <AgentMark agent={active.agent} size={24} />
+              <KoriMark size={24} />
               <h1 className="min-w-0 truncate text-body-md font-medium text-(--color-text-primary)">{active.title}</h1>
               <div className="ml-auto flex shrink-0 items-center gap-0.5">{chatTools}</div>
             </header>
             <div className="min-h-0 flex-1 overflow-y-auto">{messages}</div>
             {composer}
           </aside>
-          <ResizeHandle box={box} width={chatWidth} onWidth={setChatWidth} />
-          <Canvas id={canvas} chatTitle={active.title} />
         </div>
       </section>
     );
 
   // The agent editor's layout (WorkflowEditor): one page, a header across the top,
-  // the chat as a card on the left and the report on the right.
+  // the report on the left and the chat as a card on the right, where Kori opens on every other page.
   return (
     <section aria-label={active.title} className="relative flex min-h-0 min-w-0 flex-1 flex-col bg-(--color-background-secondary)">
-      {/* Split: the header's left half sits over the chat, its right half holds the report's title bar. */}
+      {/* Split: the header's left half holds the report's title bar, its right half sits over the chat. */}
       <header className="flex h-14 shrink-0 items-stretch border-b border-(--color-border-default)">
+        {split && (
+          <div className="hidden min-w-0 flex-1 items-center gap-2 py-1 pr-3 pl-4 lg:flex">
+            {back}
+            <div ref={setSlot} className="flex min-w-0 flex-1 items-center gap-2" />
+          </div>
+        )}
         <div className={cn("relative flex min-w-0 flex-1 items-center gap-2 px-3 sm:px-4", split && "lg:flex-none lg:shrink-0", split && colClass)} style={split ? colStyle : undefined}>
-          <button type="button" aria-label="Back" title="Back" onClick={newChat} className={cn(iconButton, "size-8")}>
-            <ArrowLeft className="size-4" aria-hidden />
-          </button>
-          <AgentMark agent={active.agent} size={24} />
+          <span className={cn(split && "lg:hidden")}>{back}</span>
+          <KoriMark size={24} />
           <h1 className="min-w-0 truncate text-body-md font-medium text-(--color-text-primary)">{active.title}</h1>
-          <span className={cn("hidden shrink-0 text-body-sm text-(--color-text-secondary)", !split && "sm:inline")}>· {a.name}</span>
           {!split && <div className="ml-auto flex shrink-0 items-center gap-0.5">{chatTools}</div>}
         </div>
-        {split && <div ref={setSlot} className="hidden min-w-0 flex-1 items-center gap-2 py-1 pr-3 pl-4 lg:flex" />}
       </header>
 
       {split ? (
         <div ref={box} className="flex min-h-0 flex-1">
+          {/* ── the report ── */}
+          <Canvas id={canvas} slot={slot} chatTitle={active.title} />
+          <ResizeHandle box={box} width={chatWidth} onWidth={setChatWidth} />
           {/* ── the chat, as a card ── */}
           <div className={cn("flex min-w-0 flex-1 flex-col p-3 lg:flex-none lg:shrink-0", colClass)} style={colStyle}>
             <aside aria-label="Chat" className="@container/chat relative flex min-h-0 flex-1 flex-col overflow-hidden rounded-[16px] border border-(--color-border-default) bg-(--color-background-primary)">
@@ -882,9 +991,6 @@ function ThreadView() {
               {composer}
             </aside>
           </div>
-          <ResizeHandle box={box} width={chatWidth} onWidth={setChatWidth} />
-          {/* ── the report ── */}
-          <Canvas id={canvas} slot={slot} chatTitle={active.title} />
         </div>
       ) : (
         <>
@@ -966,8 +1072,8 @@ function ResizeHandle({ box, width, onWidth }: { box: React.RefObject<HTMLDivEle
   const [drag, setDrag] = useState(false);
   const rect = () => box.current?.getBoundingClientRect();
   const clamp = (n: number) => Math.max(CHAT_MIN, Math.min(n, (rect()?.width ?? 0) - REPORT_MIN));
-  const current = () => width ?? (box.current?.firstElementChild as HTMLElement | null)?.getBoundingClientRect().width ?? CHAT_MIN;
-  const fromPointer = (x: number) => clamp(x - (rect()?.left ?? 0));
+  const current = () => width ?? (box.current?.lastElementChild as HTMLElement | null)?.getBoundingClientRect().width ?? CHAT_MIN;
+  const fromPointer = (x: number) => clamp((rect()?.right ?? 0) - x);
   return (
     <div className="relative z-20 hidden w-0 shrink-0 lg:block">
       <div
@@ -996,7 +1102,7 @@ function ResizeHandle({ box, width, onWidth }: { box: React.RefObject<HTMLDivEle
         onKeyDown={(e) => {
           if (e.key !== "ArrowLeft" && e.key !== "ArrowRight") return;
           e.preventDefault();
-          onWidth(clamp(current() + (e.key === "ArrowLeft" ? -32 : 32)));
+          onWidth(clamp(current() + (e.key === "ArrowLeft" ? 32 : -32)));
         }}
         className="group absolute inset-y-3 -left-1.5 flex w-3 cursor-col-resize justify-center outline-none"
       >

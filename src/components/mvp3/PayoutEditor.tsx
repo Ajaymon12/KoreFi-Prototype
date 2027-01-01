@@ -2,9 +2,9 @@
 import { useCallback, useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
 import { ArrowLeft } from "lucide-react";
-import { Badge } from "@astryxdesign/core/Badge";
-import { Button } from "@astryxdesign/core/Button";
-import { IconButton } from "@astryxdesign/core/IconButton";
+import { Badge } from "@/components/shadcn/badge";
+import { Button } from "@/components/shadcn/button";
+import { TipButton } from "./controls";
 import { cn } from "@/lib/utils";
 import { Toast } from "@/components/ui/Toast";
 import * as FX from "@/lib/mvp3/masaFixture";
@@ -90,13 +90,13 @@ export function PayoutEditor({ base }: { base: Workflow }) {
   return (
     <section aria-label="Edit Payout reconciliation" className="relative flex min-h-0 min-w-0 flex-1 flex-col bg-(--color-background-secondary)">
       <header className="flex h-14 shrink-0 items-center gap-2 border-b border-(--color-border-default) px-3 sm:px-4">
-        <IconButton variant="ghost" size="sm" label="Back" tooltip="Back" icon={<ArrowLeft className="size-4" />} onClick={() => router.back()} />
+        <TipButton variant="ghost" size="icon-sm" aria-label="Back" tip="Back" onClick={() => router.back()}><ArrowLeft className="size-4" /></TipButton>
         {base.agent && <AgentAvatar agent={base.agent} size={24} />}
         <h1 className="min-w-0 truncate text-body-md font-medium text-(--color-text-primary)">{base.title}</h1>
-        <Badge variant={base.state === "live" ? "success" : "neutral"} label={base.state === "live" ? "Running" : "Not running"} />
+        <Badge variant={base.state === "live" ? "success" : "secondary"}>{base.state === "live" ? "Running" : "Not running"}</Badge>
         <div className="ml-auto flex items-center gap-2">
-          <Button size="sm" variant="ghost" label="Cancel" onClick={() => router.back()} />
-          <Button size="sm" variant="primary" label="Save" isDisabled={!dirty} onClick={save} />
+          <Button variant="ghost" size="sm" onClick={() => router.back()}>Cancel</Button>
+          <Button size="sm" disabled={!dirty} onClick={save}>Save</Button>
         </div>
       </header>
 

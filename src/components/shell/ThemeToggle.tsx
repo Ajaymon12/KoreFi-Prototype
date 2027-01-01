@@ -12,8 +12,8 @@ const OPTIONS: { key: Theme; label: string; Icon: typeof Sun }[] = [
   { key: "system", label: "System", Icon: Monitor },
 ];
 
-export function ThemeToggle({ className }: { className?: string }) {
-  const { theme, setTheme } = useTheme();
+export function ThemeToggle({ className, fallback }: { className?: string; fallback?: Theme }) {
+  const { theme, setTheme } = useTheme(fallback);
   return (
     <div role="radiogroup" aria-label="Theme" className={cn("flex items-center gap-0.5 rounded-circle border border-(--color-border-default) bg-(--color-background-secondary) p-0.5", className)}>
       {OPTIONS.map(({ key, label, Icon }) => {

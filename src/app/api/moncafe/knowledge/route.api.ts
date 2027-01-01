@@ -1,24 +1,43 @@
 import { handler } from "@/lib/moncafe/server/http";
-import { getKnowledge, saveKnowledge } from "@/lib/moncafe/server/knowledge";
-import { FIELD_MAX, LIMIT_KEYS, LIMITS, NOTE_MAX, NOTES, parseHours, parseTime, ROLE_IDS, SHIFT_KEYS, type Knowledge, type NoteKey } from "@/lib/moncafe/knowledge";
+import { record } from "@/lib/moncafe/server/people";
+import { changePreference, getKnowledge, saveKnowledge } from "@/lib/moncafe/server/knowledge";
+import { appOf, FIELD_MAX, FOLLOW_UPS, LIMIT_KEYS, LIMITS, noteMax, NOTES, parseHours, parseTime, PREFERENCE_MAX, ROLE_IDS, SHIFT_KEYS, type Knowledge, type NoteKey, type Preference } from "@/lib/moncafe/knowledge";
+import { validTz } from "@/lib/moncafe/time";
 
 export const dynamic = "force-dynamic";
 
-/** What KoreFi knows about Mon' Cafe (Settings), read by every AI step. */
+/** What KoreFi knows about Mon' Cafe (My restaurant), read by every AI step. */
 export const GET = handler(async () => Response.json(await getKnowledge()));
 
-/** Takes any part of it: notes, outlets, managers, shift needs, pay or the schedule rules. */
+/** The parts that aren't notes, as the change log names them. */
+const PARTS: Record<string, string> = { managers: "Managers", outlets: "Outlets", shifts: "Staff per shift", pay: "Pay", limits: "Schedule rules", timezone: "Time zone", alertOnFailure: "Failure alerts", followUps: "Follow-up messages", schedulingApp: "Scheduling app" };
+
+/** Takes any part of it: notes, outlets, managers, shift needs, pay or the schedule rules. Preferences change one at a
+ *  time: `preference` (add or edit), `forget` (an id) or `restore` (undo a removal). */
 export const PUT = handler(async (req: Request) => {
-  const body = ((await req.json().catch(() => null)) ?? {}) as Partial<Knowledge>;
+  const body = ((await req.json().catch(() => null)) ?? {}) as Partial<Knowledge> & { preference?: Partial<Preference>; forget?: unknown; restore?: Partial<Preference> };
   const bad = (error: string) => Response.json({ error }, { status: 400 });
   const field = (v: unknown) => typeof v === "string" && v.length <= FIELD_MAX;
+  const textOf = (v: unknown) => (typeof v === "string" && v.trim().length <= PREFERENCE_MAX ? v.trim() : "");
+  if (body.forget !== undefined) return Response.json((await changePreference({ forget: String(body.forget) })).knowledge);
+  if (body.preference !== undefined) {
+    const text = textOf(body.preference?.text);
+    if (!text) return bad(`Write your preference in ${PREFERENCE_MAX} characters or fewer.`);
+    return Response.json((await changePreference({ preference: { id: body.preference.id, text } })).knowledge);
+  }
+  if (body.restore !== undefined) {
+    const p = body.restore;
+    const text = textOf(p?.text);
+    if (!text || typeof p.id !== "string" || typeof p.at !== "string") return bad("That can't be put back.");
+    return Response.json((await changePreference({ restore: { id: p.id, text, source: p.source === "chat" ? "chat" : "owner", at: p.at, ...(typeof p.editedAt === "string" && { editedAt: p.editedAt }) } })).knowledge);
+  }
   const current = await getKnowledge();
   const patch: Partial<Knowledge> = {};
 
   for (const key of Object.keys(NOTES) as NoteKey[]) {
     const v: unknown = body[key];
     if (v === undefined) continue;
-    if (typeof v !== "string" || v.length > NOTE_MAX) return bad(`Keep “${NOTES[key]}” under ${NOTE_MAX.toLocaleString("en-US")} characters.`);
+    if (typeof v !== "string" || v.length > noteMax(key)) return bad(`Keep “${NOTES[key]}” under ${noteMax(key).toLocaleString("en-US")} characters.`);
     patch[key] = v.trim();
   }
   // The same managers and outlets as before: only their details change here.
@@ -52,5 +71,25 @@ export const PUT = handler(async (req: Request) => {
     if (off) return bad(`${LIMITS[off].label}: use a number from ${LIMITS[off].min} to ${LIMITS[off].max}.`);
     patch.limits = Object.fromEntries(LIMIT_KEYS.map((k) => [k, limits[k]])) as Knowledge["limits"];
   }
-  return Response.json(await saveKnowledge(patch));
+  if (body.timezone !== undefined) {
+    if (!validTz(body.timezone)) return bad("Pick a time zone from the list.");
+    patch.timezone = body.timezone;
+  }
+  if (body.alertOnFailure !== undefined) {
+    if (typeof body.alertOnFailure !== "boolean") return bad("Turn it on or off.");
+    patch.alertOnFailure = body.alertOnFailure;
+  }
+  if (body.followUps !== undefined) {
+    const f = body.followUps as Record<string, unknown>;
+    if (!f || typeof f !== "object" || Object.entries(f).some(([k, v]) => !(k in FOLLOW_UPS) || typeof v !== "boolean")) return bad("Unknown follow-up message.");
+    patch.followUps = { ...current.followUps, ...(f as Knowledge["followUps"]) };
+  }
+  if (body.schedulingApp !== undefined) {
+    if (body.schedulingApp !== "" && !appOf(body.schedulingApp)) return bad("Pick a scheduling app from the list.");
+    patch.schedulingApp = body.schedulingApp;
+  }
+  const saved = await saveKnowledge(patch);
+  const parts = Object.keys(patch).map((k) => NOTES[k as NoteKey] ?? PARTS[k] ?? k);
+  if (parts.length) await record(req, { action: "restaurant", text: "Changed My restaurant or Settings", detail: parts.join(", ") });
+  return Response.json(saved);
 });

@@ -28,6 +28,7 @@ import { cn } from "@/lib/utils";
 import { user } from "@/lib/mockData";
 import { STORES } from "@/lib/finance/outlets";
 import { setMasaFixture } from "@/lib/mvp3/masaFixture";
+import { useChargebackLimit } from "@/lib/mvp3/chargebackLimit";
 import { chargebackEmail, payoutEmail, type Email } from "@/lib/mvp3/emails";
 import { EmailBody } from "./EmailPreview";
 
@@ -62,10 +63,11 @@ const NAV = [
 export function DemoInbox() {
   const router = useRouter();
   // The Masa Kitchen email is the agent-journey prototype's fixed week (lib/mvp3/masaFixture).
+  const [limit] = useChargebackLimit("masa");
   const mails = useMemo(() => {
     setMasaFixture(true);
-    return { korefi: chargebackEmail(STORES, RESTAURANT), "korefi-pay": payoutEmail(STORES, RESTAURANT) } as Record<string, Email>;
-  }, []);
+    return { korefi: chargebackEmail(STORES, RESTAURANT, limit), "korefi-pay": payoutEmail(STORES, RESTAURANT) } as Record<string, Email>;
+  }, [limit]);
   const plain = (t: string) => t.replace(/\*\*/g, "");
   // Friday morning: the payouts email just landed; Thursday's chargebacks email is below it.
   const rows: Row[] = [

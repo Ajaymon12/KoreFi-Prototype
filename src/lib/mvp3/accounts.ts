@@ -28,6 +28,8 @@ export type Account = {
   agentsOff?: boolean;
   /** Gets the Home page (live agent summary, components/mvp3/AgentHome). Taco Pros only for now. */
   home?: boolean;
+  /** A customer's own restaurant, from their login (lib/mvp3/ownAccount): real data only, no samples. */
+  own?: boolean;
   /** Locked-down workspace: no New chat, no new or duplicated agents, Settings shows email only. */
   limited?: boolean;
   /** KoreFi pinned its dashboards: labelled so, each dashboard's chat opens on a summary with suggestions,
@@ -57,4 +59,17 @@ export const DATA_ACCOUNT = ACCOUNTS[0];
 
 /** Gets the Home page: the accounts with `home`, plus one with every agent off, which opens on its first-run state
  *  (Figma "Home · scenarios" › H7). Only `home` accounts land on it. */
+/** A customer's dashboards, one for each of KoreFi's agents (lib/moncafe/customer CUSTOMER_AGENTS). The first also shows
+ *  uploaded sales, so it's there before any payout reports are. */
+export const STORES_DASH = "dash-stores";
+export const OWN_DASHES = [
+  { id: STORES_DASH, workflow: "payouts", title: "Payout reconciliation", about: "What the delivery apps paid each store, and what they kept." },
+  { id: "dash-offers", workflow: "promo", title: "Promos", about: "What offers and ads cost, and which offers cost the least for their sales." },
+  { id: "dash-alerts", workflow: "alerts", title: "Unusual days", about: "Days with low sales, high ad spend or a low payout for that store." },
+];
+/** The dashboards to show: one appears once its own agent has run, and no other agent can fill it. Without payout reports, only the first (uploaded sales). */
+export const ownDashes = (flows: { state?: { skillId?: string; dashboard?: { id: string } } | null }[], hasPayouts: boolean) =>
+  hasPayouts ? OWN_DASHES.filter((d) => flows.some((f) => f.state?.skillId === d.workflow && f.state.dashboard?.id === d.id)) : [{ ...OWN_DASHES[0], title: "Sales" }];
+/** Its agents, settings and connections are real (the engine in lib/moncafe), not part of the sample accounts. */
+export const isReal = (a: Account) => a.id === "moncafe" || !!a.own;
 export const hasHome = (a: Account) => !!(a.home || a.agentsOff);

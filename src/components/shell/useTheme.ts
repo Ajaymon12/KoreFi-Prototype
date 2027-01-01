@@ -8,9 +8,10 @@ import { useSyncExternalStore } from "react";
 export type Theme = "light" | "dark" | "system";
 const KEY = "korefi-theme";
 const listeners = new Set<() => void>();
-let memory: Theme = "light";
+let memory: Theme | null = null;
 
-const read = (): Theme => {
+/** null: never chosen. */
+const read = (): Theme | null => {
   try {
     const t = localStorage.getItem(KEY);
     return t === "dark" || t === "system" || t === "light" ? t : memory;
@@ -45,8 +46,9 @@ export function setTheme(t: Theme) {
   listeners.forEach((l) => l());
 }
 
-export function useTheme() {
-  const theme = useSyncExternalStore(subscribe, read, () => "light" as Theme);
+/** `fallback`: the theme until they choose one. Light in the app; the sign-in pages start dark. */
+export function useTheme(fallback: Theme = "light") {
+  const theme = useSyncExternalStore(subscribe, read, () => null) ?? fallback;
   const systemDark = useSyncExternalStore(subscribeSystem, () => window.matchMedia(query).matches, () => false);
   const resolved: "light" | "dark" = theme === "system" ? (systemDark ? "dark" : "light") : theme;
   return { theme, resolved, setTheme };

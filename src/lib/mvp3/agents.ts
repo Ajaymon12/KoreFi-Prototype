@@ -1,4 +1,6 @@
+import type { BoardSpec } from "@/lib/moncafe/boards";
 import type { ScheduleAction } from "@/lib/moncafe/server/invites";
+import type { RunTime } from "@/lib/moncafe/scheduleAsk";
 import { Coins, ShieldCheck, WandSparkles, type LucideIcon } from "lucide-react";
 import { LAST, WEEKS, totals, type Totals } from "@/components/finance/PnlStory";
 import { TYPICAL } from "@/lib/finance/costSettings";
@@ -115,7 +117,8 @@ export type AgentReply = {
   /** How the reply reads (leadership flows, 2026-11-20). "opening": the agent's first message, one plain sentence with
    *  the headline number, then `looks` and `cover`. "answer": a reply to a prompt, a bold one-line answer, one or two
    *  sentences, then a grey `source` line. Left out: the older headline style. */
-  style?: "opening" | "answer";
+  /** "plain": sentences with no headline (Mon' Cafe's real answers): title and lines as one text. */
+  style?: "opening" | "answer" | "plain";
   /** Up to two "needs a look" lines, each with a coloured dot. */
   looks?: { tone: "danger" | "warning"; text: string }[];
   /** What the dashboard beside the chat switches to with this reply ("todo", "denied", "unmatched", "uber"). */
@@ -123,7 +126,7 @@ export type AgentReply = {
   /** An action card only the owner can answer (Masa's payout week: "ue-9qx4"). */
   action?: "ue-9qx4";
   /** Changes to Mon' Cafe's staff schedule the owner can make from the reply (components/moncafe/ScheduleButtons). */
-  scheduleButtons?: { label: string; action: ScheduleAction }[];
+  scheduleButtons?: { label: string; action: ScheduleAction | { do: "runTime"; time: RunTime } }[];
   /** A small table in the reply (an uploaded file read back). */
   table?: { head: string[]; rows: string[][] };
   /** What the agent needs from the owner, ticked off as each arrives. */
@@ -143,6 +146,8 @@ export type AgentReply = {
   report?: ReportId;
   /** A dashboard the agent built or changed (lib/mvp3/dashboards), opened in the canvas. */
   dashboard?: string;
+  /** What Kori did to a board (Mon' Cafe): built it, or changed it from one version to another. */
+  board?: { id: string; kind: "built" } | { id: string; kind: "change"; from: BoardSpec; to: BoardSpec; /** Already in place (its own unpinned board), so it can only be undone. */ kept?: boolean };
   /** A schedule the owner set in the chat, confirmed as a card. */
   automation?: Automation;
   followUps?: string[];
@@ -163,6 +168,13 @@ export type AgentReply = {
   sheet?: boolean;
   /** Documents the agent needs from the owner (labor leakage), each ticked off once its file is in. */
   docs?: DocRequest[];
+  /**
+   * A real file a Mon' Cafe run is paused for (Auto ordering's shifts or order list, server/files). The composer becomes
+   * a drop zone that sends it to the engine; a pasted Google Sheet link works too. `runUrl`: the run on the canvas.
+   */
+  fileAsk?: { kind: "shifts" | "order-list" | "staff"; label: string; runUrl: string; app?: string; /** Asking which scheduling app first: no drop zone yet. */ askApp?: boolean };
+  /** A link under the reply ("Watch the run"). */
+  link?: { label: string; href: string };
 };
 
 export type LaborDoc = "timesheets" | "payroll" | "schedule";
@@ -452,7 +464,7 @@ export type Message =
   | { id: string; role: "agent"; pending: true; agent: AgentId; work: string[]; done: number };
 
 /** `hidden`: kept out of Recent chats (Taco Pros' seeded chats back its pinned dashboards); joins the list once the owner replies. */
-export type Thread = { id: string; title: string; agent: AgentId; at: string; unread: boolean; messages: Message[]; workflow?: string; dashboard?: string; hidden?: boolean };
+export type Thread = { id: string; title: string; agent: AgentId; at: string; unread: boolean; messages: Message[]; workflow?: string; dashboard?: string; /** The page Kori was asked from (AgentsProvider KoriPage key). */ page?: string; hidden?: boolean };
 
 export function seedThreads(): Thread[] {
   const pnl = weeklyPnl();
@@ -622,8 +634,10 @@ export const FOLDERS: Folder[] = [
     skills: [
       { id: "labor-forecast", name: "Labor forecast", blurb: "Tells you how many staff to have each day and shift, based on past sales and past staffing.", state: "idle", cadence: "Every Monday, 8:00 AM", access: ["POS", "Payroll"] },
       { id: "labor-leakage", name: "Labor leakage", blurb: "Shows which days or weeks you were overstaffed for your sales, and what the extra hours cost.", state: "idle", cadence: "Every Monday, 8:00 AM", access: ["POS", "Payroll"] },
+      { id: "overtime-watch", name: "Overtime watch", blurb: "Every morning, shows who will go over the weekly hours limit if they work the rest of their shifts, before the overtime is paid.", state: "idle", cadence: "Daily, 8:00 AM", access: ["POS"] },
       { id: "schedule", name: "Schedule generation", blurb: "Suggests a weekly shift schedule from the forecast, your labor target and compliance rules, for your managers to use.", state: "idle", cadence: "Every Thursday, 8:00 AM", access: ["POS", "Payroll"] },
-      { id: "payroll", name: "Payroll disbursement", blurb: "Checks staff pay against approved hours, including leave and overtime, and flags anything that looks off before payday.", state: "idle", cadence: "Every Friday, after the week's payouts", access: ["Payroll", "Bank account"] },
+      { id: "schedule-2", name: "Schedule agent 2", blurb: "Builds next week's schedule from your scheduling app's staff list (or a file you send in chat), invites everyone, calls whoever doesn't reply, and chases cover without overtime.", state: "idle", cadence: "Every Thursday, 8:00 AM", access: ["POS", "Payroll"] },
+      { id: "payroll", name: "Payroll check", blurb: "Checks staff pay against the hours they clocked, including overtime and pay rates, and shows anything that looks off before payday.", state: "idle", cadence: "Every Friday, 8:00 AM", access: ["Payroll", "POS"] },
     ],
   },
   {
@@ -633,7 +647,7 @@ export const FOLDERS: Folder[] = [
     skills: [
       { id: "consumption", name: "Consumption tracking", blurb: "Turns sales into ingredients used, so you see where cost and waste go. Also checks every supplier bill.", state: "idle", cadence: "Every Monday, 8:00 AM", access: ["POS", INV] },
       { id: "inventory-forecast", name: "Inventory forecast", blurb: "Tells you how much of each ingredient to have each week, based on sales and your recipes.", state: "idle", cadence: "Every Thursday, 8:00 AM", access: ["POS", INV] },
-      { id: "auto-ordering", name: "Auto ordering", blurb: "Shows what to order from each supplier by comparing the forecast with what is on hand.", state: "idle", cadence: "Every Thursday, 8:00 AM", access: ["POS", INV] },
+      { id: "auto-ordering", name: "Inventory agent", blurb: "Staff send the stock count by voice or text. It works out what to order from sales, big orders and supplier lead times, the manager approves, and suppliers are emailed.", state: "idle", cadence: "Daily, 7:00 AM", access: ["POS", INV] },
       { id: "price-variance", name: "Price discovery", blurb: "Shows where you pay more than you should for an ingredient, and which suppliers offer better prices.", state: "idle", cadence: "Monthly, 1st at 8:00 AM", access: [INV] },
     ],
   },

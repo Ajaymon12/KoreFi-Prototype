@@ -47,9 +47,9 @@ export function AgentNote({ d, agent }: { d: Dashboard; agent: string }) {
   );
 }
 
-/** Around an Astryx Table, so every dashboard's tables look the same. Inside cells use div or span: p has its own text style. */
+/** Around a table, so every dashboard's tables look the same. Inside cells use div or span: p has its own text style. */
 export function TableCard({ children }: { children: React.ReactNode }) {
   return (
-    <div className={cn(card, "overflow-hidden [--color-background-card:var(--color-background-secondary)] [&_td]:px-3 [&_th]:px-3 [&_th]:text-body-sm [&_th]:font-normal [&_th]:text-(--color-text-secondary)")}>{children}</div>
+    <div className={cn(card, "overflow-hidden [&_td]:px-3 [&_th]:px-3 [&_th]:text-body-sm [&_th]:font-normal [&_th]:text-(--color-text-secondary)")}>{children}</div>
   );
 }

@@ -35,12 +35,20 @@ type Props = {
   status?: React.ReactNode;
   /** In-app path that reopens this item (e.g. "/mvp/chargebacks?open=…"): enables Copy link and Open in new tab. */
   permalink?: string;
+  /** Docked only: words beside the previous and next buttons ("2 of 11", "Editing"). */
+  bar?: string;
+  /** Docked only: buttons before the close button. */
+  actions?: React.ReactNode;
+  /** Docked only: the children draw the whole card, and the footer stays in view at the bottom. `title` still names it. */
+  plain?: boolean;
+  /** Docked only: no toolbar. The card has the title, its meta line and the close button on top, and scrolls under them. */
+  simple?: boolean;
   children: React.ReactNode;
 };
 
 const navBtn = "grid size-8 place-items-center rounded-medium text-(--color-text-secondary) outline-none hover:bg-(--color-neutral-light) hover:text-(--color-text-primary) focus-visible:outline-2 focus-visible:outline-(--color-focus-primary) disabled:pointer-events-none disabled:opacity-40";
 /** Mercury's docked toolbar: round grey buttons. */
-const roundBtn = "grid size-8 place-items-center rounded-circle bg-(--color-neutral-light) text-(--color-text-primary) outline-none transition-colors hover:bg-(--gray-500) focus-visible:outline-2 focus-visible:outline-(--color-focus-primary) disabled:pointer-events-none disabled:opacity-40 [&>svg]:size-4";
+export const roundBtn = "grid size-8 place-items-center rounded-circle bg-(--color-neutral-light) text-(--color-text-primary) outline-none transition-colors hover:bg-(--gray-500) focus-visible:outline-2 focus-visible:outline-(--color-focus-primary) disabled:pointer-events-none disabled:opacity-40 [&>svg]:size-4";
 
 function PrevNext({ onPrev, onNext, round }: { onPrev?: () => void; onNext?: () => void; round?: boolean }) {
   if (!onPrev && !onNext) return null;
@@ -86,11 +94,15 @@ export function DetailDrawer(props: Props) {
 }
 
 /** Docked: renders into the DockArea slot beside the page. */
-function DockedPanel({ open, onClose, eyebrow, title, meta, onPrev, onNext, footer, icon: Icon, status, permalink, children }: Props) {
+function DockedPanel({ open, onClose, eyebrow, title, meta, onPrev, onNext, footer, icon: Icon, status, permalink, bar, actions, plain, simple, children }: Props) {
   const dock = useDock()!;
   const id = useId();
   const closeBtn = useRef<HTMLButtonElement>(null);
-  const { claim, release, owner } = dock;
+  const { claim, release, owner, setLabel, covered } = dock;
+  const label = typeof title === "string" ? title : null;
+  useEffect(() => {
+    if (open && owner === id) setLabel(label);
+  }, [open, owner, id, label, setLabel]);
 
   // Opening takes the dock; closing gives it back. Another panel taking it closes this one.
   useEffect(() => {
@@ -114,8 +126,10 @@ function DockedPanel({ open, onClose, eyebrow, title, meta, onPrev, onNext, foot
 
   // Escape closes; J / K step through rows, as in Mercury's tables (not while typing).
   useEffect(() => {
-    if (!open) return;
+    if (!open || covered) return;
     const onKey = (e: KeyboardEvent) => {
+      // A dialog or menu on top takes the keys.
+      if (e.defaultPrevented || document.querySelector('[aria-modal="true"]')) return;
       const t = e.target as HTMLElement | null;
       if (t && (t.isContentEditable || ["INPUT", "TEXTAREA", "SELECT"].includes(t.tagName))) return;
       if (e.key === "Escape") onClose();
@@ -124,7 +138,7 @@ function DockedPanel({ open, onClose, eyebrow, title, meta, onPrev, onNext, foot
     };
     document.addEventListener("keydown", onKey);
     return () => document.removeEventListener("keydown", onKey);
-  }, [open, onClose, onNext, onPrev]);
+  }, [open, covered, onClose, onNext, onPrev]);
 
   if (!open || !dock.slot || dock.owner !== id) return null;
   const expanded = dock.expanded;
@@ -141,10 +155,27 @@ function DockedPanel({ open, onClose, eyebrow, title, meta, onPrev, onNext, foot
         "max-lg:fixed max-lg:inset-x-2 max-lg:top-[54px] max-lg:bottom-2 max-lg:z-40 max-lg:w-auto max-lg:min-w-0 max-lg:rounded-large max-lg:border max-lg:shadow-[0_8px_32px_rgb(0_0_0/0.12)]",
       )}
     >
+      {simple ? (
+        <div className="flex min-h-0 flex-1 p-3">
+          <div className="flex min-w-0 flex-1 flex-col overflow-hidden rounded-large border border-(--color-border-default) bg-(--color-background-secondary) shadow-[0_1px_2px_rgb(0_0_0/0.04),0_4px_16px_rgb(0_0_0/0.05)]">
+            <header className="flex items-start gap-2 border-b border-(--color-border-default) py-3 pr-3 pl-4">
+              <div className="min-w-0 flex-1">
+                <h2 className="text-body-lg leading-6 text-(--color-text-primary)">{title}</h2>
+                {meta && <p className="text-body-sm text-(--color-text-secondary)">{meta}</p>}
+              </div>
+              <PrevNext onPrev={onPrev} onNext={onNext} />
+              <button ref={closeBtn} type="button" aria-label="Close details" title="Close  Esc" onClick={onClose} className={navBtn}><X className="size-4" /></button>
+            </header>
+            <div className="min-h-0 flex-1 overflow-y-auto p-5">{children}</div>
+          </div>
+        </div>
+      ) : (
+      <>
       {/* Toolbar: step through rows and copy the link on the left; open in a new tab, expand, close on the right. */}
       <div className="flex h-14 shrink-0 items-center justify-between gap-2 px-4">
         <div className="flex items-center gap-1.5">
           <PrevNext onPrev={onPrev} onNext={onNext} round />
+          {bar && <span className="ml-1 text-body-md text-(--color-text-secondary) tabular-nums">{bar}</span>}
           {permalink && (
             <>
               {(onPrev || onNext) && <span aria-hidden className="mx-1 h-5 w-px bg-(--color-border-darker)" />}
@@ -158,15 +189,24 @@ function DockedPanel({ open, onClose, eyebrow, title, meta, onPrev, onNext, foot
               <ExternalLink />
             </a>
           )}
-          <button type="button" aria-label={expanded ? "Show the list again" : "Expand details"} title={expanded ? "Show the list again" : "Expand"} aria-pressed={expanded} onClick={() => dock.setExpanded(!expanded)} className={cn(roundBtn, "max-lg:hidden")}>
+          {actions}
+          {!plain && <button type="button" aria-label={expanded ? "Show the list again" : "Expand details"} title={expanded ? "Show the list again" : "Expand"} aria-pressed={expanded} onClick={() => dock.setExpanded(!expanded)} className={cn(roundBtn, "max-lg:hidden")}>
             {expanded ? <Minimize2 /> : <Maximize2 />}
-          </button>
+          </button>}
           <button ref={closeBtn} type="button" aria-label="Close details" title="Close  Esc" onClick={onClose} className={roundBtn}>
             <X />
           </button>
         </div>
       </div>
 
+      {plain ? (
+        <div className="flex min-h-0 flex-1 px-4 pb-4">
+          <div className="flex min-w-0 flex-1 flex-col overflow-hidden rounded-large border border-(--color-border-default) bg-(--color-background-secondary) shadow-[0_1px_2px_rgb(0_0_0/0.04),0_4px_16px_rgb(0_0_0/0.05)]">
+            <div className="min-h-0 flex-1 overflow-y-auto p-5">{children}</div>
+            {footer && <footer className="border-t border-(--color-border-default) px-5 py-4">{footer}</footer>}
+          </div>
+        </div>
+      ) : (
       <div className="min-h-0 flex-1 overflow-y-auto px-4 pb-4">
         <div className={cn("overflow-hidden rounded-large border border-(--color-border-default) bg-(--color-background-secondary) shadow-[0_1px_2px_rgb(0_0_0/0.04),0_4px_16px_rgb(0_0_0/0.05)]", expanded && "mx-auto max-w-[760px]")}>
           <header className="px-6 pt-6 pb-2">
@@ -189,6 +229,9 @@ function DockedPanel({ open, onClose, eyebrow, title, meta, onPrev, onNext, foot
           {footer && <footer className="border-t border-(--color-border-default) px-6 py-3.5">{footer}</footer>}
         </div>
       </div>
+      )}
+      </>
+      )}
     </aside>,
     dock.slot,
   );

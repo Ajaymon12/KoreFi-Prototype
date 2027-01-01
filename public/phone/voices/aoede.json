@@ -1,0 +1,362 @@
+{
+ "Hi Nora.": [
+  0.25,
+  0.723
+ ],
+ "Let's count Hyde Park.": [
+  1.222,
+  2.169
+ ],
+ "Welcome back, Nora.": [
+  3.642,
+  1.034
+ ],
+ "How many gallons of whole milk?": [
+  4.926,
+  1.597
+ ],
+ "And whole milk?": [
+  6.773,
+  0.749
+ ],
+ "And whole milk, how many gallons?": [
+  7.772,
+  1.575
+ ],
+ "That's a lot of whole milk.": [
+  9.597,
+  1.684
+ ],
+ "How many cartons of oat milk?": [
+  11.531,
+  1.456
+ ],
+ "And oat milk?": [
+  13.237,
+  0.755
+ ],
+ "And oat milk, how many cartons?": [
+  14.243,
+  1.357
+ ],
+ "That's a lot of oat milk.": [
+  15.85,
+  1.987
+ ],
+ "How many bags of espresso beans?": [
+  18.086,
+  1.747
+ ],
+ "And espresso beans?": [
+  20.084,
+  0.976
+ ],
+ "And espresso beans, how many bags?": [
+  21.31,
+  1.459
+ ],
+ "That's a lot of espresso beans.": [
+  23.019,
+  2.019
+ ],
+ "How many tins of matcha?": [
+  25.288,
+  1.394
+ ],
+ "And matcha?": [
+  26.931,
+  0.596
+ ],
+ "And matcha, how many tins?": [
+  27.777,
+  1.29
+ ],
+ "That's a lot of matcha.": [
+  29.317,
+  1.525
+ ],
+ "How many butter croissants?": [
+  31.093,
+  1.55
+ ],
+ "And butter croissants?": [
+  32.892,
+  0.964
+ ],
+ "And how many butter croissants?": [
+  34.106,
+  1.527
+ ],
+ "That's a lot of butter croissants.": [
+  35.884,
+  1.927
+ ],
+ "How many almond croissants?": [
+  38.061,
+  1.36
+ ],
+ "And almond croissants?": [
+  39.67,
+  0.968
+ ],
+ "And how many almond croissants?": [
+  40.888,
+  1.427
+ ],
+ "That's a lot of almond croissants.": [
+  42.566,
+  2.228
+ ],
+ "How many avocados?": [
+  45.044,
+  1.1
+ ],
+ "And avocados?": [
+  46.394,
+  1.228
+ ],
+ "And how many avocados?": [
+  47.872,
+  1.278
+ ],
+ "That's a lot of avocados.": [
+  49.4,
+  1.954
+ ],
+ "OK.": [
+  51.603,
+  0.346
+ ],
+ "Got it.": [
+  52.199,
+  0.553
+ ],
+ "Changed it.": [
+  53.002,
+  0.644
+ ],
+ "Is it right?": [
+  53.895,
+  0.504
+ ],
+ "That's everything.": [
+  54.649,
+  0.823
+ ],
+ "Does it all look right?": [
+  55.722,
+  1.03
+ ],
+ "Is everything else right?": [
+  57.002,
+  1.417
+ ],
+ "Which one is wrong?": [
+  58.668,
+  0.774
+ ],
+ "Say the item and the right number.": [
+  59.692,
+  1.695
+ ],
+ "Which item is that for?": [
+  61.638,
+  1.322
+ ],
+ "Which one is that number for?": [
+  63.21,
+  1.722
+ ],
+ "Say the name with the number.": [
+  65.182,
+  1.183
+ ],
+ "I heard more than one number.": [
+  66.615,
+  1.569
+ ],
+ "Sorry, I didn't catch that.": [
+  68.434,
+  1.183
+ ],
+ "OK, we'll come back to it.": [
+  69.868,
+  1.178
+ ],
+ "I still need a few more.": [
+  71.295,
+  1.035
+ ],
+ "Or say finish.": [
+  72.58,
+  0.733
+ ],
+ "I can't use that unit.": [
+  73.563,
+  1.146
+ ],
+ "That isn't on the list.": [
+  74.959,
+  1.286
+ ],
+ "OK, I've saved what you counted.": [
+  76.495,
+  1.624
+ ],
+ "Send me the rest when you can.": [
+  78.368,
+  1.108
+ ],
+ "Thanks, Nora.": [
+  79.727,
+  0.709
+ ],
+ "The count is done, and your manager gets the order next.": [
+  80.685,
+  2.481
+ ],
+ "Bye.": [
+  83.416,
+  0.256
+ ],
+ "Tell me what you have, in any order.": [
+  84.173,
+  1.883
+ ],
+ "Tell me the rest, in any order.": [
+  86.306,
+  1.738
+ ],
+ "How many units of vegetable oil?": [
+  88.295,
+  1.905
+ ],
+ "And vegetable oil?": [
+  90.449,
+  1.146
+ ],
+ "And vegetable oil, how many units?": [
+  91.845,
+  2.021
+ ],
+ "How many units of fried shallot?": [
+  94.116,
+  1.629
+ ],
+ "And fried shallot?": [
+  95.996,
+  0.883
+ ],
+ "And fried shallot, how many units?": [
+  97.129,
+  1.91
+ ],
+ "How many units of fried garlic?": [
+  99.289,
+  1.688
+ ],
+ "And fried garlic?": [
+  101.227,
+  0.915
+ ],
+ "And fried garlic, how many units?": [
+  102.392,
+  1.649
+ ],
+ "How many bags of ground pork?": [
+  104.292,
+  1.588
+ ],
+ "And ground pork?": [
+  106.13,
+  1.089
+ ],
+ "And ground pork, how many bags?": [
+  107.468,
+  1.663
+ ],
+ "How many units of tofu?": [
+  109.381,
+  1.383
+ ],
+ "And tofu?": [
+  111.014,
+  0.734
+ ],
+ "And tofu, how many units?": [
+  111.998,
+  1.604
+ ],
+ "How many bundles of cilantro?": [
+  113.852,
+  1.499
+ ],
+ "And cilantro?": [
+  115.601,
+  0.814
+ ],
+ "And cilantro, how many bundles?": [
+  116.665,
+  1.809
+ ],
+ "How many bags of thai basil?": [
+  118.724,
+  1.567
+ ],
+ "And thai basil?": [
+  120.541,
+  0.928
+ ],
+ "And thai basil, how many bags?": [
+  121.72,
+  1.499
+ ],
+ "How many bags of bell pepper?": [
+  123.469,
+  1.455
+ ],
+ "And bell pepper?": [
+  125.173,
+  0.792
+ ],
+ "And bell pepper, how many bags?": [
+  126.215,
+  1.617
+ ],
+ "How many bags of thai green chilli?": [
+  128.082,
+  1.663
+ ],
+ "And thai green chilli?": [
+  129.995,
+  1.061
+ ],
+ "And thai green chilli, how many bags?": [
+  131.306,
+  1.795
+ ],
+ "How many bags of raw chicken breast?": [
+  133.351,
+  1.642
+ ],
+ "And raw chicken breast?": [
+  135.243,
+  1.161
+ ],
+ "And raw chicken breast, how many bags?": [
+  136.654,
+  1.724
+ ],
+ "How many bags of raw chicken thigh?": [
+  138.628,
+  1.765
+ ],
+ "And raw chicken thigh?": [
+  140.643,
+  1.042
+ ],
+ "And raw chicken thigh, how many bags?": [
+  141.934,
+  1.617
+ ]
+}

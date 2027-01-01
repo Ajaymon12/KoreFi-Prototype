@@ -1,20 +1,27 @@
 "use client";
 import Link from "next/link";
-import { useRouter, useSearchParams } from "next/navigation";
+import { useSearchParams } from "next/navigation";
 import { useAgents } from "./AgentsProvider";
 import { AgentDashboard, PinToggle, ScheduleControl } from "./AgentDashboard";
 import { ReportView } from "./reportViews";
-import { AgentChatButton } from "./AgentChatButton";
+import type { CardRef } from "@/lib/mvp3/dashboards";
 import { PointLayer } from "./PointLayer";
 import { DailyPnlDashboard } from "@/components/moncafe/DailyPnlDashboard";
 import { ScheduleDashboard } from "@/components/moncafe/ScheduleDashboard";
+import { LaborForecastDashboard, LaborLeakageDashboard, PayrollCheckDashboard } from "@/components/moncafe/LaborDashboards";
+import { InventoryDashboard } from "@/components/moncafe/InventoryDashboard";
+import { BoardDashboard } from "@/components/moncafe/board/BoardDashboard";
+import { Skeleton } from "@/components/shadcn/skeleton";
+import { OWN_DASHES } from "@/lib/mvp3/accounts";
+import { CustomerDashboard } from "@/components/workflows/CustomerDashboard";
+import { isBuiltBoard } from "@/lib/moncafe/boards";
 
-// A pinned dashboard, full page. "Customise in chat" goes back to the chat it was built in.
+// A pinned dashboard, full page. Kori opens beside it, on the chat it was built in or last talked about in.
 export function DashboardPage() {
   const id = useSearchParams().get("id");
-  const { dashboards, open, setCanvas, runAgent, getWorkflow, pinReport, setPointed, openScheduleChat } = useAgents();
-  const router = useRouter();
+  const { dashboards, boardsReady, canvasView, openKori, pinReport, setPointed } = useAgents();
   const d = dashboards.find((x) => x.id === id);
+  if (!d && !boardsReady && (isBuiltBoard(id ?? "") || OWN_DASHES.some((x) => x.id === id))) return <div aria-busy="true" aria-label="Loading" className="flex-1 p-6"><Skeleton className="h-28 w-full rounded-large" /></div>;
   if (!d)
     return (
       <div className="grid flex-1 place-items-center p-6 text-center text-body-md text-(--color-text-secondary)">
@@ -27,24 +34,22 @@ export function DashboardPage() {
         </p>
       </div>
     );
+  if (OWN_DASHES.some((x) => x.id === d.id)) return <CustomerDashboard key={d.id} id={d.id} />;
   // Mon' Cafe's Daily P&L flow: the latest run's own figures.
   if (d.id === "dash-pnl") return <DailyPnlDashboard d={d} />;
-  if (d.id === "dash-schedule")
-    return (
-      <ScheduleDashboard
-        d={d}
-        actions={
-          <AgentChatButton
-            agent={d.agent}
-            onClick={() => {
-              openScheduleChat();
-              router.push("/");
-            }}
-          />
-        }
-      />
-    );
-  // A pinned report (P&L Summary…): the real report full page, with its schedule, Unpin and the chat it came from on top.
+  if (d.id === "dash-leakage") return <LaborLeakageDashboard d={d} />;
+  if (d.id === "dash-forecast") return <LaborForecastDashboard d={d} />;
+  if (d.id === "dash-payroll") return <PayrollCheckDashboard d={d} />;
+  if (d.id === "dash-inventory") return <InventoryDashboard d={d} />;
+  if (d.board) return <BoardDashboard key={d.id} d={{ ...d, board: d.board }} />;
+  // Kori opens beside it from the top bar; an answer can move it to another week or outlet.
+  if (d.id === "dash-schedule") return <ScheduleDashboard d={d} view={canvasView} />;
+  // Pointing at a card opens Kori beside the page, with the card in the message box.
+  const point = (r: CardRef) => {
+    openKori(`dashboard:${d.id}`);
+    setPointed(r);
+  };
+  // A pinned report (P&L Summary…): the real report full page, with its schedule and Unpin on top.
   if (d.report) {
     const report = d.report;
     return (
@@ -52,66 +57,12 @@ export function DashboardPage() {
         <div className="absolute top-1.5 right-3 z-10 flex items-center gap-1.5 bg-(--color-background-secondary)">
           <ScheduleControl d={d} />
           <PinToggle on onToggle={() => pinReport(report, false)} />
-          {d.thread && (
-            <AgentChatButton
-              agent={d.agent}
-              onClick={() => {
-                open(d.thread!);
-                setCanvas(report);
-                router.push("/");
-              }}
-            />
-          )}
         </div>
-        {/* Pointing at a card here opens the chat it came from, report beside it, card in the composer. */}
-        <PointLayer
-          report={report}
-          className="flex min-h-0 flex-1 flex-col [&>div:first-child]:pr-[460px]"
-          onPoint={
-            d.thread
-              ? (r) => {
-                  open(d.thread!);
-                  setCanvas(report);
-                  setPointed(r);
-                  router.push("/");
-                }
-              : undefined
-          }
-        >
+        <PointLayer report={report} className="flex min-h-0 flex-1 flex-col [&>div:first-child]:pr-[300px]" onPoint={point}>
           <ReportView report={report} />
         </PointLayer>
       </div>
     );
   }
-  return (
-    <AgentDashboard
-      d={d}
-      // On the full page, pointing at a card opens its chat with the dashboard beside it and the card in the composer.
-      onPoint={
-        d.thread
-          ? (r) => {
-              open(d.thread!);
-              setCanvas(`dash:${d.id}`);
-              setPointed(r);
-              router.push("/");
-            }
-          : undefined
-      }
-      actions={
-        <AgentChatButton
-          agent={d.agent}
-          onClick={() => {
-            if (d.thread) {
-              open(d.thread);
-              setCanvas(`dash:${d.id}`);
-            } else {
-              const w = getWorkflow(d.workflow);
-              if (w) runAgent(w);
-            }
-            router.push("/");
-          }}
-        />
-      }
-    />
-  );
+  return <AgentDashboard d={d} onPoint={point} />;
 }

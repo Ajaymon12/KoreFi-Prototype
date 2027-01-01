@@ -1,9 +1,10 @@
 "use client";
 import { Suspense, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { createPortal } from "react-dom";
-import { ArrowRight, CalendarClock, Send, Sparkles, Check, ChevronDown, Download, FileSpreadsheet, FileText, FlaskConical, Mail, MessageSquarePlus, Pin, PinOff } from "lucide-react";
+import { ArrowRight, CalendarClock, Send, Sparkles, Check, ChevronDown, Download, FileSpreadsheet, FileText, FlaskConical, Mail, MessageSquarePlus, Pin } from "lucide-react";
 import { SCHEDULE_DASH } from "@/lib/moncafe/scheduleAsk";
 import { cn } from "@/lib/utils";
+import { boardScope } from "@/lib/moncafe/boards";
 import { user } from "@/lib/mockData";
 import { StatusBadge } from "@/components/dashboard/primitives";
 import { Key } from "@/components/mvp2/parts";
@@ -244,10 +245,8 @@ function FlowScheduleLink({ d }: { d: Dashboard }) {
   const router = useRouter();
   const a = d.automation;
   return (
-    <button type="button" onClick={() => router.push(d.live!.href)} title={`${a?.schedule ?? "On a schedule"} · Telegram + this dashboard. Edit the flow`} className={cn(barBtn, "gap-1.5 px-2")}>
-      <CalendarClock className="size-4 text-(--color-primary)" aria-hidden />
-      <span className="tabular-nums">{a ? shortSchedule(a.schedule) : "Schedule"}</span>
-      <Send className="size-3.5 text-[#26A5E4]" aria-label="Sends to Telegram" />
+    <button type="button" onClick={() => router.push(d.live!.href)} title={`${a?.schedule ?? "On a schedule"} · Telegram + this dashboard. Edit the flow`} className={cn(barBtn, "px-3 tabular-nums")}>
+      {a ? a.schedule.replace(/:00(?= [AP]M)/, "") : "Schedule"}
     </button>
   );
 }
@@ -340,7 +339,7 @@ function MockScheduleControl({ d }: { d: Dashboard }) {
 }
 
 /** The header bar's controls share one size and quiet look, so the content stays the loudest thing. */
-export const barBtn = "inline-flex h-8 shrink-0 items-center rounded-medium border border-(--color-border-default) bg-(--color-background-secondary) text-body-sm text-(--color-text-primary) outline-none transition-colors hover:bg-(--color-neutral-lightest) focus-visible:outline-2 focus-visible:outline-(--color-focus-primary)";
+export const barBtn = "kf-button inline-flex h-8 shrink-0 items-center rounded-medium text-body-md text-(--color-text-primary) outline-none transition-colors focus-visible:outline-2 focus-visible:outline-(--color-focus-primary)";
 
 /** "Every Thursday, 8:00 AM" → "Thu · 8 AM"; "Daily, 8:00 AM" → "Daily · 8 AM". */
 export function shortSchedule(t: string) {
@@ -353,8 +352,8 @@ export function shortSchedule(t: string) {
 /** Pin to the sidebar, as one icon: filled orange while pinned. */
 export function PinToggle({ on, onToggle }: { on: boolean; onToggle: () => void }) {
   return (
-    <button type="button" aria-pressed={on} aria-label={on ? "Unpin from sidebar" : "Pin to sidebar"} title={on ? "Pinned to the sidebar. Click to unpin" : "Pin to sidebar"} onClick={onToggle} className={cn(barBtn, "w-8 justify-center")}>
-      {on ? <PinOff className="size-4 text-(--color-text-primary)" aria-hidden /> : <Pin className="size-4 text-(--color-text-secondary)" aria-hidden />}
+    <button type="button" aria-pressed={on} aria-label={on ? "Unpin from sidebar" : "Pin to sidebar"} title={on ? "Pinned to the sidebar. Click to unpin" : "Pin to sidebar"} onClick={onToggle} className={cn(barBtn, "w-8 justify-center", on && "border-(--brand-500) bg-(--brand-300) bg-none")}>
+      {on ? <Pin className="size-4 fill-current text-(--color-primary)" aria-hidden /> : <Pin className="size-4 text-(--color-text-secondary)" aria-hidden />}
     </button>
   );
 }
@@ -663,7 +662,7 @@ export function DashboardCard({ d }: { d: Dashboard }) {
           {d.pinned && <Pin className="size-3 text-(--color-text-secondary)" aria-label="Pinned" />}
         </span>
         <span className="block truncate text-body-sm text-(--color-text-secondary) @max-[560px]/chat:whitespace-normal">
-          {d.id === SCHEDULE_DASH ? "Shifts, replies and cover" : fx(d) ? `${FX.WEEK} · ${FX.FX_OUTLETS.length} outlets · all apps` : <>{d.sample ? "Sample · " : ""}Dashboard · {d.config.widgets.length} {d.config.widgets.length === 1 ? "block" : "blocks"} · {scopeLabel(d.config)}</>}
+          {d.board ? boardScope(d.board) : d.id === SCHEDULE_DASH ? "Shifts, replies and cover" : fx(d) ? `${FX.WEEK} · ${FX.FX_OUTLETS.length} outlets · all apps` : <>{d.sample ? "Sample · " : ""}Dashboard · {d.config.widgets.length} {d.config.widgets.length === 1 ? "block" : "blocks"} · {scopeLabel(d.config)}</>}
         </span>
       </span>
       {/* Open: it points across at the sheet it opened. */}

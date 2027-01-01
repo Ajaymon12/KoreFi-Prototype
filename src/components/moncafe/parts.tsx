@@ -1,7 +1,8 @@
 "use client";
 // Shared bits for the Mon' Cafe automation screens.
-import { CircleAlert, Terminal } from "lucide-react";
+import { CircleAlert, Terminal, MessageCircle } from "lucide-react";
 import { cn } from "@/lib/utils";
+import { usePlace } from "./place";
 import type { StatusView } from "@/lib/moncafe/pieces";
 
 /** Telegram's paper plane on its blue circle (Simple Icons path, CC0), on the directory's white tile. */
@@ -16,7 +17,42 @@ export function TelegramMark({ size = 40 }: { size?: number }) {
   );
 }
 
+export function SendblueMark({ size = 40 }: { size?: number }) {
+  return (
+    <span aria-hidden className="grid shrink-0 place-items-center rounded-circle border border-(--color-border-default) bg-white" style={{ width: size, height: size }}>
+      <MessageCircle size={Math.round(size * 0.55)} fill="#0A84FF" color="#0A84FF" />
+    </span>
+  );
+}
+
+export function WhatsAppMark({ size = 40 }: { size?: number }) {
+  const inner = Math.round(size * 0.6);
+  return (
+    <span aria-hidden className="grid shrink-0 place-items-center rounded-circle border border-(--color-border-default) bg-white" style={{ width: size, height: size }}>
+      <svg viewBox="0 0 24 24" width={inner} height={inner} fill="none">
+        <path d="M12 2a10 10 0 0 0-8.6 15.1L2 22l5-1.3A10 10 0 1 0 12 2Z" fill="#25D366" />
+        <path d="M8.9 7.4c.2 0 .5 0 .7.5l.8 1.9c.1.2 0 .4-.1.6l-.5.6c-.1.2-.2.3 0 .6.5.9 1.8 2.2 3.1 2.7.3.1.5.1.6-.1l.7-.9c.2-.2.4-.2.6-.1l1.8.9c.3.1.4.3.4.5 0 .9-.7 1.9-1.7 2-1 .2-2.6.1-4.8-1.2-2.2-1.5-3.7-3.8-3.8-5.1 0-1.4.7-2.3 1.1-2.7.3-.2.8-.2 1.1-.2Z" fill="white" />
+      </svg>
+    </span>
+  );
+}
+
 /** A small spreadsheet grid in Google Sheets green, on the directory's white tile (matches TelegramMark). */
+export function GmailMark({ size = 40 }: { size?: number }) {
+  const inner = Math.round(size * 0.58);
+  return (
+    <span aria-hidden className="grid shrink-0 place-items-center rounded-circle border border-(--color-border-default) bg-white" style={{ width: size, height: size }}>
+      <svg viewBox="0 0 24 18" width={inner} height={inner * 0.75} fill="none">
+        <path d="M0 2.6V16.4C0 17.3.7 18 1.6 18H5.5V8.2L0 4Z" fill="#4285F4" />
+        <path d="M18.5 18h3.9c.9 0 1.6-.7 1.6-1.6V4l-5.5 4.2Z" fill="#34A853" />
+        <path d="M18.5 1.8v6.4L24 4V2.4C24 .4 21.7-.7 20.1.5Z" fill="#FBBC04" />
+        <path d="M5.5 8.2V1.8L12 6.7l6.5-4.9v6.4L12 13.1Z" fill="#EA4335" />
+        <path d="M0 2.4V4l5.5 4.2V1.8L3.9.5C2.3-.7 0 .4 0 2.4Z" fill="#C5221F" />
+      </svg>
+    </span>
+  );
+}
+
 export function GoogleSheetsMark({ size = 40 }: { size?: number }) {
   const inner = Math.round(size * 0.56);
   return (
@@ -32,11 +68,20 @@ export function GoogleSheetsMark({ size = 40 }: { size?: number }) {
 
 /** Shown when the engine can't run yet: what's missing and the one-time steps to fix it. */
 export function SetupNotice({ status, error, className }: { status?: StatusView | null; error?: string | null; className?: string }) {
+  const { customer } = usePlace();
   const missing = [
     ...(!status?.db && !error ? [status?.dbError ?? "Supabase isn't connected."] : []),
     ...(status && !status.ai ? ["AI_API_KEY isn't set (Gemini or OpenCode), so AI steps will fail."] : []),
   ];
   if (!error && !missing.length) return null;
+  // A customer can't set up the server: they only need to know what went wrong.
+  if (customer)
+    return (
+      <p role="alert" className={cn("flex items-start gap-2 rounded-large border border-(--color-border-default) bg-(--color-neutral-lightest) p-4 text-body-md", className)}>
+        <CircleAlert className="mt-0.5 size-4 shrink-0 text-(--color-text-warning)" aria-hidden />
+        {error ?? "KoreFi can't run workflows right now. Try again in a few minutes."}
+      </p>
+    );
   return (
     <div className={cn("rounded-large border border-(--color-border-default) bg-(--color-neutral-lightest) p-4 text-body-md", className)}>
       <p className="flex items-center gap-2 font-medium text-(--color-text-primary)">
@@ -72,3 +117,13 @@ export const ago = (iso: string | number) => {
   if (s < 86400) return `${Math.floor(s / 3600)} h ago`;
   return new Date(iso).toLocaleDateString(undefined, { month: "short", day: "numeric" });
 };
+
+/** A scheduling app (7shifts, Homebase, …) in Integrations: a plain lettermark, not the app's own logo. */
+export function SchedulingAppMark({ name, size = 40 }: { name: string; size?: number }) {
+  const letters = name.replace(/[^A-Za-z0-9 ]/g, "").split(" ").map((w) => w[0]).join("").slice(0, 2).toUpperCase();
+  return (
+    <span aria-hidden className="grid shrink-0 place-items-center rounded-circle border border-(--color-border-default) bg-(--color-background-secondary) font-medium text-(--color-text-secondary)" style={{ width: size, height: size, fontSize: Math.round(size * 0.34) }}>
+      {letters}
+    </span>
+  );
+}

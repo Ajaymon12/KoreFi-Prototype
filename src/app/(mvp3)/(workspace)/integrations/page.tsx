@@ -1,4 +1,6 @@
 import { Suspense } from "react";
+import { ForOwn } from "@/components/mvp3/WorkspaceTop";
+import { OwnIntegrations } from "@/components/mvp3/OwnPages";
 import { IntegrationsDirectory } from "@/components/mvp3/IntegrationsDirectory";
 import { fetchConnections } from "@/lib/sources/client";
 
@@ -8,7 +10,7 @@ export default async function Page() {
   const connections = await fetchConnections();
   return (
     <Suspense>
-      <IntegrationsDirectory connections={connections} />
+      <ForOwn own={<OwnIntegrations />}><IntegrationsDirectory connections={connections} /></ForOwn>
     </Suspense>
   );
 }

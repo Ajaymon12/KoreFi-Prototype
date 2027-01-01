@@ -8,6 +8,7 @@
 
 import { toIsoDay } from "./sheets";
 import { usd } from "./data";
+import { restaurantName } from "./org";
 
 type Row = Record<string, string>;
 type Money = { sales: number; promos: number; cardFees: number; commission: number; chargebacks: number };
@@ -123,7 +124,7 @@ export function buildPnl(toastIn: unknown, deliveryIn: unknown, opts: { foodPct:
   const totalChange = change(totals.profit, lastWeek?.profit);
 
   return {
-    restaurant: "Mon' Cafe",
+    restaurant: restaurantName(),
     day: iso,
     dayLabel: dayLabel(iso),
     compareDay: before,

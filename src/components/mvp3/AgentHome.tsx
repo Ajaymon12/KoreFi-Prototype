@@ -14,7 +14,7 @@ import { dashData, scopeLabel, type Dashboard } from "@/lib/mvp3/dashboards";
 import { RUNS, RUN_FROM, clip, homeData, net, over, periodsFor, totalOf, type HomeData } from "@/lib/mvp3/home";
 import * as FX from "@/lib/mvp3/masaFixture";
 import { useAgents } from "./AgentsProvider";
-import { Note, OUTLETS_SHOWN, OutletBars, OutletKey, PageTabs, PayoutTable, Section, ShowAs, StatTiles, card, inset, type Stat, type Unit } from "./pageParts";
+import { Note, OUTLETS_SHOWN, OutletTable, PageTabs, PayoutTable, Section, ShowAs, StatTiles, card, inset, type Stat, type Unit } from "./pageParts";
 import { useAccount } from "./AccountSwitcher";
 import { AgentAvatar } from "./AgentAvatar";
 import { useOpenPinned } from "./Mvp3Sidebar";
@@ -217,8 +217,8 @@ function Breakdown({ data, ran, unit }: { data: HomeData; ran: [number, number];
       <Section id="revenue" title="Revenue & payout">
         <PayoutTable figs={data.byApp(ran)} unit={unit} />
       </Section>
-      <Section id="outlets" title="By outlet" aside={<OutletKey total={outlets.length} />}>
-        <OutletBars rows={outlets.slice(0, OUTLETS_SHOWN)} unit={unit} />
+      <Section id="outlets" title="By outlet" aside={outlets.length > OUTLETS_SHOWN ? <span className="text-body-sm text-(--color-text-secondary)">Top {OUTLETS_SHOWN} by total sales, in store included</span> : undefined}>
+        <OutletTable rows={outlets} unit={unit} />
       </Section>
     </>
   );

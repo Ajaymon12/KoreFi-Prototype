@@ -3,6 +3,7 @@
 
 import { DEMO_STAFF } from "../demoStaff";
 import { noise } from "./data";
+import { hasDemoData } from "./org";
 import { localDay } from "./phrases";
 import { hoursOf, type Shift } from "./schedule";
 
@@ -14,14 +15,16 @@ export const startOf = (s: Pick<Shift, "date" | "start">) => {
 
 /** Each day's no-show: a Hyde Park barista (the demo's outlet), never one a bot plays. */
 export function noShows(shifts: Shift[]): Shift[] {
+  if (!hasDemoData()) return [];
   const played = new Set<string>(DEMO_STAFF.map((d) => d.name));
   return [...new Set(shifts.map((s) => s.date))].flatMap((date) =>
     shifts.filter((s) => s.date === date && s.outlet === "Hyde Park" && s.role === "barista" && s.person && !played.has(s.person)).sort((a, b) => noise(`${date}|${a.person}|noshow`) - noise(`${date}|${b.person}|noshow`)).slice(0, 1),
   );
 }
 
-/** Planned and worked hours of the shifts that have finished; null before the first one has. */
+/** Planned and worked hours of the shifts that have finished; null before the first one has, and without clock-ins. */
 export function workedHours(shifts: Shift[], now = new Date()): { planned: number; worked: number } | null {
+  if (!hasDemoData()) return null;
   const today = localDay(now);
   const minute = now.getHours() * 60 + now.getMinutes();
   const done = shifts.filter((s) => s.date < today || (s.date === today && s.end <= minute));

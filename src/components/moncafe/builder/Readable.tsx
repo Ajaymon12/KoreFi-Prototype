@@ -46,6 +46,60 @@ export function plainRefs(text: string, steps: Step[]): string {
   });
 }
 
+// ───────── References as plain words, for editing ─────────
+
+const REF = /\{\{\s*([\w]+)((?:\[[^\]]+\])*)\s*\}\}/g;
+const OPEN = "⟦";
+const CLOSE = "⟧";
+
+/** Where a reference points: the step's number and name, and the field's words ("Week"). */
+export function refParts(token: string, steps: Step[]): { step: number | null; stepName: string; field: string } | null {
+  const m = new RegExp(REF.source).exec(token);
+  if (!m) return null;
+  const i = m[1] === "trigger" ? 0 : steps.findIndex((s) => s.name === m[1]);
+  const keys = [...m[2].matchAll(/\[['"]?([^'"\]]+)['"]?\]/g)].map((k) => k[1]).filter((k) => !/^\d+$/.test(k));
+  const field = keys.length ? keys.slice(-2).map((k) => humanize(k)).join(" › ") : "Everything";
+  return { step: i >= 0 ? i + 1 : null, stepName: i >= 0 && steps[i] ? steps[i].displayName : m[1], field };
+}
+
+/**
+ * A field's text with each {{step_N['key']}} written as ⟦Week · step 9⟧, plus the map back to the code. Editing
+ * happens on the plain text; fromPlain puts the code back, so a label the owner leaves whole keeps working.
+ */
+export function toPlain(text: string, steps: Step[]): { text: string; map: Record<string, string> } {
+  const map: Record<string, string> = {};
+  const out = text.replace(REF, (token: string) => {
+    const p = refParts(token, steps);
+    let label = p ? `${p.field} · ${p.step === 1 ? "trigger" : p.step ? `step ${p.step}` : p.stepName}` : token;
+    for (let n = 2; map[label] && map[label] !== token; n++) label = `${label.replace(/ #\d+$/, "")} #${n}`;
+    map[label] = token;
+    return `${OPEN}${label}${CLOSE}`;
+  });
+  return { text: out, map };
+}
+
+export function fromPlain(text: string, map: Record<string, string>): string {
+  return text.replace(/⟦([^⟦⟧]*)⟧/g, (whole, label: string) => map[label] ?? whole);
+}
+
+/** Backspace just after a ⟦label⟧ removes the whole label, like deleting a chip. Returns the new text and cursor. */
+export function deleteLabelBefore(text: string, at: number): { text: string; at: number } | null {
+  if (text[at - 1] !== CLOSE) return null;
+  const start = text.lastIndexOf(OPEN, at - 1);
+  if (start < 0) return null;
+  return { text: text.slice(0, start) + text.slice(at), at: start };
+}
+
+/** The steps a field's references come from, for the line under it. */
+export function refSteps(text: string, steps: Step[]): string[] {
+  const seen = new Map<number, string>();
+  for (const m of text.matchAll(REF)) {
+    const p = refParts(m[0], steps);
+    if (p?.step) seen.set(p.step, p.step === 1 ? `trigger is “${p.stepName}”` : `step ${p.step} is “${p.stepName}”`);
+  }
+  return [...seen.entries()].sort((a, b) => a[0] - b[0]).map(([, v]) => v);
+}
+
 /** A piece's description without the developer notes (“Output: {{step_N[…]}}”). */
 export function plainBlurb(blurb: string): string {
   return blurb

@@ -1,11 +1,15 @@
 "use client";
-import { createContext, useCallback, useContext, useMemo, useRef, useState, useSyncExternalStore } from "react";
-import { Check, ChevronDown } from "lucide-react";
+import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
+import { Check, ChevronsUpDown } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { useDismiss } from "@/components/dashboard/useDismiss";
 import { BrandMark } from "@/components/onboarding/marks";
 import type { Brand } from "@/lib/org/types";
 import { ACCOUNTS, DEFAULT_ACCOUNT, type Account } from "@/lib/mvp3/accounts";
+import { ownCookie, readOwn } from "@/lib/mvp3/ownAccount";
+import { useMe } from "@/lib/moncafe/client";
+import { ACCOUNT_KEY } from "@/lib/mvp3/startAccount";
+import { useDemoLock } from "@/lib/moncafe/demoLock";
 
 // /mvp3's top-bar switcher: which restaurant account is open (lib/mvp3/accounts). Just the restaurant name,
 // no branch step: agents always look across every outlet. Switching resets the chats to that account's.
@@ -22,10 +26,9 @@ export function useAccount() {
   return c;
 }
 
-const KEY = "korefi.mvp3.account";
 const read = () => {
   try {
-    return window.localStorage.getItem(KEY) ?? window.sessionStorage.getItem(KEY);
+    return window.localStorage.getItem(ACCOUNT_KEY) ?? window.sessionStorage.getItem(ACCOUNT_KEY);
   } catch {
     return null;
   }
@@ -41,17 +44,48 @@ export function AccountProvider({ children }: { children: React.ReactNode }) {
   const [picked, setPicked] = useState<string | null>(null);
   // Worked out once, on load: the tab's saved pick, else Taco Pros when the link was its Home.
   const restored = useMemo(() => (hydrated ? (read() ?? (/^\/home\/?$/.test(window.location.pathname) ? HOME_ID : null)) : null), [hydrated]);
-  const account = ACCOUNTS.find((a) => a.id === (picked ?? restored)) ?? DEFAULT_ACCOUNT;
+  // On the customer demo's site a new tab starts at Mon' Cafe. Any account can still be picked.
+  const locked = useDemoLock();
+  // A customer has one restaurant: theirs.
+  const own = useMemo(() => (hydrated ? readOwn() : null), [hydrated]);
+  const account = own ?? ACCOUNTS.find((a) => a.id === (picked ?? restored ?? (locked ? "moncafe" : null))) ?? DEFAULT_ACCOUNT;
+  useRightRestaurant(hydrated, own?.id ?? null);
   const setAccount = useCallback((id: string) => {
     const next = ACCOUNTS.find((a) => a.id === id) ?? DEFAULT_ACCOUNT;
     setPicked(next.id);
     try {
-      window.localStorage.setItem(KEY, next.id);
+      window.localStorage.setItem(ACCOUNT_KEY, next.id);
     } catch {
       // Storage blocked (private mode): the pick lasts until the next refresh.
     }
   }, []);
   return <AccountContext.Provider value={{ account, setAccount }}>{hydrated ? children : null}</AccountContext.Provider>;
+}
+
+/** Starts the page again if it opened on a restaurant that isn't the login's: the cookie was missing or left over, or
+ *  someone has since signed in with another login in another tab. */
+function useRightRestaurant(ready: boolean, shown: string | null) {
+  const org = useMe()?.org;
+  useEffect(() => {
+    if (!ready || !org) return;
+    const theirs = org.id === "moncafe" ? null : org;
+    if ((theirs?.id ?? null) === shown) return;
+    document.cookie = ownCookie(theirs);
+    // Cookies blocked: starting again would only loop.
+    if ((readOwn()?.id ?? null) === (theirs?.id ?? null)) window.location.reload();
+  }, [ready, org, shown]);
+  useEffect(() => {
+    if (!ready) return;
+    const check = () => document.visibilityState === "visible" && (readOwn()?.id ?? null) !== shown && window.location.reload();
+    document.addEventListener("visibilitychange", check);
+    window.addEventListener("focus", check);
+    window.addEventListener("pageshow", check);
+    return () => {
+      document.removeEventListener("visibilitychange", check);
+      window.removeEventListener("focus", check);
+      window.removeEventListener("pageshow", check);
+    };
+  }, [ready, shown]);
 }
 
 const asBrand = (a: Account) => ({ id: a.id, name: a.name, logo: a.logo }) as Brand;
@@ -63,6 +97,13 @@ export function AccountSwitcher() {
   const ref = useRef<HTMLDivElement>(null);
   const close = useCallback(() => setOpen(false), []);
   useDismiss(ref, open, close);
+  if (account.own)
+    return (
+      <span className="flex h-7 max-w-[48vw] min-w-0 items-center gap-1.5 px-1 text-body-md text-(--color-text-primary) sm:max-w-[280px]">
+        <BrandMark brand={asBrand(account)} brands={[asBrand(account)]} size="sm" />
+        <span className="min-w-0 truncate">{account.name}</span>
+      </span>
+    );
 
   return (
     <div ref={ref} className="relative">
@@ -71,11 +112,11 @@ export function AccountSwitcher() {
         aria-haspopup="dialog"
         aria-expanded={open}
         onClick={() => setOpen((o) => !o)}
-        className="flex h-7 max-w-[48vw] items-center gap-1.5 rounded-medium border border-(--color-border-default) bg-(--color-neutral-lightest) pr-2 pl-1.5 text-body-md text-(--color-text-primary) hover:bg-(--color-neutral-light) sm:max-w-[280px]"
+        className="flex h-7 max-w-[48vw] items-center gap-1.5 rounded-medium pr-1.5 pl-1 text-body-md text-(--color-text-primary) hover:bg-(--color-neutral-light) sm:max-w-[280px]"
       >
         <BrandMark brand={asBrand(account)} brands={BRANDS} size="sm" />
         <span className="min-w-0 flex-1 truncate text-left">{account.name}</span>
-        <ChevronDown className="size-3.5 shrink-0 text-(--color-text-secondary)" />
+        <ChevronsUpDown className="size-3.5 shrink-0 text-(--color-text-secondary)" />
       </button>
 
       {open && (
